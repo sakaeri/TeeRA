@@ -185,7 +185,7 @@ export function WorkReportCorrectionForm({
       </div>
       {canChangeWorkplace ? (
         <label className="flex flex-col gap-0.5 text-xs">
-          <span className="text-muted">勤務先（違う時だけ変える。単価も変わります）</span>
+          <span className="text-muted">勤務先（変更できます）</span>
           <select
             value={workplace}
             onChange={(e) => {
