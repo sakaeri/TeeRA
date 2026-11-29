@@ -264,7 +264,7 @@ export function WorkReportDetailModal({
               )
             ) : null}
 
-            {detail.ownShift && detail.outcome !== "ABSENT" && detail.outcome !== "CANCELLED_BY_EMPLOYER" && (detail.allowances.length > 0 || detail.allowanceOptions.length > 0) ? (
+            {mode !== "correct" && detail.ownShift && detail.outcome !== "ABSENT" && detail.outcome !== "CANCELLED_BY_EMPLOYER" && (detail.allowances.length > 0 || detail.allowanceOptions.length > 0) ? (
               <AllowanceSection
                 shiftId={shiftId}
                 allowances={detail.allowances}
