@@ -80,7 +80,7 @@ try {
   const detail = admin.getByRole("dialog", { name: "業務報告の詳細" });
   await detail.getByRole("button", { name: "内容を直す" }).click();
   const outcome = detail.getByTestId("correction-outcome");
-  await outcome.getByRole("radio", { name: "勤務先キャンセル" }).click();
+  await outcome.getByRole("radio", { name: "キャンセル" }).click();
   log("勤務先キャンセルを選ぶと、時刻の欄が消える", (await detail.locator('input[type="time"]').count()) === 0);
   await detail.getByRole("button", { name: "保存してスタッフに確認してもらう" }).click();
   await admin.waitForTimeout(1200);

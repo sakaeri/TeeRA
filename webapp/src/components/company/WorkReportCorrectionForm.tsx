@@ -96,12 +96,12 @@ export function WorkReportCorrectionForm({
     <div className="flex flex-col gap-2.5">
       <p className="text-xs text-muted">直した内容は、スタッフが「これで合っています」を押すと承認済みになります。</p>
       {/* 結果：出勤で出された報告を、当日キャンセル・欠勤に直す時に選ぶ */}
-      <div className="flex gap-1.5 text-xs" role="radiogroup" aria-label="結果" data-testid="correction-outcome">
+      <div className="grid grid-cols-3 gap-1.5 text-xs" role="radiogroup" aria-label="結果" data-testid="correction-outcome">
         {(
           [
             ["WORKED", "出勤"],
             ["ABSENT", "欠勤"],
-            ["CANCELLED_BY_EMPLOYER", "勤務先キャンセル"],
+            ["CANCELLED_BY_EMPLOYER", "キャンセル"],
           ] as const
         ).map(([v, label]) => (
           <button
@@ -110,7 +110,7 @@ export function WorkReportCorrectionForm({
             role="radio"
             aria-checked={outcome === v}
             onClick={() => setOutcome(v)}
-            className={`flex-1 rounded-lg border px-2 py-1.5 font-semibold ${outcome === v ? "border-primary bg-primary text-primary-foreground" : "border-border bg-white"}`}
+            className={`whitespace-nowrap rounded-lg border px-1 py-2 font-semibold ${outcome === v ? "border-primary bg-primary text-primary-foreground" : "border-border bg-white"}`}
           >
             {label}
           </button>
@@ -118,10 +118,10 @@ export function WorkReportCorrectionForm({
       </div>
       {outcome === "CANCELLED_BY_EMPLOYER" ? (
         <p className="rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-900">
-          勤務先キャンセルにします（勤務の時間は消えます）。依頼主の現場なら、スタッフが確認した後にキャンセル規定からキャンセル料が入り、「やること」で金額を確かめられます。
+          勤務の時間は消えます。依頼主の現場なら、スタッフの確認後にキャンセル料が入ります（金額は「やること」で確認）。
         </p>
       ) : outcome === "ABSENT" ? (
-        <p className="rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-900">欠勤にします（勤務の時間は消えます）。</p>
+        <p className="rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-900">勤務の時間は消えます。</p>
       ) : null}
       {worked ? (
       <>
@@ -185,7 +185,7 @@ export function WorkReportCorrectionForm({
       </div>
       {canChangeWorkplace ? (
         <label className="flex flex-col gap-0.5 text-xs">
-          <span className="text-muted">勤務先（違う時だけ変える。単価も変わります）</span>
+          <span className="text-muted">勤務先（変更できます）</span>
           <select
             value={workplace}
             onChange={(e) => {
