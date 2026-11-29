@@ -96,12 +96,12 @@ export function WorkReportCorrectionForm({
     <div className="flex flex-col gap-2.5">
       <p className="text-xs text-muted">直した内容は、スタッフが「これで合っています」を押すと承認済みになります。</p>
       {/* 結果：出勤で出された報告を、当日キャンセル・欠勤に直す時に選ぶ */}
-      <div className="grid grid-cols-[1fr_1fr_1.7fr] gap-1.5 text-xs" role="radiogroup" aria-label="結果" data-testid="correction-outcome">
+      <div className="grid grid-cols-3 gap-1.5 text-xs" role="radiogroup" aria-label="結果" data-testid="correction-outcome">
         {(
           [
             ["WORKED", "出勤"],
             ["ABSENT", "欠勤"],
-            ["CANCELLED_BY_EMPLOYER", "勤務先キャンセル"],
+            ["CANCELLED_BY_EMPLOYER", "キャンセル"],
           ] as const
         ).map(([v, label]) => (
           <button
