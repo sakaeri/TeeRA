@@ -116,16 +116,14 @@ export function WorkReportsQueue({
                     >
                       スタッフに直してもらう
                     </button>
-                    {worked ? (
                       <button
                         type="button"
                         disabled={pending}
                         onClick={() => setCorrectingId(r.id)}
                         className="rounded-lg border border-border px-3 py-2 text-sm text-foreground/70 disabled:opacity-60"
                       >
-                        時間・勤務先を直す
+                        内容を直す
                       </button>
-                    ) : null}
                   </div>
                 </div>
               </li>
@@ -139,7 +137,7 @@ export function WorkReportsQueue({
           <div className="max-h-popup w-full overflow-y-auto max-w-sm rounded-2xl bg-white p-5 shadow-lg" onClick={(e) => e.stopPropagation()}>
             <div className="mb-3 flex items-center justify-between">
               <h4 className="font-serif-jp text-base font-bold text-primary">
-                時間・勤務先を直す（{correctingReport.staffName} — {correctingReport.date}）
+                内容を直す（{correctingReport.staffName} — {correctingReport.date}）
               </h4>
               <button type="button" onClick={() => setCorrectingId(null)} aria-label="閉じる" className="text-muted hover:text-primary">
                 ✕
@@ -155,6 +153,7 @@ export function WorkReportsQueue({
               workplaceOptions={workplaceOptions}
               currentRelationshipId={correctingReport.companyRelationshipId ?? null}
               workplaceLocked={correctingReport.workplaceLocked}
+              initialOutcome={correctingReport.outcome === "出勤した" ? "WORKED" : correctingReport.outcome === "欠勤" ? "ABSENT" : "CANCELLED_BY_EMPLOYER"}
             />
           </div>
         </div>

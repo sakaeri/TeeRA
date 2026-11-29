@@ -1382,6 +1382,7 @@ function WorkReportDetailModal({
               workplaceOptions={workplaceOptions}
               currentRelationshipId={entry.companyRelationshipId}
               workplaceLocked={entry.workplaceLocked}
+              initialOutcome={entry.outcome === "出勤した" ? "WORKED" : entry.outcome === "欠勤" ? "ABSENT" : "CANCELLED_BY_EMPLOYER"}
             />
             <button
               type="button"
@@ -1449,17 +1450,15 @@ function WorkReportDetailModal({
             >
               承認する
             </button>
-            <div className={`grid gap-2 ${entry.outcome === "出勤した" ? "grid-cols-2" : "grid-cols-1"}`}>
-              {entry.outcome === "出勤した" ? (
+            <div className="grid grid-cols-2 gap-2">
                 <button
                   type="button"
                   disabled={pending}
                   onClick={() => setMode("correct")}
                   className="rounded-lg border border-primary px-2 py-2.5 text-xs font-semibold text-primary disabled:opacity-60"
                 >
-                  時間・勤務先を直す
+                  内容を直す
                 </button>
-              ) : null}
               <button
                 type="button"
                 disabled={pending}

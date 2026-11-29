@@ -29,6 +29,7 @@ async function assertCanApprove(workReportId: string, companyId: string, teamId:
 // 条件（例: 別の管理者が既に処理した後の古い画面から操作した等）で
 // エラー画面がそのまま表示されてしまう。
 const WORKREPORT_ERROR_LABEL: Record<string, string> = {
+  clock_in_out_required: "出勤・退勤の時刻を入れてください",
   forbidden: "権限がありません",
   not_pending_confirmation: "この業務報告は確認待ちの状態ではありません",
   not_pending: "この業務報告は既に処理されています。画面を更新してください。",
@@ -110,6 +111,8 @@ export async function correctWorkReportAction(input: {
   companyRelationshipId?: string;
   // 業務内容も直す時。省略すれば変えない
   taskName?: string;
+  // 結果を変える時（出勤で出された報告を当日キャンセル・欠勤に直す等）。省略すれば変えない
+  outcome?: "WORKED" | "ABSENT" | "CANCELLED_BY_EMPLOYER";
 }) {
   const { userId, membership } = await requireCompanyAdminOrEditor();
   try {
@@ -141,11 +144,17 @@ export async function correctWorkReportAction(input: {
     // 打刻時刻はJSTの壁時計として入力される（このアプリの日付/時刻はすべて
     // JST前提）。+09:00オフセットを明示してUTCのDateインスタンスに変換する。
     const day = report.shift.date.toISOString().slice(0, 10);
+    const outcome =
+      input.outcome === "ABSENT" || input.outcome === "CANCELLED_BY_EMPLOYER" || input.outcome === "WORKED" ? input.outcome : undefined;
+    const nonWorked = outcome === "ABSENT" || outcome === "CANCELLED_BY_EMPLOYER";
+    // 出勤に直す時は時刻が要る（欠勤・キャンセルなら時刻は使わない）
+    if (!nonWorked && (!/^\d{2}:\d{2}$/.test(input.clockIn) || !/^\d{2}:\d{2}$/.test(input.clockOut))) throw new Error("clock_in_out_required");
     await correctAndReturnWorkReport({
+      outcome,
       workReportId: input.workReportId,
       correctedByUserId: userId,
-      clockIn: new Date(`${day}T${input.clockIn}:00.000+09:00`),
-      clockOut: new Date(`${day}T${input.clockOut}:00.000+09:00`),
+      clockIn: new Date(`${day}T${nonWorked ? "00:00" : input.clockIn}:00.000+09:00`),
+      clockOut: new Date(`${day}T${nonWorked ? "00:00" : input.clockOut}:00.000+09:00`),
       breakMinutes: input.breakMinutes,
       workplaceChange,
       taskName: input.taskName === undefined ? undefined : input.taskName.trim() || null,

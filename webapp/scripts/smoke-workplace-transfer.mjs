@@ -71,7 +71,7 @@ try {
   await page.waitForTimeout(2500);
   await page.screenshot({ path: "/tmp/wpt-detail.png" });
   log("業務報告の確認に「勤務先：社内」が出る", (await page.getByTestId("report-workplace").innerText()).includes("勤務先：社内"));
-  await page.getByRole("button", { name: "時間・勤務先を直す" }).click();
+  await page.getByRole("button", { name: "内容を直す" }).click();
   await page.getByTestId("correction-workplace").selectOption({ label: "Aゴルフ場" });
   await page.screenshot({ path: "/tmp/wpt-correct.png" });
   await page.getByRole("button", { name: "保存してスタッフに確認してもらう" }).click();
