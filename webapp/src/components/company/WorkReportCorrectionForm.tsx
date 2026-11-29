@@ -17,6 +17,7 @@ export function WorkReportCorrectionForm({
   workplaceOptions,
   currentRelationshipId = null,
   workplaceLocked = false,
+  initialOutcome = "WORKED",
 }: {
   workReportId: string;
   initialClockIn: string | null;
@@ -28,7 +29,13 @@ export function WorkReportCorrectionForm({
   workplaceOptions?: { id: string; name: string }[];
   currentRelationshipId?: string | null;
   workplaceLocked?: boolean;
+  // 今の結果（出勤・欠勤・勤務先キャンセル）。出勤で出された報告を当日キャンセルに直す時などに選び直す
+  initialOutcome?: string | null;
 }) {
+  const [outcome, setOutcome] = useState<"WORKED" | "ABSENT" | "CANCELLED_BY_EMPLOYER">(
+    initialOutcome === "ABSENT" || initialOutcome === "CANCELLED_BY_EMPLOYER" ? initialOutcome : "WORKED",
+  );
+  const worked = outcome === "WORKED";
   const [pending, startTransition] = useTransition();
   const [clockIn, setClockIn] = useState(initialClockIn ?? "");
   const [clockOut, setClockOut] = useState(initialClockOut ?? "");
@@ -64,11 +71,12 @@ export function WorkReportCorrectionForm({
   const showTaskInput = customTaskName || (taskNamesByWorkplace !== null && taskOptions.length === 0);
 
   function submit() {
-    if (!clockIn || !clockOut) return;
+    if (worked && (!clockIn || !clockOut)) return;
     setError(null);
     startTransition(async () => {
       const result = await correctWorkReportAction({
         workReportId,
+        outcome,
         clockIn,
         clockOut,
         breakMinutes: Number(breakMinutes) || 0,
@@ -87,6 +95,36 @@ export function WorkReportCorrectionForm({
   return (
     <div className="flex flex-col gap-2.5">
       <p className="text-xs text-muted">直した内容は、スタッフが「これで合っています」を押すと承認済みになります。</p>
+      {/* 結果：出勤で出された報告を、当日キャンセル・欠勤に直す時に選ぶ */}
+      <div className="flex gap-1.5 text-xs" role="radiogroup" aria-label="結果" data-testid="correction-outcome">
+        {(
+          [
+            ["WORKED", "出勤"],
+            ["ABSENT", "欠勤"],
+            ["CANCELLED_BY_EMPLOYER", "勤務先キャンセル"],
+          ] as const
+        ).map(([v, label]) => (
+          <button
+            key={v}
+            type="button"
+            role="radio"
+            aria-checked={outcome === v}
+            onClick={() => setOutcome(v)}
+            className={`flex-1 rounded-lg border px-2 py-1.5 font-semibold ${outcome === v ? "border-primary bg-primary text-primary-foreground" : "border-border bg-white"}`}
+          >
+            {label}
+          </button>
+        ))}
+      </div>
+      {outcome === "CANCELLED_BY_EMPLOYER" ? (
+        <p className="rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-900">
+          勤務先キャンセルにします（勤務の時間は消えます）。依頼主の現場なら、スタッフが確認した後にキャンセル規定からキャンセル料が入り、「やること」で金額を確かめられます。
+        </p>
+      ) : outcome === "ABSENT" ? (
+        <p className="rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-900">欠勤にします（勤務の時間は消えます）。</p>
+      ) : null}
+      {worked ? (
+      <>
       {/* 時刻は狭いと「09:00 AM」が切れるので2列。休憩と業務内容は次の段に並べる */}
       <div className="grid grid-cols-2 gap-2">
         <label className="flex flex-col gap-0.5 text-xs">
@@ -169,10 +207,12 @@ export function WorkReportCorrectionForm({
           </select>
         </label>
       ) : null}
+      </>
+      ) : null}
       {error ? <p className="text-xs text-red-600">{error}</p> : null}
       <button
         type="button"
-        disabled={pending || !clockIn || !clockOut}
+        disabled={pending || (worked && (!clockIn || !clockOut))}
         onClick={submit}
         className="w-full rounded-lg bg-primary px-4 py-2.5 text-sm font-semibold text-primary-foreground disabled:opacity-60"
       >

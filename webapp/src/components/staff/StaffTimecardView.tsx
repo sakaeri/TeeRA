@@ -478,6 +478,14 @@ export function ShiftCard({
             <dd>{shift.companyName}</dd>
             <dt className="text-muted">勤務先</dt>
             <dd>{shift.workplaceName ?? "社内"}</dd>
+            {shift.outcome === "CANCELLED_BY_EMPLOYER" || shift.outcome === "ABSENT" ? (
+              <>
+                <dt className="text-muted">結果</dt>
+                <dd className="font-semibold">{shift.outcome === "ABSENT" ? "欠勤" : "勤務先からのキャンセル"}</dd>
+              </>
+            ) : null}
+            {shift.outcome === "CANCELLED_BY_EMPLOYER" || shift.outcome === "ABSENT" ? null : (
+              <>
             <dt className="text-muted">業務内容</dt>
             <dd>{shift.taskName ?? "—"}</dd>
             <dt className="text-muted">勤務時間</dt>
@@ -490,6 +498,8 @@ export function ShiftCard({
             <dd>
               {Math.floor(shift.computedMinutes / 60)}時間{String(shift.computedMinutes % 60).padStart(2, "0")}分
             </dd>
+              </>
+            )}
             {shift.comment ? (
               <>
                 <dt className="text-muted">コメント</dt>
@@ -685,8 +695,9 @@ export function ShiftCard({
             </div>
           )}
 
-          {!readyToSubmit ? (
-            <div className="mt-2 flex gap-3 text-xs text-muted">
+          {/* 差し戻された時は、時刻が入っていても欠勤・勤務先キャンセルに選び直せる（当日キャンセルだった等） */}
+          {!readyToSubmit || shift.approvalStatus === "REJECTED" ? (
+            <div className="mt-2 flex gap-3 text-xs text-muted" data-testid="report-other-outcomes">
               <button
                 type="button"
                 disabled={pending}

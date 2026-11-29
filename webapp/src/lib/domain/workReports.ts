@@ -602,17 +602,22 @@ export async function correctAndReturnWorkReport(params: {
   workplaceChange?: { shiftId: string; companyRelationshipId: string | null; fromName: string };
   // 業務内容も直す時（省略すれば変えない）
   taskName?: string | null;
+  // 結果を変える時（出勤で出された報告を、当日キャンセル・欠勤に直す等）。省略すれば変えない
+  outcome?: "WORKED" | "ABSENT" | "CANCELLED_BY_EMPLOYER";
 }) {
+  const nonWorked = params.outcome === "ABSENT" || params.outcome === "CANCELLED_BY_EMPLOYER";
   const rawMinutes = Math.round((params.clockOut.getTime() - params.clockIn.getTime()) / 60000);
-  const computedMinutes = Math.max(rawMinutes - params.breakMinutes, 0);
+  const computedMinutes = nonWorked ? 0 : Math.max(rawMinutes - params.breakMinutes, 0);
 
   // 実際に変えた項目（経緯に「勤務先を修正」などと正しく出すため）
   const before = await prisma.workReport.findUnique({
     where: { id: params.workReportId },
-    select: { clockIn: true, clockOut: true, breakMinutes: true, taskName: true },
+    select: { clockIn: true, clockOut: true, breakMinutes: true, taskName: true, outcome: true },
   });
   const changed: string[] = [];
-  if (before) {
+  const outcomeChanged = Boolean(before && params.outcome && params.outcome !== before.outcome);
+  if (outcomeChanged) changed.push(params.outcome === "CANCELLED_BY_EMPLOYER" ? "勤務先キャンセル" : params.outcome === "ABSENT" ? "欠勤" : "出勤");
+  if (before && !nonWorked) {
     if (
       before.clockIn?.getTime() !== params.clockIn.getTime() ||
       before.clockOut?.getTime() !== params.clockOut.getTime()
@@ -628,9 +633,11 @@ export async function correctAndReturnWorkReport(params: {
   const result = await prisma.workReport.updateMany({
     where: { id: params.workReportId, approvalStatus: "PENDING", submittedAt: { not: null } },
     data: {
-      clockIn: params.clockIn,
-      clockOut: params.clockOut,
-      breakMinutes: params.breakMinutes,
+      ...(params.outcome ? { outcome: params.outcome } : {}),
+      // 欠勤・勤務先キャンセルにした時は、時刻は残さない（給料明細・請求書に勤務として入らないように）
+      clockIn: nonWorked ? null : params.clockIn,
+      clockOut: nonWorked ? null : params.clockOut,
+      breakMinutes: nonWorked ? 0 : params.breakMinutes,
       computedMinutes,
       approvalStatus: "NEEDS_CONFIRMATION",
       correctedByUserId: params.correctedByUserId,
@@ -672,6 +679,8 @@ export async function confirmCorrectedWorkReport(params: { workReportId: string;
 
     if (result.count > 0) {
       await awardApprovalPoints(tx, report);
+      // 会社が「勤務先キャンセル」に直した時も、スタッフが報告した時と同じくキャンセル料を記録する（会社の確認待ち）
+      await recordStaffReportedClientCancellation(tx, report);
     }
 
     return report;

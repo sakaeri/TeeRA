@@ -71,7 +71,7 @@ export function WorkReportDetailModal({
   const [revokeMessage, setRevokeMessage] = useState<string | null>(null);
   const [revokeError, setRevokeError] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
-  // 承認待ちの操作：choose＝ボタン3つ / reject＝差し戻しの理由 / correct＝時間・勤務先を直す
+  // 承認待ちの操作：choose＝ボタン3つ / reject＝差し戻しの理由 / correct＝内容（結果・時間・勤務先）を直す
   const [mode, setMode] = useState<"choose" | "reject" | "correct">("choose");
   const [rejectionReason, setRejectionReason] = useState("");
   const [actionError, setActionError] = useState<string | null>(null);
@@ -349,6 +349,7 @@ export function WorkReportDetailModal({
                   <>
                     <WorkReportCorrectionForm
                       workReportId={detail.workReportId}
+                      initialOutcome={detail.outcome}
                       initialClockIn={detail.clockIn}
                       initialClockOut={detail.clockOut}
                       initialBreakMinutes={detail.breakMinutes}
@@ -402,17 +403,15 @@ export function WorkReportDetailModal({
                     >
                       承認する
                     </button>
-                    <div className={`grid gap-2 ${detail.outcome === "WORKED" ? "grid-cols-2" : "grid-cols-1"}`}>
-                      {detail.outcome === "WORKED" ? (
+                    <div className="grid grid-cols-2 gap-2">
                         <button
                           type="button"
                           disabled={pending}
                           onClick={() => setMode("correct")}
                           className="rounded-lg border border-primary px-2 py-2.5 text-xs font-semibold text-primary disabled:opacity-60"
                         >
-                          時間・勤務先を直す
+                          内容を直す
                         </button>
-                      ) : null}
                       <button
                         type="button"
                         disabled={pending}
@@ -432,7 +431,7 @@ export function WorkReportDetailModal({
               revokeDocs ? (
                 <div className="flex flex-col gap-2 rounded-xl border border-rose-200 bg-rose-50 p-3 text-xs text-rose-900">
                   <p className="font-semibold">承認を取り消しますか？</p>
-                  <p>承認前に戻るので、「時間・勤務先を直す」「スタッフに直してもらう」で直して承認し直せます。報告は消えません。</p>
+                  <p>承認前に戻るので、「内容を直す」「スタッフに直してもらう」で直して承認し直せます。報告は消えません。</p>
                   {revokeDocs.length > 0 ? (
                     <div data-testid="revoke-issued-docs">
                       <p className="font-semibold">この報告は次の書類に入っています。直して承認し直したあと、作り直してください。</p>

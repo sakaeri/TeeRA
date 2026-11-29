@@ -43,7 +43,12 @@ export type ShiftRow = {
 // 「実際に提出した」を区別できない。submittedAt（提出時に確実にセット
 // される）で見分ける。
 export function isDone(shift: ShiftRow) {
-  const finalized = shift.outcome !== null && shift.outcome !== "WORKED";
+  // 欠勤・勤務先キャンセルでも、会社が直して確認待ち（NEEDS_CONFIRMATION）・差し戻し中は、まだ対応が必要
+  const finalized =
+    shift.outcome !== null &&
+    shift.outcome !== "WORKED" &&
+    shift.approvalStatus !== "NEEDS_CONFIRMATION" &&
+    shift.approvalStatus !== "REJECTED";
   const submitted =
     shift.outcome === "WORKED" &&
     Boolean(shift.submittedAt) &&

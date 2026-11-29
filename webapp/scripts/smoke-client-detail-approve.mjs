@@ -5,7 +5,7 @@ import { extractMagicLinkFromLog } from "./_lib/magicLinkAuth.mjs";
 // 依頼主の詳細（稼働履歴）から業務報告を承認する
 // ・「締め日にまとめて承認」の依頼主でも、行をタップして開いた詳細から1件ずつ承認できる
 // ・「未承認数」をタップすると、その月の未承認を✅で選んでまとめて承認できる
-// ・「時間・勤務先を直す」で業務内容も直せる（候補は勤務先の単価の業務内容）
+// ・「内容を直す」で業務内容も直せる（候補は勤務先の単価の業務内容）
 
 function log(label, ok) {
   console.log(`${ok ? "OK  " : "FAIL"} ${label}`);
@@ -133,12 +133,12 @@ try {
   await admin.waitForTimeout(800);
   log("未承認数が1件に減る", (await bulkOpen.innerText()).includes("1"));
 
-  // ③残りの1件を「時間・勤務先を直す」で業務内容を直す
+  // ③残りの1件を「内容を直す」で業務内容を直す
   const remaining = reportIds.find((id) => psql(`select "approvalStatus" from "WorkReport" where id='${id}';`) !== "APPROVED");
   const remainingDay = psql(`select to_char(s.date, 'MM-DD') from "WorkReport" w join "Shift" s on s.id=w."shiftId" where w.id='${remaining}';`);
   await admin.locator("button", { hasText: remainingDay }).filter({ hasText: "詳細承認スタッフ" }).first().click();
   await dialog.getByTestId("report-approve-actions").waitFor({ timeout: 15000 });
-  await dialog.getByRole("button", { name: "時間・勤務先を直す" }).click();
+  await dialog.getByRole("button", { name: "内容を直す" }).click();
   const taskSelect = dialog.getByTestId("correction-task-name");
   await taskSelect.waitFor({ timeout: 15000 });
   await admin.waitForTimeout(500);
