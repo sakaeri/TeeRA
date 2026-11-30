@@ -71,9 +71,9 @@ try {
   await admin.click("text=月まとめゴルフ");
   const panel = admin.locator("div.fixed.inset-0.z-30").last();
   // 設定はチームの紐付けと一緒に「編集」の中（普段は出しておかない）
-  await panel.getByRole("button", { name: "チームとの紐付けを編集" }).waitFor({ timeout: 15000 });
+  await panel.getByRole("button", { name: "設定", exact: true }).waitFor({ timeout: 15000 });
   log("普段は承認のタイミングの選択欄を出さない", (await panel.getByLabel(/業務報告の承認/).count()) === 0);
-  await panel.getByRole("button", { name: "チームとの紐付けを編集" }).click();
+  await panel.getByRole("button", { name: "設定", exact: true }).click();
   const select = panel.getByLabel(/業務報告の承認/);
   log("初期値は「その都度」", (await select.inputValue()) === "EACH");
   await select.selectOption("MONTHLY");

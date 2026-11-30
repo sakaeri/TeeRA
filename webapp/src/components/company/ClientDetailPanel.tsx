@@ -541,18 +541,6 @@ export function ClientDetailPanel({
                       請求の時給：{roundingLabel({ minutes: data.billingRounding.minutes, mode: data.billingRounding.mode as TimeRoundingMode })}
                     </span>
                   ) : null}
-                  <button
-                    type="button"
-                    onClick={() => {
-                      startEditTeams(data.teams);
-                      setSettingsSaved(false);
-                      setTab("settings");
-                    }}
-                    aria-label="チームとの紐付けを編集"
-                    className="ml-1 text-xs text-muted hover:text-primary"
-                  >
-                    <span className="inline-block scale-x-[-1]">✎</span> 編集
-                  </button>
                 </div>
               )
             ) : null}

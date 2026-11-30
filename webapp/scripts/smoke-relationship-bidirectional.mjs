@@ -117,7 +117,7 @@ try {
   let panelBody = await clientPanel.textContent();
   log("② 依頼主側から配属中スタッフが見える", panelBody.includes("両方向確認スタッフ") && panelBody.includes("配属中スタッフ"));
   log("単価タブは依頼主側には出ない（オーナー限定のまま）", !(await clientPanel.getByRole("button", { name: "単価", exact: true }).count()));
-  log("チームとの紐付け編集ボタンも依頼主側には出ない（オーナー限定のまま）", (await clientPanel.getByRole("button", { name: "チームとの紐付けを編集" }).count()) === 0);
+  log("「設定」タブも依頼主側には出ない（オーナー限定のまま）", (await clientPanel.getByRole("button", { name: "設定", exact: true }).count()) === 0);
 
   // --- ③ the client (non-owner) unplaces the staff ---
   await clientPanel.getByRole("button", { name: "配属解除" }).click();

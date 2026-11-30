@@ -67,9 +67,9 @@ try {
   body = await panel.textContent();
   log("最初は「紐づくチームなし」", body.includes("紐づくチームなし"));
 
-  const editBtn = panel.getByRole("button", { name: "チームとの紐付けを編集" });
-  const editBtnHtml = await editBtn.innerHTML();
-  log("✎アイコンが左右反転されている", editBtnHtml.includes("scale-x-[-1]"));
+  // チームなどの設定は「設定」タブで直す（上の表示の✎編集ボタンは無い）
+  log("上の表示に「編集」ボタンは無い", (await panel.getByRole("button", { name: "チームとの紐付けを編集" }).count()) === 0);
+  const editBtn = panel.getByRole("button", { name: "設定", exact: true });
 
   await editBtn.click();
   await page.waitForTimeout(200);

@@ -128,7 +128,7 @@ try {
   await admin.waitForTimeout(300);
   const agencyPanel = admin.locator("div.fixed.inset-0.z-30").last();
   const body = await agencyPanel.textContent();
-  log("派遣会社詳細にはチーム編集ボタンが出ない", !body.includes("チームとの紐付けを編集"));
+  log("派遣会社詳細には「設定」タブが出ない", (await agencyPanel.getByRole("button", { name: "設定", exact: true }).count()) === 0 && Boolean(body));
 
   console.log(process.exitCode ? "LEADER SHIFT-ONLY SMOKE TEST HAD FAILURES" : "LEADER SHIFT-ONLY SMOKE TEST PASSED");
 } catch (err) {

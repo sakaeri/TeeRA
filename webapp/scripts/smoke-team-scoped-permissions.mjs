@@ -128,7 +128,7 @@ try {
   await admin.click("text=Bチーム取引先");
   await admin.waitForTimeout(300);
   const clientPanel = admin.locator("div.fixed.inset-0.z-30").last();
-  await clientPanel.getByRole("button", { name: "チームとの紐付けを編集" }).click();
+  await clientPanel.getByRole("button", { name: "設定", exact: true }).click();
   await admin.waitForTimeout(200);
   await clientPanel.locator("label", { hasText: "Bチーム" }).locator("input[type=checkbox]").check();
   await clientPanel.getByRole("button", { name: "保存", exact: true }).click();

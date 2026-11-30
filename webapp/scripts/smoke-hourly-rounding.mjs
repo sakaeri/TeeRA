@@ -91,7 +91,7 @@ try {
   await admin.waitForTimeout(300);
   await admin.click(`text=${relName}`);
   const panel = admin.locator("div.fixed.inset-0.z-30").last();
-  await panel.getByRole("button", { name: "チームとの紐付けを編集" }).click();
+  await panel.getByRole("button", { name: "設定", exact: true }).click();
   const br = panel.getByTestId("billing-rounding");
   await br.getByLabel("請求の丸めの単位").selectOption("15");
   await br.getByLabel("請求の丸め方").selectOption("UP");
