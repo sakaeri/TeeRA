@@ -236,7 +236,7 @@ try {
   await staff.getByTestId("staff-invoice-item-form").getByLabel("項目名").fill("交通費（東京→品川 往復）");
   await staff.getByTestId("staff-invoice-item-form").getByRole("button", { name: "直す" }).click();
   staff.once("dialog", (d) => d.accept());
-  await staff.getByRole("button", { name: "直して提出する" }).click();
+  await staff.getByRole("button", { name: "もう一度提出する" }).click();
   await staff.getByText("請求書を提出しました").waitFor();
   log("再提出すると確認待ちに戻る", psql(`select status from "StaffInvoice" where id='${invoiceId}';`) === "SUBMITTED");
 

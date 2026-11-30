@@ -443,7 +443,7 @@ export function computeAutoTodoItems(data: DashboardData, pendingShipments: Pend
     });
   }
 
-  // 「月末にまとめて」の依頼主の分（月が終わったもの）は、依頼主×月ごとに1行
+  // 「月末にまとめて」の依頼主の分（締め日の当日から）は、依頼主×月ごとに1行
   const monthlyGroups = new Map<string, { name: string; month: string; count: number }>();
   for (const r of pendingReports.filter((x) => isMonthlyApproval(x.shift.companyRelationship))) {
     const month = approvalPeriodMonth(r.shift.companyRelationship, r.shift.date.toISOString().slice(0, 10));

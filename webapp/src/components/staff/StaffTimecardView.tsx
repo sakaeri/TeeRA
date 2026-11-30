@@ -183,6 +183,8 @@ export function ShiftCard({
   const [allowanceSelection, setAllowanceSelection] = useState<AllowanceSelection>(() =>
     selectionFromAllowances((shift.allowances ?? []).filter((a) => allowanceOptions.some((o) => o.id === a.allowanceId)), allowanceOptions),
   );
+  // 会社が付けた手当（スタッフが選べないもの）。消えずに残るので、読むだけで出しておく（二重に付けないように）
+  const companyAllowances = (shift.allowances ?? []).filter((a) => !allowanceOptions.some((o) => o.id === a.allowanceId));
   const allowanceMissing = missingAmounts(allowanceSelection, allowanceOptions);
   const allowanceItems = allowanceOptions.length > 0 ? selectionToItems(allowanceSelection) : undefined;
   const [breakMinutes, setBreakMinutes] = useState(String(shift.breakMinutes ?? 0));
@@ -403,10 +405,18 @@ export function ShiftCard({
       </label>
     ) : null;
 
+  const companyAllowanceNote =
+    companyAllowances.length > 0 ? (
+      <p className="rounded-lg bg-background px-2 py-1 text-xs" data-testid="company-allowances">
+        会社が付けた手当：{companyAllowances.map((a) => `${a.name} ${a.amount.toLocaleString()}円`).join("・")}
+        <span className="block text-muted">会社で付けてあるので、自分で付け直さなくて大丈夫です。</span>
+      </p>
+    ) : null;
   const allowanceInput =
-    allowanceOptions.length > 0 ? (
+    allowanceOptions.length > 0 || companyAllowances.length > 0 ? (
       <div className="flex flex-col gap-1 text-xs">
         <span className="text-muted">手当（あれば）</span>
+        {companyAllowanceNote}
         <AllowancePicker options={allowanceOptions} value={allowanceSelection} onChange={setAllowanceSelection} />
         {allowanceMissing.length > 0 ? <span className="text-amber-700">「{allowanceMissing.join("」「")}」の金額を入れてください。</span> : null}
       </div>
@@ -545,6 +555,11 @@ export function ShiftCard({
             {shift.clockInTime ?? "--:--"}〜{shift.clockOutTime ?? "--:--"}（実働{" "}
             {(shift.computedMinutes / 60).toFixed(1)} 時間／休憩{shift.breakMinutes}分）
           </p>
+          {(shift.allowances ?? []).length > 0 ? (
+            <p className="text-sm text-muted" data-testid="report-allowances">
+              手当：{(shift.allowances ?? []).map((a) => `${a.name} ${a.amount.toLocaleString()}円`).join("・")}
+            </p>
+          ) : null}
           {shift.approvalStatus === "PENDING" ? (
             <div className="mt-2 flex flex-wrap items-center justify-between gap-2 rounded-lg bg-emerald-50 px-3 py-2">
               <p className="text-sm font-semibold text-emerald-800">✓ 業務報告を提出しました</p>
@@ -557,6 +572,8 @@ export function ShiftCard({
               </button>
               <p className="w-full text-xs text-emerald-800/80">承認されるまでは、時刻や休憩を修正できます。</p>
             </div>
+          ) : shift.approvalStatus === "APPROVED" ? (
+            <p className="mt-1 text-xs text-muted" data-testid="approved-locked-note">承認済みのため直せません。直したいところがあれば、会社に連絡してください。</p>
           ) : null}
         </>
       ) : (

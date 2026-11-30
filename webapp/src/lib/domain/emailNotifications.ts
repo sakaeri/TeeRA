@@ -967,7 +967,7 @@ export async function notifyStaffInvoiceReviewed(staffInvoiceId: string) {
     data: {
       companyId: invoice.companyId,
       staffUserId: invoice.staffUserId,
-      message: `【${title}】\n${body}${approved ? "" : "\nメニューの「請求書」から直して、もう一度提出してください。"}`,
+      message: `【${title}】\n${body}${approved ? "" : "\nメニューの「請求書」から内容を確かめて、もう一度提出してください。"}`,
     },
   });
   await sendPushToUser(invoice.staffUserId, {

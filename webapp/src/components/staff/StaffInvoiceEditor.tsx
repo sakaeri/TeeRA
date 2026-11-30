@@ -124,8 +124,11 @@ export function StaffInvoiceEditor({
         <p className="rounded-2xl bg-emerald-50 px-4 py-3 text-sm text-emerald-900">会社が承認しました ✓</p>
       ) : invoice.status === "RETURNED" ? (
         <div className="rounded-2xl bg-red-50 px-4 py-3 text-sm text-red-900">
-          <p className="font-semibold">会社から差し戻されました。直して、もう一度提出してください。</p>
+          <p className="font-semibold">会社から差し戻されました。内容を確かめて、もう一度提出してください。</p>
           {invoice.returnReason ? <p className="mt-1 whitespace-pre-wrap">理由：{invoice.returnReason}</p> : null}
+          <p className="mt-1 text-xs text-red-900/80" data-testid="staff-invoice-returned-help">
+            勤務の行は、最新の業務報告から自動で入り直しています（会社が直した内容・付けた手当も入っています）。直すところが無ければ、そのまま「もう一度提出する」を押してください。
+          </p>
         </div>
       ) : null}
 
@@ -364,7 +367,7 @@ export function StaffInvoiceEditor({
             onClick={() => save(true)}
             className="rounded-lg bg-primary px-4 py-2.5 text-sm font-semibold text-primary-foreground disabled:opacity-60"
           >
-            {invoice.status === "RETURNED" ? "直して提出する" : "提出する"}
+            {invoice.status === "RETURNED" ? "もう一度提出する" : "提出する"}
           </button>
         </div>
       ) : null}
