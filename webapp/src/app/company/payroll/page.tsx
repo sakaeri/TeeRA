@@ -2,7 +2,7 @@ import { requireCompanyAdminOrEditor } from "@/lib/auth/session";
 import { closingDayLabel } from "@/lib/closingPeriod";
 import { canManageAny, isCompanyScopeAdmin, isLeaderOnly } from "@/lib/auth/permissions";
 import { listStaff } from "@/lib/domain/roster";
-import { payrollPeriod, getOrCreateSalarySlip, listExcludedSalaryShifts, getTotals, listSalarySlipsForCompany, resolveWorkplaceNamesByShiftId, workLineLabel } from "@/lib/domain/payroll";
+import { payrollPeriod, getOrCreateSalarySlip, listExcludedSalaryShifts, listPayrollCancellations, getTotals, listSalarySlipsForCompany, resolveWorkplaceNamesByShiftId, workLineLabel } from "@/lib/domain/payroll";
 import { pdfQuotaRemaining } from "@/lib/domain/plans";
 import { prisma } from "@/lib/prisma";
 import { SalarySlipEditor } from "@/components/company/SalarySlipEditor";
@@ -112,6 +112,7 @@ export default async function PayrollPage({
     }[];
     invoicedShiftCount: number;
     excludedShifts: Awaited<ReturnType<typeof listExcludedSalaryShifts>>;
+    monthCancellations: Awaited<ReturnType<typeof listPayrollCancellations>>;
   };
 
   let slipData: SlipData | null = null;
@@ -146,7 +147,7 @@ export default async function PayrollPage({
         if (x.kind === "CUSTOM") return 0;
         const d = x.description.slice(0, 10).localeCompare(y.description.slice(0, 10));
         if (d !== 0) return d;
-        return (x.kind === "ALLOWANCE" ? 1 : 0) - (y.kind === "ALLOWANCE" ? 1 : 0);
+        return (x.kind === "ALLOWANCE" || x.kind === "CANCEL_PAY" ? 1 : 0) - (y.kind === "ALLOWANCE" || y.kind === "CANCEL_PAY" ? 1 : 0);
       }).map((l) => ({
         id: l.id,
         kind: l.kind,
@@ -171,6 +172,9 @@ export default async function PayrollPage({
       unresolved: slip.unresolved,
       invoicedShiftCount: slip.invoicedCount,
       excludedShifts: slip.status === "DRAFT" ? await listExcludedSalaryShifts(slip.id) : [],
+      // この月のキャンセル（まだキャンセル補償を明細に入れていないもの）
+      monthCancellations:
+        slip.status === "DRAFT" ? await listPayrollCancellations({ companyId: slip.companyId, staffUserId: slip.staffUserId, targetMonth: slip.targetMonth }) : [],
     };
   }
 
@@ -227,11 +231,11 @@ export default async function PayrollPage({
           ...l,
           // 手当の行は「2026-11-18 帯同手当」のまま
           label:
-            l.kind === "ALLOWANCE"
+            l.kind === "ALLOWANCE" || l.kind === "CANCEL_PAY"
               ? l.description
               : `${l.description.slice(0, 10)} ${workLineLabel(l.description, openedWorkplaces.get(l.shiftId) ?? null, openedInvoice.showWorkplace)}`,
           isDaily: l.description.endsWith("（日給）"),
-          isAllowance: l.kind === "ALLOWANCE",
+          isAllowance: l.kind === "ALLOWANCE" || l.kind === "CANCEL_PAY",
         })),
         showWorkplace: openedInvoice.showWorkplace,
         expenses: sanitizeExpenses(openedInvoice.expenses),

@@ -490,7 +490,7 @@ async function recordStaffReportedClientCancellation(
       cancelledByCompanyId: shift.companyId,
       source: "STAFF_REPORTED",
       feeAmount: evaluation.kind === "fee" ? evaluation.amount : 0,
-      // 規定から出した金額で記録しておき、会社に「キャンセル料の確認」で確かめてもらう（やることに出る）
+      // 規定から出した金額は目安。請求書を作る時に「請求書に入れる」で決める
       feeReviewPending: true,
     },
   });
@@ -808,7 +808,7 @@ export async function getWorkReportDetail(shiftId: string) {
       staff: true,
       companyRelationship: { include: { clientCompany: true } },
       workReport: { include: { approver: true, corrector: true } },
-      cancellation: { select: { feeAmount: true, feeReviewPending: true, source: true } },
+      cancellation: { select: { feeAmount: true, feeReviewPending: true, source: true, note: true } },
     },
   });
   const r = shift.workReport;
@@ -907,11 +907,8 @@ export async function getWorkReportDetail(shiftId: string) {
     breakMinutes: r?.breakMinutes ?? 0,
     computedMinutes: r?.computedMinutes ?? 0,
     comment: r?.comment ?? null,
-    // スタッフが「勤務先キャンセル」と報告して承認した依頼主の現場のシフト：記録したキャンセル料（ここから変えられる）
-    cancellationFee:
-      submitted && r!.outcome === "CANCELLED_BY_EMPLOYER" && shift.cancellation?.source === "STAFF_REPORTED"
-        ? { amount: shift.cancellation.feeAmount, pending: shift.cancellation.feeReviewPending }
-        : null,
+    // キャンセルの記録があるシフト：メモ（ここで書ける。キャンセル料・補償は請求書・給料明細を作る時に入れるか決める）
+    cancellation: shift.cancellation ? { note: shift.cancellation.note ?? "" } : null,
     timeline,
     // 再提出されて承認待ちに戻った場合も、前回の差し戻し理由は参考に出す
     previousRejectionReason:

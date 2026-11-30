@@ -41,7 +41,6 @@ import {
 import { ImageDropzone } from "@/components/ImageDropzone";
 import { PromoImagePicker } from "@/components/PromoImagePicker";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
-import { CancellationFeeModal } from "@/components/company/CancellationFeeModal";
 import { useClickOutside } from "@/lib/useClickOutside";
 
 const WEEKDAYS_JA = ["日", "月", "火", "水", "木", "金", "土"];
@@ -66,7 +65,7 @@ type Kpis = {
   pendingShipmentCount: number;
 };
 
-type AutoTodo = { id: string; kind: string; text: string; actionLabel: string; actionHref: string; transferShiftId?: string };
+type AutoTodo = { id: string; kind: string; text: string; actionLabel: string; actionHref: string };
 
 type TodoCommentItem = { id: string; authorUserId: string; authorName: string; body: string };
 
@@ -1306,10 +1305,6 @@ function WorkReportDetailModal({
   const [mode, setMode] = useState<"choose" | "reject" | "correct">("choose");
   const [rejectionReason, setRejectionReason] = useState("");
   const [error, setError] = useState<string | null>(null);
-  // 勤務先キャンセルを承認した時：規定のキャンセル料が合っているか続けて確かめる
-  const [feeReviewShiftId, setFeeReviewShiftId] = useState<string | null>(null);
-
-  if (feeReviewShiftId) return <CancellationFeeModal shiftId={feeReviewShiftId} onClose={onClose} />;
 
   return (
     <div className="fixed inset-0 z-30 flex items-center justify-center bg-black/30 p-4" onClick={onClose}>
@@ -1445,10 +1440,6 @@ function WorkReportDetailModal({
                   const result = await approveWorkReportAction(entry.id);
                   if (result.status === "error") {
                     setError(result.reason);
-                    return;
-                  }
-                  if (result.feeReviewShiftId) {
-                    setFeeReviewShiftId(result.feeReviewShiftId);
                     return;
                   }
                   onClose();
@@ -1672,7 +1663,6 @@ function TodoSection({
   const [pending, startTransition] = useTransition();
   const [expandedId, setExpandedId] = useState<string | null>(null);
   // 振替の「キャンセル料を決める」を開いているシフト
-  const [transferShiftId, setTransferShiftId] = useState<string | null>(null);
   const [commentDraft, setCommentDraft] = useState("");
   const [orderFilter, setOrderFilter] = useState<"all" | "pending">("all");
   const [pageSize, setPageSize] = useState(10);
@@ -1706,28 +1696,10 @@ function TodoSection({
         ))}
       </div>
 
-      {transferShiftId ? <CancellationFeeModal shiftId={transferShiftId} onClose={() => setTransferShiftId(null)} /> : null}
       {tab === "active" ? (
         <ul className="flex flex-col gap-2">
           {autoTodos.map((item) => (
             <li key={item.id}>
-              {item.transferShiftId ? (
-                // 振替はカレンダーに飛ばさず、その場で「キャンセル料の確認」を開く
-                <button
-                  type="button"
-                  onClick={() => setTransferShiftId(item.transferShiftId!)}
-                  className="flex w-full flex-col items-start gap-2 rounded-lg border border-border/60 p-3 text-left text-sm hover:border-primary/60 sm:flex-row sm:items-center sm:justify-between sm:gap-3"
-                  data-testid="transfer-fee-todo"
-                >
-                  <div className="flex items-center gap-2">
-                    <Tag kind={item.kind} />
-                    <span>{item.text}</span>
-                  </div>
-                  <span className="hidden shrink-0 rounded-lg border border-border px-3 py-1.5 text-xs sm:inline-block">
-                    {item.actionLabel}
-                  </span>
-                </button>
-              ) : (
               <Link
                 href={item.actionHref}
                 className="flex flex-col items-start gap-2 rounded-lg border border-border/60 p-3 text-sm hover:border-primary/60 sm:flex-row sm:items-center sm:justify-between sm:gap-3"
@@ -1740,7 +1712,6 @@ function TodoSection({
                   {item.actionLabel}
                 </span>
               </Link>
-              )}
             </li>
           ))}
           {openTodos.map((t) => (

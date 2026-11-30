@@ -1,6 +1,5 @@
 "use client";
 
-import { CancellationFeeModal } from "@/components/company/CancellationFeeModal";
 import { useState, useTransition } from "react";
 import { approveWorkReportAction, rejectWorkReportAction } from "@/app/company/workreports/actions";
 import { WorkReportCorrectionForm } from "@/components/company/WorkReportCorrectionForm";
@@ -35,15 +34,12 @@ export function WorkReportsQueue({
   const [rejectingId, setRejectingId] = useState<string | null>(null);
   const [rejectionReason, setRejectionReason] = useState("");
   const [errors, setErrors] = useState<Record<string, string>>({});
-  const [feeReviewShiftId, setFeeReviewShiftId] = useState<string | null>(null);
 
   function approve(reportId: string) {
     setErrors((prev) => ({ ...prev, [reportId]: "" }));
     startTransition(async () => {
       const result = await approveWorkReportAction(reportId);
       if (result.status === "error") setErrors((prev) => ({ ...prev, [reportId]: result.reason }));
-      // 勤務先キャンセル：規定のキャンセル料が合っているか続けて確かめる
-      else if (result.feeReviewShiftId) setFeeReviewShiftId(result.feeReviewShiftId);
     });
   }
 
@@ -198,7 +194,6 @@ export function WorkReportsQueue({
           </div>
         </div>
       ) : null}
-      {feeReviewShiftId ? <CancellationFeeModal shiftId={feeReviewShiftId} onClose={() => setFeeReviewShiftId(null)} /> : null}
     </div>
   );
 }

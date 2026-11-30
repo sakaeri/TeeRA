@@ -1,0 +1,101 @@
+"use client";
+
+import { useState, useTransition } from "react";
+import { useRouter } from "next/navigation";
+import { CancellationNote } from "@/components/company/CancellationNote";
+import { billCancellationFeeAction, payCancellationToStaffAction } from "@/app/company/cancellations/actions";
+
+export type MonthCancellation = {
+  shiftId: string;
+  date: string;
+  // 請求書ではスタッフ名、給料明細では勤務先
+  who: string;
+  taskName: string | null;
+  reasonLabel: string;
+  // 規定のキャンセル料の目安（請求書）・依頼主に請求したキャンセル料（給料明細）
+  hintLabel: string | null;
+  suggestedAmount: number | null;
+  note: string;
+};
+
+// 請求書・給料明細を作る画面の「この月のキャンセル」。メモを見て、金額を入れて「入れる」を押した分だけ入る
+export function MonthCancellations({ kind, items }: { kind: "invoice" | "payroll"; items: MonthCancellation[] }) {
+  const [open, setOpen] = useState(true);
+  return (
+    <section className="rounded-2xl border border-orange-200 bg-orange-50/60 p-4 text-sm" data-testid="month-cancellations">
+      <button type="button" onClick={() => setOpen((v) => !v)} className="flex w-full items-center justify-between text-left font-semibold text-orange-900">
+        <span>この月のキャンセル（{items.length}件）</span>
+        <span className="text-xs font-normal text-orange-800">{open ? "▲ 閉じる" : "▼ 開く"}</span>
+      </button>
+      {open ? (
+        <>
+          <p className="mt-1 text-xs text-orange-900/80">
+            {kind === "invoice"
+              ? "キャンセル料を請求する分だけ、金額を入れて「請求書に入れる」を押してください。入れなければ請求書には載りません。"
+              : "キャンセル補償を払う分だけ、金額を入れて「明細に入れる」を押してください。入れなければ給料明細には載りません。"}
+          </p>
+          <ul className="mt-2 flex flex-col gap-2">
+            {items.map((m) => (
+              <CancellationRow key={m.shiftId} kind={kind} item={m} />
+            ))}
+          </ul>
+        </>
+      ) : null}
+    </section>
+  );
+}
+
+function CancellationRow({ kind, item: m }: { kind: "invoice" | "payroll"; item: MonthCancellation }) {
+  const router = useRouter();
+  const [amount, setAmount] = useState(m.suggestedAmount ? String(m.suggestedAmount) : "");
+  const [error, setError] = useState<string | null>(null);
+  const [pending, startTransition] = useTransition();
+  function add() {
+    setError(null);
+    startTransition(async () => {
+      try {
+        if (kind === "invoice") await billCancellationFeeAction(m.shiftId, Number(amount));
+        else await payCancellationToStaffAction(m.shiftId, Number(amount));
+        router.refresh();
+      } catch {
+        setError("入れられませんでした。金額を確かめてください。");
+      }
+    });
+  }
+  return (
+    <li className="flex flex-col gap-1.5 rounded-xl border border-orange-200 bg-white px-3 py-2" data-testid="month-cancellation-row">
+      <div className="flex flex-wrap items-baseline justify-between gap-x-2">
+        <span className="font-semibold">
+          {Number(m.date.slice(5, 7))}/{Number(m.date.slice(8, 10))}　{m.who}
+          {m.taskName ? `（${m.taskName}）` : ""}
+        </span>
+        <span className="text-xs text-muted">{m.reasonLabel}</span>
+      </div>
+      {m.hintLabel ? <p className="text-xs text-muted">{m.hintLabel}</p> : null}
+      <CancellationNote shiftId={m.shiftId} initial={m.note} compact />
+      <div className="flex flex-wrap items-center gap-2">
+        <label className="flex items-center gap-1 text-xs">
+          <span className="text-muted">{kind === "invoice" ? "キャンセル料" : "キャンセル補償"}</span>
+          <input
+            inputMode="numeric"
+            value={amount}
+            onChange={(e) => setAmount(e.target.value.replace(/[^\d]/g, ""))}
+            placeholder="0"
+            className="w-24 rounded-lg border border-border px-2 py-1 text-right text-sm"
+            data-testid="month-cancellation-amount"
+          />
+          <span>円</span>
+        </label>
+        <button
+          type="button"
+          disabled={pending || !(Number(amount) > 0)}
+          onClick={add}
+          className="rounded-lg bg-primary px-3 py-1 text-xs font-semibold text-primary-foreground disabled:opacity-50"
+        >
+          {kind === "invoice" ? "請求書に入れる" : "明細に入れる"}
+        </button>
+        {error ? <span className="text-xs text-red-600">{error}</span> : null}
+      </div>
+    </li>
+  );
+}
