@@ -85,6 +85,12 @@ export function CancellationFeeModal({
                 {detail.movedTo ? <span className="font-semibold">{detail.movedTo}</span> : "別の現場"}
                 に振り替えました。
               </p>
+            ) : detail.kind === "client" ? (
+              <p>
+                <span className="font-semibold">{detail.clientName}</span>が、{dateLabel}のオーダーを取り消しました（
+                <span className="font-semibold">{detail.staffName}</span>さん
+                {detail.taskName ? `・${detail.taskName}` : ""}）。
+              </p>
             ) : (
               <p>
                 <span className="font-semibold">{detail.staffName}</span>さんから、{dateLabel}の
@@ -101,10 +107,12 @@ export function CancellationFeeModal({
             <div className="rounded-lg bg-background px-3 py-2 text-xs">
               <p className="text-muted">{detail.clientName}のキャンセル規定</p>
               <p className="mt-0.5">{detail.ruleLabel ?? "登録されていません"}</p>
-              {detail.suggestedFee ? (
-                <p className="mt-1 text-muted">規定から出るキャンセル料：{detail.suggestedFee.toLocaleString()}円（下に入れてあります）</p>
-              ) : null}
             </div>
+            {detail.suggestedFee && detail.feeReviewPending ? (
+              <p className="font-semibold" data-testid="fee-confirm-question">
+                キャンセル規定では {detail.suggestedFee.toLocaleString()}円 です。これで合っていますか？
+              </p>
+            ) : null}
             <label className="flex items-center gap-2">
               <span className="shrink-0 text-xs text-muted">キャンセル料</span>
               <input
@@ -123,7 +131,7 @@ export function CancellationFeeModal({
               onClick={() => save(Number(fee))}
               className="w-full rounded-lg bg-primary px-4 py-2.5 font-semibold text-primary-foreground disabled:opacity-50"
             >
-              この金額で記録する
+              {detail.suggestedFee && detail.feeReviewPending && Number(fee) === detail.suggestedFee ? "この金額でOK" : "この金額で記録する"}
             </button>
             <button
               type="button"

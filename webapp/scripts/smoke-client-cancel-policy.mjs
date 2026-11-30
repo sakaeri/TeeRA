@@ -336,6 +336,22 @@ try {
   const month = psql(`select to_char(date, 'YYYY-MM') from "Shift" where id='${shiftId}';`);
   await agency.goto(`http://localhost:3000/company/invoices?month=${month}&client=${relId}`);
   await agency.waitForTimeout(800);
+  // 依頼主がオーダーを削除した時の、規定から入れたキャンセル料は「確認待ち」。確かめるまでは請求書に入らない
+  log(
+    "オーダー削除のキャンセル料は、確かめるまで請求書に入らない（確認待ちが出る）",
+    psql(`select count(*) from "InvoiceLine" il join "Invoice" i on i.id=il."invoiceId" where i."companyRelationshipId"='${relId}' and il."shiftId"='${shiftId}';`) === "0" &&
+      (await agency.getByTestId("pending-cancellation-fees").count()) === 1,
+  );
+  {
+    const pendingRow = agency.getByTestId("pending-cancellation-fees").locator("li").filter({ hasText: "5,000円" }).first();
+    await pendingRow.getByRole("button", { name: "確認する" }).click();
+    const modal = agency.getByTestId("transfer-fee-modal");
+    await modal.waitFor();
+    await modal.getByRole("button", { name: "この金額でOK" }).click();
+    await agency.waitForTimeout(1500);
+    await agency.reload();
+    await agency.waitForTimeout(1200);
+  }
   const feeLine = psql(
     `select il.amount || '|' || il.description from "InvoiceLine" il join "Invoice" i on i.id=il."invoiceId" where i."companyRelationshipId"='${relId}' and il."shiftId"='${shiftId}';`,
   );
