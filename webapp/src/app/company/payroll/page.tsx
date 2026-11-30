@@ -14,6 +14,7 @@ import { redirect } from "next/navigation";
 import Link from "next/link";
 import { PdfLink } from "@/components/PdfLink";
 import { IssueHistory } from "@/components/company/IssueHistory";
+import { DraftSlipActions } from "@/components/company/DraftSlipActions";
 import { approvedStaffInvoiceStaffIds, checkStaffInvoiceRates, hasContractorStaff, listReceivedStaffInvoices, staffInvoiceOpenCost, sanitizeExpenses } from "@/lib/domain/staffInvoices";
 import type { ComputedWorkLine } from "@/lib/domain/payroll";
 import { ReceivedStaffInvoiceList, ReceivedStaffInvoiceView, type ReceivedInvoiceDetail } from "@/components/company/ReceivedStaffInvoices";
@@ -318,10 +319,10 @@ export default async function PayrollPage({
             ) : (
               <ul className="flex flex-col gap-1">
                 {draftSlips.map((slip) => (
-                  <li key={slip.id}>
+                  <li key={slip.id} className="flex items-center gap-1" data-testid="draft-slip-row">
                     <Link
                       href={`/company/payroll?month=${targetMonth}&staff=${slip.staffUserId}`}
-                      className="flex items-center gap-2 rounded-lg border border-border bg-white/60 px-4 py-2.5 text-sm hover:bg-background"
+                      className="flex min-w-0 flex-1 items-center gap-2 rounded-lg border border-border bg-white/60 px-4 py-2.5 text-sm hover:bg-background"
                     >
                       {/* 名前と札を1行にそろえる（長い名前は…で切る） */}
                       <span className="min-w-0 flex-1 truncate font-medium">{slip.staff.name}</span>
@@ -334,6 +335,7 @@ export default async function PayrollPage({
                         </span>
                       ) : null}
                     </Link>
+                    <DraftSlipActions slipId={slip.id} staffName={slip.staff.name} revising={slip.issues.length > 0} />
                   </li>
                 ))}
               </ul>
@@ -350,7 +352,7 @@ export default async function PayrollPage({
           <section className="mt-10">
             <div className="mb-3 flex items-center justify-between">
               <h2 className="font-serif-jp text-lg font-bold text-primary">発行履歴</h2>
-              {issuedSlips.length > 0 ? (
+              {issuedSlips.length > 0 || approvedInvoices.length > 0 ? (
                 <PdfLink
                   href={`/api/salary-slips/bulk-pdf?month=${targetMonth}`}
                   className="rounded-lg border border-primary px-3 py-1.5 text-xs text-primary hover:bg-primary/5"

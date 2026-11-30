@@ -865,3 +865,58 @@ export async function restoreExcludedSalaryShift(salarySlipId: string, shiftId: 
     }
   });
 }
+
+// 一度も発行していない給料明細の下書きを消す（手で足した行・控除・メモも消える。勤務の行は開き直せば作り直される）
+export async function deleteDraftSalarySlip(salarySlipId: string) {
+  const slip = await prisma.salarySlip.findUniqueOrThrow({ where: { id: salarySlipId }, include: { _count: { select: { issues: true } } } });
+  if (slip.status !== "DRAFT" || slip._count.issues > 0) throw new Error("not_deletable");
+  await prisma.salarySlip.delete({ where: { id: slip.id } });
+}
+
+// 「内容を修正する」で下書きに戻した明細を、最後に発行した内容に戻して発行済みにする（修正をやめる）
+export async function cancelSalarySlipRevision(salarySlipId: string) {
+  const slip = await prisma.salarySlip.findUniqueOrThrow({ where: { id: salarySlipId }, include: { issues: { orderBy: { issuedAt: "desc" }, take: 1 } } });
+  const latest = slip.issues[0];
+  if (slip.status !== "DRAFT" || !latest) throw new Error("not_revising");
+  const snap = latest.snapshot as unknown as {
+    paymentDay?: string | null;
+    note?: string | null;
+    groupShiftLines?: boolean;
+    showWorkplace?: boolean;
+    lines?: { kind: "SHIFT" | "CUSTOM" | "ALLOWANCE"; shiftId: string | null; description: string; hours: number; rate: number; amount: number; sortOrder?: number; isManuallyEdited?: boolean }[];
+    deductions?: unknown;
+    paidLeaveDaysUsed?: number;
+    paidLeaveDailyRate?: number;
+  };
+  await prisma.$transaction(async (tx) => {
+    await tx.salarySlipLine.deleteMany({ where: { salarySlipId: slip.id } });
+    for (const l of snap.lines ?? []) {
+      await tx.salarySlipLine.create({
+        data: {
+          salarySlipId: slip.id,
+          shiftId: l.shiftId ?? null,
+          kind: l.kind,
+          description: l.description,
+          hours: l.hours,
+          rate: l.rate,
+          amount: l.amount,
+          sortOrder: l.sortOrder ?? 0,
+          isManuallyEdited: l.isManuallyEdited ?? false,
+        },
+      });
+    }
+    await tx.salarySlip.update({
+      where: { id: slip.id },
+      data: {
+        status: "ISSUED",
+        paymentDay: snap.paymentDay ?? slip.paymentDay,
+        note: snap.note ?? slip.note,
+        groupShiftLines: snap.groupShiftLines ?? slip.groupShiftLines,
+        showWorkplace: snap.showWorkplace ?? slip.showWorkplace,
+        deductions: (snap.deductions ?? slip.deductions) as never,
+        paidLeaveDaysUsed: snap.paidLeaveDaysUsed ?? slip.paidLeaveDaysUsed,
+        paidLeaveDailyRate: snap.paidLeaveDailyRate ?? slip.paidLeaveDailyRate,
+      },
+    });
+  });
+}
