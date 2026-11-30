@@ -1,6 +1,6 @@
 import "server-only";
 import { prisma } from "@/lib/prisma";
-import type { CancelPolicy, CancelStaffHandling, Prisma } from "@/generated/prisma/client";
+import type { CancelPolicy, CancelStaffHandling, CancelStaffPayMode, Prisma } from "@/generated/prisma/client";
 
 type Tx = Prisma.TransactionClient;
 
@@ -12,7 +12,50 @@ export type CancelRule = {
   cancelDeadlineTime: string | null;
   cancelFeeAmount: number | null;
   cancelStaffHandling: CancelStaffHandling;
+  // キャンセル料がかかった時にスタッフへ払う額（キャンセル補償）の決め方
+  cancelStaffPayMode?: CancelStaffPayMode;
+  cancelStaffPayValue?: number | null;
 };
+
+// 規定から出るスタッフへのキャンセル補償。キャンセル料がかかった時（fee>0）だけ
+export function staffPayFromRule(rule: Pick<CancelRule, "cancelStaffPayMode" | "cancelStaffPayValue"> | null, feeAmount: number): number {
+  if (!rule || feeAmount <= 0) return 0;
+  const value = rule.cancelStaffPayValue ?? 0;
+  switch (rule.cancelStaffPayMode) {
+    case "SAME":
+      return feeAmount;
+    case "FIXED":
+      return Math.max(0, value);
+    case "PERCENT":
+      return Math.max(0, Math.round((feeAmount * value) / 100));
+    default:
+      return 0;
+  }
+}
+
+export function describeStaffPay(rule: Pick<CancelRule, "cancelStaffPayMode" | "cancelStaffPayValue"> | null): string {
+  switch (rule?.cancelStaffPayMode) {
+    case "SAME":
+      return "スタッフにもキャンセル料と同じ額を払う";
+    case "FIXED":
+      return `スタッフに${(rule.cancelStaffPayValue ?? 0).toLocaleString()}円払う`;
+    case "PERCENT":
+      return `スタッフにキャンセル料の${rule.cancelStaffPayValue ?? 0}%を払う`;
+    default:
+      return "スタッフには払わない";
+  }
+}
+
+// キャンセルになった勤務で、スタッフに払う額。確認の画面で決めた額があればそれ、無ければ規定から
+// （キャンセル料がかかった時だけ）。キャンセル料を確かめる前は0
+export function resolveCancellationStaffPay(
+  cancellation: { feeAmount: number; feeReviewPending: boolean; staffPayAmount: number | null },
+  rule: Pick<CancelRule, "cancelStaffPayMode" | "cancelStaffPayValue"> | null,
+): number {
+  if (cancellation.feeReviewPending) return 0;
+  if (cancellation.staffPayAmount != null) return Math.max(0, cancellation.staffPayAmount);
+  return staffPayFromRule(rule, cancellation.feeAmount);
+}
 
 // その依頼主×業務内容に効くキャンセル規定。業務内容ごとの例外があればそれを、
 // 無ければ依頼主共通の規定を使う。どちらも無ければnull（キャンセル自由・調整中）。
@@ -49,7 +92,8 @@ export function cancelDeadline(shiftDate: Date, rule: CancelRule): Date | null {
 
 export function describeCancelRule(rule: CancelRule): string {
   const handling = rule.cancelStaffHandling === "HOLD" ? "取消時は調整中" : "取消時は休み";
-  return `${describeCancelPolicy(rule)}（${handling}）`;
+  const pay = rule.cancelPolicy === "FEE_AFTER_DEADLINE" && rule.cancelStaffPayMode && rule.cancelStaffPayMode !== "NONE" ? `・${describeStaffPay(rule)}` : "";
+  return `${describeCancelPolicy(rule)}（${handling}${pay}）`;
 }
 
 function describeCancelPolicy(rule: CancelRule): string {

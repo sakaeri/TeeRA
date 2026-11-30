@@ -543,6 +543,10 @@ model CompanyPlacementRate {
   // 依頼主に取り消された時のスタッフの扱い。HOLD＝調整中にして自社で振り替えを
   // 判断する（請負向け）、RELEASE＝そのまま休みにしてスタッフに知らせる（派遣向け）。
   cancelStaffHandling      CancelStaffHandling @default(HOLD)
+  // キャンセル料がかかった時に、スタッフに払う額（キャンセル補償）。NONE＝払わない、SAME＝キャンセル料と同じ、
+  // FIXED＝決まった金額（cancelStaffPayValue円）、PERCENT＝キャンセル料のcancelStaffPayValue%
+  cancelStaffPayMode       CancelStaffPayMode  @default(NONE)
+  cancelStaffPayValue      Int?
 
   company             Company                       @relation(fields: [companyId], references: [id], onDelete: Cascade)
   companyRelationship CompanyRelationship?          @relation(fields: [companyRelationshipId], references: [id], onDelete: Cascade)
@@ -563,6 +567,10 @@ model ClientCancelRule {
   cancelDeadlineTime       String?
   cancelFeeAmount          Int? // 1人あたりのキャンセル料（円）
   cancelStaffHandling      CancelStaffHandling @default(HOLD)
+  // キャンセル料がかかった時に、スタッフに払う額（キャンセル補償）。NONE＝払わない、SAME＝キャンセル料と同じ、
+  // FIXED＝決まった金額（cancelStaffPayValue円）、PERCENT＝キャンセル料のcancelStaffPayValue%
+  cancelStaffPayMode       CancelStaffPayMode  @default(NONE)
+  cancelStaffPayValue      Int?
   createdAt                DateTime            @default(now())
   updatedAt                DateTime            @updatedAt
 
@@ -576,6 +584,13 @@ model ClientCancelRule {
 enum CancelStaffHandling {
   HOLD
   RELEASE
+}
+
+enum CancelStaffPayMode {
+  NONE
+  SAME
+  FIXED
+  PERCENT
 }
 
 // アプリ上で依頼主が取り消したか、電話等で受けて自社が記録したか
@@ -609,6 +624,9 @@ model ShiftCancellation {
   transferredByStaff   Boolean            @default(false)
   // 振替のキャンセル料を会社がまだ確認していない（やることに出す）
   feeReviewPending     Boolean            @default(false)
+  // スタッフに払うキャンセル補償（給料明細・スタッフの請求書に載る）。null＝規定どおり（キャンセル料がかかった時だけ）、
+  // 数字＝確認の画面で決めた額（0＝払わない）
+  staffPayAmount       Int?
   createdAt            DateTime           @default(now())
 
   shift Shift @relation(fields: [shiftId], references: [id], onDelete: Cascade)
@@ -1314,6 +1332,7 @@ enum SalarySlipLineKind {
   SHIFT
   CUSTOM
   ALLOWANCE
+  CANCEL_PAY
 }
 
 model SalarySlipLine {

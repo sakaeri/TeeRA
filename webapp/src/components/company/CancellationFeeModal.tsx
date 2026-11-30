@@ -27,6 +27,9 @@ export function CancellationFeeModal({
   const [detail, setDetail] = useState<Awaited<ReturnType<typeof getTransferFeeReviewAction>> | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [fee, setFee] = useState("");
+  // スタッフへのキャンセル補償。手で直すまでは、キャンセル料に合わせて規定から計算し直す
+  const [staffPay, setStaffPay] = useState("");
+  const [staffPayEdited, setStaffPayEdited] = useState(false);
   const [pending, startTransition] = useTransition();
 
   useEffect(() => {
@@ -38,6 +41,10 @@ export function CancellationFeeModal({
         // 決めた後に開き直した時は今の金額、まだなら規定から出る金額を入れておく
         if (!d.feeReviewPending) setFee(String(d.currentFee));
         else if (d.suggestedFee) setFee(String(d.suggestedFee));
+        if (d.currentStaffPay != null) {
+          setStaffPay(String(d.currentStaffPay));
+          setStaffPayEdited(true);
+        }
       })
       .catch(() => {
         if (!cancelled) setError("読み込めませんでした。");
@@ -48,13 +55,25 @@ export function CancellationFeeModal({
   }, [shiftId]);
 
   function save(amount: number) {
+    const pay = staffPayEdited ? Number(staffPay) || 0 : ruleStaffPay(amount);
     startTransition(async () => {
-      await setTransferCancellationFeeAction(shiftId, amount);
+      await setTransferCancellationFeeAction(shiftId, amount, pay);
       onClose();
       onSaved?.();
       router.refresh();
     });
   }
+
+  // 規定から出るスタッフへのキャンセル補償（キャンセル料がかかった時だけ）
+  function ruleStaffPay(feeAmount: number) {
+    if (!detail || feeAmount <= 0) return 0;
+    const { mode, value } = detail.staffPayRule;
+    if (mode === "SAME") return feeAmount;
+    if (mode === "FIXED") return Math.max(0, value ?? 0);
+    if (mode === "PERCENT") return Math.max(0, Math.round((feeAmount * (value ?? 0)) / 100));
+    return 0;
+  }
+  const shownStaffPay = staffPayEdited ? staffPay : String(ruleStaffPay(Number(fee) || 0));
 
   const dateLabel = detail ? formatDateJa(detail.date) : "";
   return (
@@ -125,6 +144,26 @@ export function CancellationFeeModal({
               />
               <span>円</span>
             </label>
+            <div className="rounded-lg border border-border px-3 py-2" data-testid="staff-pay-box">
+              <label className="flex items-center gap-2">
+                <span className="shrink-0 text-xs text-muted">{detail.staffName}さんへのキャンセル補償</span>
+                <input
+                  inputMode="numeric"
+                  value={shownStaffPay}
+                  onChange={(e) => {
+                    setStaffPay(e.target.value.replace(/[^\d]/g, ""));
+                    setStaffPayEdited(true);
+                  }}
+                  placeholder="0"
+                  className="w-28 rounded-lg border border-border px-2 py-1.5 text-right"
+                  data-testid="staff-pay-input"
+                />
+                <span>円</span>
+              </label>
+              <p className="mt-1 text-xs text-muted">
+                給料明細（業務委託の人は請求書）に載ります。0円なら載りません。規定：{detail.staffPayLabel}
+              </p>
+            </div>
             <button
               type="button"
               disabled={pending || !fee || Number(fee) <= 0}

@@ -135,9 +135,11 @@ export function SalarySlipEditor({
                   {l.description}
                   {/* 手当は勤務に付けたものから入るので、ここでは直さない（業務報告の詳細で付け外しする） */}
                   {l.kind === "ALLOWANCE" ? <span className="ml-1 rounded bg-accent/15 px-1 text-[10px] text-accent">手当</span> : null}
+                  {/* キャンセル補償は、キャンセル料の確認の画面で決めた額（または依頼主のキャンセル規定）から入る */}
+                  {l.kind === "CANCEL_PAY" ? <span className="ml-1 rounded bg-orange-100 px-1 text-[10px] text-orange-700">キャンセル</span> : null}
                 </td>
                 <td className="py-1">
-                  {isEditable && l.kind !== "ALLOWANCE" ? (
+                  {isEditable && l.kind !== "ALLOWANCE" && l.kind !== "CANCEL_PAY" ? (
                     <input
                       type="number"
                       defaultValue={l.hours}
@@ -151,7 +153,7 @@ export function SalarySlipEditor({
                   )}
                 </td>
                 <td className="py-1">
-                  {isEditable && l.kind !== "ALLOWANCE" ? (
+                  {isEditable && l.kind !== "ALLOWANCE" && l.kind !== "CANCEL_PAY" ? (
                     <input
                       type="number"
                       defaultValue={l.rate}

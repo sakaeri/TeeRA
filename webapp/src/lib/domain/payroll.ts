@@ -7,6 +7,7 @@ import { isWeekendOrHoliday } from "@/lib/holidays";
 import { recordPaidLeaveUsageDelta } from "@/lib/domain/paidLeave";
 import { hasRemainingPdfQuota } from "@/lib/domain/plans";
 import type { EmploymentType } from "@/generated/prisma/enums";
+import { findCancelRule, resolveCancellationStaffPay } from "@/lib/domain/cancellation";
 
 const FIXED_DEDUCTION_LABELS = ["社会保険料", "厚生年金", "雇用保険料", "所得税", "市県民税"];
 // 業務委託（支払明細書）は社会保険・雇用保険の対象外なので、源泉徴収だけを初期項目にする
@@ -123,13 +124,13 @@ export function buildSalarySlipPdfLines(
   const ordered = [...lines].sort((a, b) =>
     a.kind === "SHIFT" && b.kind === "SHIFT" ? dateOf(a.description).localeCompare(dateOf(b.description)) : 0,
   );
-  // 手当の行は勤務の行のあとにまとめて載せる（まとめる時は「帯同手当」×回数）
+  // 手当・キャンセル補償の行は勤務の行のあとにまとめて載せる（まとめる時は「帯同手当」×回数）
   const allowanceLines = ordered
-    .filter((l) => l.kind === "ALLOWANCE")
+    .filter((l) => l.kind === "ALLOWANCE" || l.kind === "CANCEL_PAY")
     .sort((a, b) => dateOf(a.description).localeCompare(dateOf(b.description)));
 
   for (const line of ordered) {
-    if (line.kind === "ALLOWANCE") continue;
+    if (line.kind === "ALLOWANCE" || line.kind === "CANCEL_PAY") continue;
     if (line.kind !== "SHIFT" || !line.shiftId) {
       result.push({ description: line.description, hours: line.hours, rate: line.rate, amount: line.amount });
       continue;
@@ -221,10 +222,66 @@ export type UnresolvedSalaryShift = {
 };
 
 // kind="ALLOWANCE"は勤務に付けた手当の行（description＝「YYYY-MM-DD 手当の名前」、hours＝1、rate＝金額）
-export type ComputedWorkLine = { shiftId: string; description: string; hours: number; rate: number; amount: number; kind?: "ALLOWANCE" };
+// kind="CANCEL_PAY"はキャンセルになった勤務のキャンセル補償（description＝「YYYY-MM-DD キャンセル補償（業務内容）」）
+export type ComputedWorkLine = { shiftId: string; description: string; hours: number; rate: number; amount: number; kind?: "ALLOWANCE" | "CANCEL_PAY" };
 
 export function isAllowanceLine(l: { kind?: string }) {
   return l.kind === "ALLOWANCE";
+}
+
+export function isCancelPayLine(l: { kind?: string }) {
+  return l.kind === "CANCEL_PAY";
+}
+
+// 勤務の行（手当・キャンセル補償ではない行）
+export function isShiftWorkLine(l: { kind?: string }) {
+  return !l.kind;
+}
+
+// 対象期間にキャンセルになった勤務の、スタッフへのキャンセル補償の行。
+// 確認の画面で決めた額があればそれ、無ければ依頼主のキャンセル規定から（キャンセル料がかかった時だけ）。
+// 振替（スタッフが別の現場に変えた）は、規定からは払わない（確認の画面で額を入れた時だけ）
+async function computeCancelPayLines(params: {
+  companyId: string;
+  staffUserId: string;
+  start: Date;
+  end: Date;
+  excludedShiftIds?: Set<string>;
+}): Promise<ComputedWorkLine[]> {
+  const shifts = await prisma.shift.findMany({
+    where: {
+      companyId: params.companyId,
+      staffUserId: params.staffUserId,
+      date: { gte: params.start, lt: params.end },
+      cancellation: { is: { feeReviewPending: false } },
+    },
+    include: { cancellation: true, workReport: { select: { taskName: true } } },
+  });
+  const lines: ComputedWorkLine[] = [];
+  for (const s of shifts) {
+    const c = s.cancellation;
+    if (!c || params.excludedShiftIds?.has(s.id)) continue;
+    let amount: number;
+    if (c.staffPayAmount != null) {
+      amount = c.staffPayAmount;
+    } else if (c.transferredByStaff || c.feeAmount <= 0 || !s.companyRelationshipId) {
+      amount = 0;
+    } else {
+      const rule = await findCancelRule(prisma, s);
+      amount = resolveCancellationStaffPay(c, rule);
+    }
+    if (amount <= 0) continue;
+    const taskName = s.workReport?.taskName ?? s.taskName;
+    lines.push({
+      shiftId: s.id,
+      kind: "CANCEL_PAY",
+      description: `${s.date.toISOString().slice(0, 10)} キャンセル補償${taskName ? `（${taskName}）` : ""}`,
+      hours: 1,
+      rate: amount,
+      amount,
+    });
+  }
+  return lines;
 }
 
 // 対象月の承認済みの業務報告から、勤務の行（単価×時間/日数）を計算する。給与明細（regenerateShiftLines）と、
@@ -252,6 +309,8 @@ export async function computeApprovedWorkLines(params: {
 
   const contracts = await contractsWithWageVersions(params.companyId, params.staffUserId);
   if (contracts.length === 0) return { lines: [], unresolved: [], hasContract: false };
+  // キャンセルになった勤務のキャンセル補償（雇用契約の単価に関係なく、決めた額を払う）
+  const cancelPayLines = await computeCancelPayLines({ ...params, start, end });
   const taskRates = await prisma.staffTaskRate.findMany({
     where: { companyId: params.companyId, staffUserId: params.staffUserId },
     include: { versions: true },
@@ -344,7 +403,7 @@ export async function computeApprovedWorkLines(params: {
       amount: Math.round(lineHours * rate),
     });
   }
-  return { lines, unresolved, hasContract: true };
+  return { lines: [...lines, ...cancelPayLines], unresolved, hasContract: true };
 }
 
 // 稼働支給額 always recalculates fresh from that month's approved shifts —
@@ -394,18 +453,18 @@ export async function regenerateShiftLines(params: { companyId: string; staffUse
   await prisma.$transaction(async (tx) => {
     // 雇用契約が無いスタッフは自動計上できない。
     if (!hasContract) {
-      await tx.salarySlipLine.deleteMany({ where: { salarySlipId: slip.id, kind: { in: ["SHIFT", "ALLOWANCE"] } } });
+      await tx.salarySlipLine.deleteMany({ where: { salarySlipId: slip.id, kind: { in: ["SHIFT", "ALLOWANCE", "CANCEL_PAY"] } } });
       return;
     }
 
-    // 手当の行は手で直せないので、毎回作り直す
-    await tx.salarySlipLine.deleteMany({ where: { salarySlipId: slip.id, kind: "ALLOWANCE" } });
-    for (const line of lines.filter(isAllowanceLine)) {
+    // 手当・キャンセル補償の行は手で直せないので、毎回作り直す
+    await tx.salarySlipLine.deleteMany({ where: { salarySlipId: slip.id, kind: { in: ["ALLOWANCE", "CANCEL_PAY"] } } });
+    for (const line of lines.filter((l) => isAllowanceLine(l) || isCancelPayLine(l))) {
       await tx.salarySlipLine.create({
         data: {
           salarySlipId: slip.id,
           shiftId: line.shiftId,
-          kind: "ALLOWANCE",
+          kind: line.kind!,
           description: line.description,
           hours: line.hours,
           rate: line.rate,
@@ -427,7 +486,7 @@ export async function regenerateShiftLines(params: { companyId: string; staffUse
     const autoShiftIds = new Set(existingLines.filter((l) => !l.isManuallyEdited).map((l) => l.shiftId));
     const validShiftIds = new Set<string>();
 
-    for (const line of lines.filter((l) => !isAllowanceLine(l))) {
+    for (const line of lines.filter(isShiftWorkLine)) {
       validShiftIds.add(line.shiftId);
       if (manuallyEditedShiftIds.has(line.shiftId)) continue;
       if (autoShiftIds.has(line.shiftId)) {
@@ -655,7 +714,7 @@ export async function updateLine(lineId: string, changes: { hours?: number; rate
 export async function deleteLine(lineId: string) {
   const line = await prisma.salarySlipLine.findUniqueOrThrow({ where: { id: lineId } });
   await prisma.$transaction(async (tx) => {
-    if (line.kind === "SHIFT" && line.shiftId) {
+    if ((line.kind === "SHIFT" || line.kind === "CANCEL_PAY") && line.shiftId) {
       const slip = await tx.salarySlip.findUniqueOrThrow({ where: { id: line.salarySlipId } });
       const excludedShiftIds = new Set((slip.excludedShiftIds as string[]) ?? []);
       excludedShiftIds.add(line.shiftId);
@@ -822,15 +881,27 @@ export async function listExcludedSalaryShifts(salarySlipId: string) {
     where: { shiftId: { in: ids }, staffUserId: slip.staffUserId, outcome: "WORKED", approvalStatus: "APPROVED" },
     include: { shift: { select: { id: true, date: true, taskName: true } } },
   });
-  const workplaces = await resolveWorkplaceNamesByShiftId(reports.map((r) => r.shiftId));
-  return reports
-    .map((r) => ({
+  // キャンセル補償を外した勤務（キャンセルになった勤務）
+  const reportShiftIds = new Set(reports.map((r) => r.shiftId));
+  const cancelled = await prisma.shift.findMany({
+    where: { id: { in: ids.filter((id) => !reportShiftIds.has(id)) }, staffUserId: slip.staffUserId, cancellation: { isNot: null } },
+    select: { id: true, date: true, taskName: true },
+  });
+  const workplaces = await resolveWorkplaceNamesByShiftId([...reports.map((r) => r.shiftId), ...cancelled.map((s) => s.id)]);
+  return [
+    ...reports.map((r) => ({
       shiftId: r.shiftId,
       date: r.shift.date.toISOString().slice(0, 10),
       taskName: r.taskName ?? r.shift.taskName,
       workplace: workplaces.get(r.shiftId) ?? null,
-    }))
-    .sort((a, b) => a.date.localeCompare(b.date));
+    })),
+    ...cancelled.map((s) => ({
+      shiftId: s.id,
+      date: s.date.toISOString().slice(0, 10),
+      taskName: `キャンセル補償${s.taskName ? `（${s.taskName}）` : ""}`,
+      workplace: workplaces.get(s.id) ?? null,
+    })),
+  ].sort((a, b) => a.date.localeCompare(b.date));
 }
 
 // ×で外した勤務を明細に戻す（今の単価で計算し直した行を入れる）
@@ -838,29 +909,29 @@ export async function restoreExcludedSalaryShift(salarySlipId: string, shiftId: 
   const slip = await prisma.salarySlip.findUniqueOrThrow({ where: { id: salarySlipId } });
   if (slip.status !== "DRAFT") throw new Error("not_draft");
   const excluded = ((slip.excludedShiftIds as string[]) ?? []).filter((id) => id !== shiftId);
-  const report = await prisma.workReport.findFirst({ where: { shiftId }, include: { shift: { select: { date: true } } } });
+  const shift = await prisma.shift.findFirst({ where: { id: shiftId, staffUserId: slip.staffUserId }, select: { date: true } });
   await prisma.$transaction(async (tx) => {
     await tx.salarySlip.update({ where: { id: slip.id }, data: { excludedShiftIds: excluded } });
-    if (!report) return;
-    const day = report.shift.date;
+    if (!shift) return;
+    const day = shift.date;
     const { lines } = await computeApprovedWorkLines({
       companyId: slip.companyId,
       staffUserId: slip.staffUserId,
       targetMonth: slip.targetMonth,
       range: { start: day, end: new Date(day.getTime() + 24 * 3600e3) },
     });
-    const line = lines.find((l) => l.shiftId === shiftId && !isAllowanceLine(l));
+    const line = lines.find((l) => l.shiftId === shiftId && isShiftWorkLine(l));
     const exists = await tx.salarySlipLine.count({ where: { salarySlipId: slip.id, shiftId, kind: "SHIFT" } });
     if (line && exists === 0) {
       await tx.salarySlipLine.create({
         data: { salarySlipId: slip.id, shiftId, kind: "SHIFT", description: line.description, hours: line.hours, rate: line.rate, amount: line.amount },
       });
     }
-    // その勤務の手当も戻す
-    await tx.salarySlipLine.deleteMany({ where: { salarySlipId: slip.id, shiftId, kind: "ALLOWANCE" } });
-    for (const a of lines.filter((l) => l.shiftId === shiftId && isAllowanceLine(l))) {
+    // その勤務の手当・キャンセル補償も戻す
+    await tx.salarySlipLine.deleteMany({ where: { salarySlipId: slip.id, shiftId, kind: { in: ["ALLOWANCE", "CANCEL_PAY"] } } });
+    for (const a of lines.filter((l) => l.shiftId === shiftId && (isAllowanceLine(l) || isCancelPayLine(l)))) {
       await tx.salarySlipLine.create({
-        data: { salarySlipId: slip.id, shiftId, kind: "ALLOWANCE", description: a.description, hours: a.hours, rate: a.rate, amount: a.amount },
+        data: { salarySlipId: slip.id, shiftId, kind: a.kind!, description: a.description, hours: a.hours, rate: a.rate, amount: a.amount },
       });
     }
   });

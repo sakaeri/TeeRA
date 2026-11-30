@@ -146,7 +146,7 @@ export default async function PayrollPage({
         if (x.kind === "CUSTOM") return 0;
         const d = x.description.slice(0, 10).localeCompare(y.description.slice(0, 10));
         if (d !== 0) return d;
-        return (x.kind === "ALLOWANCE" ? 1 : 0) - (y.kind === "ALLOWANCE" ? 1 : 0);
+        return (x.kind === "ALLOWANCE" || x.kind === "CANCEL_PAY" ? 1 : 0) - (y.kind === "ALLOWANCE" || y.kind === "CANCEL_PAY" ? 1 : 0);
       }).map((l) => ({
         id: l.id,
         kind: l.kind,
@@ -227,11 +227,11 @@ export default async function PayrollPage({
           ...l,
           // 手当の行は「2026-11-18 帯同手当」のまま
           label:
-            l.kind === "ALLOWANCE"
+            l.kind === "ALLOWANCE" || l.kind === "CANCEL_PAY"
               ? l.description
               : `${l.description.slice(0, 10)} ${workLineLabel(l.description, openedWorkplaces.get(l.shiftId) ?? null, openedInvoice.showWorkplace)}`,
           isDaily: l.description.endsWith("（日給）"),
-          isAllowance: l.kind === "ALLOWANCE",
+          isAllowance: l.kind === "ALLOWANCE" || l.kind === "CANCEL_PAY",
         })),
         showWorkplace: openedInvoice.showWorkplace,
         expenses: sanitizeExpenses(openedInvoice.expenses),

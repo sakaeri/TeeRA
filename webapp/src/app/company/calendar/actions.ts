@@ -25,7 +25,7 @@ import {
   addRecruitmentAnnouncement,
   deleteRecruitmentAnnouncement,
 } from "@/lib/domain/recruitment";
-import { listRecruitmentCancelImpacts, previewShiftCancellation, findCancelRule, evaluateCancellation, describeCancelRule } from "@/lib/domain/cancellation";
+import { listRecruitmentCancelImpacts, previewShiftCancellation, findCancelRule, evaluateCancellation, describeCancelRule, describeStaffPay, resolveCancellationStaffPay } from "@/lib/domain/cancellation";
 import {
   notifyAgencyOfClientCancellation,
   notifyStaffShiftReleased,
@@ -560,7 +560,7 @@ export async function transferShiftAction(
 
 // スタッフの振替で取り消しになった元のシフトの、元の依頼主へのキャンセル料を記録する（0なら「なし」）。
 // キャンセル料を入れると、その依頼主への請求書に載る。
-export async function setTransferCancellationFeeAction(shiftId: string, feeAmount: number) {
+export async function setTransferCancellationFeeAction(shiftId: string, feeAmount: number, staffPayAmount?: number) {
   const { membership } = await requireCompanyAdminOrEditor();
   const shift = await prisma.shift.findUniqueOrThrow({ where: { id: shiftId }, include: { cancellation: true } });
   if (shift.companyId !== membership.companyId || !canManageShifts(membership, shift.teamId)) throw new Error("forbidden");
@@ -573,10 +573,14 @@ export async function setTransferCancellationFeeAction(shiftId: string, feeAmoun
     throw new Error("not_staff_reported");
   }
   const fee = Math.max(0, Math.min(10_000_000, Math.round(Number(feeAmount) || 0)));
+  // スタッフへのキャンセル補償（給料明細・スタッフの請求書に載る）。渡されなければ規定どおり
+  const staffPay =
+    staffPayAmount === undefined ? undefined : Math.max(0, Math.min(10_000_000, Math.round(Number(staffPayAmount) || 0)));
   await prisma.shiftCancellation.update({
     where: { shiftId },
-    data: { feeAmount: fee, feeReviewPending: false },
+    data: { feeAmount: fee, feeReviewPending: false, ...(staffPay === undefined ? {} : { staffPayAmount: staffPay }) },
   });
+  revalidatePath("/company/payroll");
   revalidatePath("/company/calendar");
   revalidatePath("/company");
   revalidatePath("/company/invoices");
@@ -648,6 +652,13 @@ export async function getTransferFeeReviewAction(shiftId: string) {
     ruleLabel: rule ? describeCancelRule(rule) : null,
     suggestedFee: evaluation.kind === "fee" ? evaluation.amount : null,
     feeReviewPending: shift.cancellation.feeReviewPending,
+    // スタッフへのキャンセル補償：規定の決め方（キャンセル料の額から計算し直せるように）と、今の記録
+    staffPayRule: { mode: rule?.cancelStaffPayMode ?? "NONE", value: rule?.cancelStaffPayValue ?? null },
+    staffPayLabel: describeStaffPay(rule),
+    currentStaffPay: shift.cancellation.feeReviewPending
+      ? null
+      : shift.cancellation.staffPayAmount ??
+        (isTransfer ? 0 : resolveCancellationStaffPay(shift.cancellation, rule)),
   };
 }
 

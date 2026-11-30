@@ -17,6 +17,8 @@ function serializeCancelRule(r: CancelRule) {
     cancelDeadlineTime: r.cancelDeadlineTime,
     cancelFeeAmount: r.cancelFeeAmount,
     cancelStaffHandling: r.cancelStaffHandling,
+    cancelStaffPayMode: r.cancelStaffPayMode ?? "NONE",
+    cancelStaffPayValue: r.cancelStaffPayValue ?? null,
     label: describeCancelRule(r),
   };
 }

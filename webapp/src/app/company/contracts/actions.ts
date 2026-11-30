@@ -153,6 +153,8 @@ type CancelRuleInput = {
   cancelDeadlineTime: string | null;
   cancelFeeAmount: number | null;
   cancelStaffHandling: "HOLD" | "RELEASE";
+  cancelStaffPayMode?: "NONE" | "SAME" | "FIXED" | "PERCENT";
+  cancelStaffPayValue?: number | null;
 };
 
 // 入力を検証し、規定の種類に関係ない項目を落とした保存用の値にする
@@ -172,7 +174,18 @@ function normalizeCancelRule(input: CancelRuleInput) {
     cancelDeadlineTime: needsDeadline ? input.cancelDeadlineTime : null,
     cancelFeeAmount: input.cancelPolicy === "FEE_AFTER_DEADLINE" ? input.cancelFeeAmount : null,
     cancelStaffHandling: input.cancelStaffHandling,
+    ...normalizeStaffPay(input),
   };
+}
+
+// スタッフへのキャンセル補償は、キャンセル料がかかる規定の時だけ
+function normalizeStaffPay(input: CancelRuleInput) {
+  const mode = input.cancelPolicy === "FEE_AFTER_DEADLINE" ? (input.cancelStaffPayMode ?? "NONE") : "NONE";
+  if (!["NONE", "SAME", "FIXED", "PERCENT"].includes(mode)) throw new Error("invalid_staff_pay");
+  const needsValue = mode === "FIXED" || mode === "PERCENT";
+  const value = needsValue ? Math.round(Number(input.cancelStaffPayValue) || 0) : null;
+  if (needsValue && !(value! > 0 && (mode !== "PERCENT" || value! <= 100))) throw new Error("invalid_staff_pay");
+  return { cancelStaffPayMode: mode, cancelStaffPayValue: value };
 }
 
 // 依頼主共通のキャンセル規定（依頼主がオーダーを取り消した時の扱い）。
@@ -227,6 +240,8 @@ export async function clearPlacementCancelRuleAction(placementRateId: string) {
       cancelDeadlineTime: null,
       cancelFeeAmount: null,
       cancelStaffHandling: "HOLD",
+      cancelStaffPayMode: "NONE",
+      cancelStaffPayValue: null,
     },
   });
   revalidatePath("/company/roster");
