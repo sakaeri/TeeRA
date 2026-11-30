@@ -1,7 +1,7 @@
 // スタッフ詳細の「業務内容単価」→「＋業務内容を追加」で単価を登録するテスト用の手順。
 // 画面は ①勤務先 → ②その勤務先の単価に登録されている業務内容 → ③単価 の順なので、
 // 業務内容がまだ勤務先に登録されていなければ先に登録してから画面で選ぶ。
-// workplace: 勤務先の名前（null なら「勤務先を問わない」）
+// workplace: 勤務先の名前（null なら「社内」）
 export async function addStaffRateViaForm(page, panel, psql, { companyId, workplace = null, task, wageType, amount, holidayAmount, effectiveFrom }) {
   const relId = workplace
     ? psql(

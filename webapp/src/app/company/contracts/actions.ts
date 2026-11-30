@@ -292,7 +292,7 @@ export async function addStaffTaskRateVersionAction(input: {
 
   const workplaceLabel = input.companyRelationshipId
     ? await relationshipLabel(input.companyRelationshipId)
-    : "勤務先問わず";
+    : "社内";
   await createStaffNotice({
     companyId: membership.companyId,
     staffUserId: input.staffUserId,
@@ -320,7 +320,7 @@ export async function endStaffTaskRateAction(staffTaskRateId: string, effectiveF
     effectiveFrom: new Date(`${effectiveFrom}T00:00:00.000Z`),
     createdByUserId: userId,
   });
-  const workplaceLabel = rate.companyRelationshipId ? await relationshipLabel(rate.companyRelationshipId) : "勤務先問わず";
+  const workplaceLabel = rate.companyRelationshipId ? await relationshipLabel(rate.companyRelationshipId) : "社内";
   await createStaffNotice({
     companyId: membership.companyId,
     staffUserId: rate.staffUserId,
@@ -530,7 +530,7 @@ export async function endStaffContractAction(staffContractId: string, noticeGive
 }
 
 // スタッフ詳細の「業務内容を追加」で選べる業務内容：勤務先の単価に登録されている業務内容を勤務先ごとに
-// （キーは companyRelationshipId、勤務先問わず（社内）は ""）
+// （キーは companyRelationshipId、社内は ""）
 export async function listPlacementTaskNamesByWorkplaceAction(): Promise<Record<string, string[]>> {
   const { membership } = await requireCompanyAdminOrEditor();
   const rates = await prisma.companyPlacementRate.findMany({

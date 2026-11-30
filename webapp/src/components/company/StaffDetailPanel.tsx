@@ -80,7 +80,7 @@ type ClientOption = { id: string; name: string };
 
 // 業務内容を追加の画面で、勤務先をまだ選んでいない状態
 const UNSELECTED_WORKPLACE = "__unselected__";
-// スタッフの単価を勤務先（依頼主）ごとにまとめる。依頼主は名前順、「勤務先問わず」は一番下
+// スタッフの単価を勤務先（依頼主）ごとにまとめる。依頼主は名前順、「社内」は一番下
 function groupRatesByWorkplace<T extends { companyRelationshipId: string | null; workplaceLabel: string; taskName: string }>(rates: T[]) {
   const groups = new Map<string, { key: string; label: string; rates: T[] }>();
   for (const r of rates) {
@@ -1899,7 +1899,7 @@ function StaffTaskRatesTab({
   const [alignChoice, setAlignChoice] = useState<Record<string, string>>({});
   const defaultWageType = baseContract?.wageType === "DAILY" ? "DAILY" : "HOURLY";
 
-  // 勤務先ごとに単価へ登録されている業務内容（キーは勤務先のID、勤務先問わずは ""）。追加の画面を開いた時に読み込む
+  // 勤務先ごとに単価へ登録されている業務内容（キーは勤務先のID、社内は ""）。追加の画面を開いた時に読み込む
   const [placementTaskNames, setPlacementTaskNames] = useState<Record<string, string[]> | null>(null);
   function openNewForm() {
     setShowNewForm(true);
@@ -2504,7 +2504,7 @@ function StaffTaskRatesTab({
                   data-testid="new-rate-workplace"
                 >
                   {newCompanyRelationshipId === UNSELECTED_WORKPLACE ? <option value={UNSELECTED_WORKPLACE}>勤務先を選んでください</option> : null}
-                  <option value="">勤務先を問わない</option>
+                  <option value="">社内</option>
                   {clients.map((c) => (
                     <option key={c.id} value={c.id}>
                       {c.name}

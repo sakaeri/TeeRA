@@ -98,7 +98,7 @@ try {
   await page.waitForTimeout(800);
   const staffPanel = page.locator("div.fixed.inset-0.z-30").last();
   await staffPanel.getByRole("button", { name: "業務内容単価" }).click();
-  await addStaffRateViaForm(page, staffPanel, psql, { companyId, task: "キャディ", amount: 1200, holidayAmount: 1500, effectiveFrom: "2026-11-01" });
+  await addStaffRateViaForm(page, staffPanel, psql, { companyId, workplace: clientName, task: "キャディ", amount: 1200, holidayAmount: 1500, effectiveFrom: "2026-11-01" });
   log("業務内容単価タブに平日・土日祝の単価が出る", (await staffPanel.innerText()).includes("時給1200円／土日祝1500円"));
 
   // --- 祝日(11/3 火)・平日(11/4 水)・土曜(11/7) に各4時間の承認済み勤務 ---

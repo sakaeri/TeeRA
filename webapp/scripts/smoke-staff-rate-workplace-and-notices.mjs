@@ -165,7 +165,7 @@ try {
 
   let panelText = await panel.textContent();
   log("キャディ業務がA社・B社それぞれ表示される", panelText.includes("A社") && panelText.includes("B社"));
-  log("作業は「勤務先問わず」と表示される", panelText.includes("作業") && panelText.includes("勤務先問わず"));
+  log("作業は「社内」と表示される", panelText.includes("作業") && panelText.includes("社内"));
   await panel.click("text=閉じる");
   await admin.waitForTimeout(200);
 
@@ -183,7 +183,7 @@ try {
   );
   psql(`insert into "WorkReport" (id, "shiftId", "staffUserId", outcome, "approvalStatus", "clockIn", "clockOut", "computedMinutes", "createdAt", "updatedAt") values (gen_random_uuid()::text, '${shiftB}', '${staffUserId}', 'WORKED', 'APPROVED', now() - interval '8 hours', now(), 480, now(), now());`);
 
-  // shift #3: 作業 at A社 (no A社-specific 作業 rate -> falls back to the 勤務先問わず 8000円 entry)
+  // shift #3: 作業 at A社 (A社の作業の単価は無い -> 社内の8000円は使わず、雇用契約の基本給で計算する)
   const shiftC = psql(
     `with ins as (insert into "Shift" (id, "companyId", "staffUserId", source, "companyRelationshipId", "taskName", date, "startTime", "endTime", "isAllDay", "isUndecided", status, "createdVia", "createdAt", "updatedAt") ` +
       `values (gen_random_uuid()::text, '${companyId}', '${staffUserId}', 'CLIENT', '${relAId}', '作業', '${todayJstStr}'::date, '09:00', '17:00', false, false, 'CONFIRMED', 'ASSIGN', now(), now()) returning id) select id from ins;`,
@@ -203,7 +203,7 @@ try {
 
   log("キャディ業務@A社 = 11,000円", lineA && Number(lineA.rate) === 11000 && Number(lineA.amount) === 11000);
   log("キャディ業務@B社 = 12,000円（同じ業務内容名でも勤務先で単価が異なる）", lineB && Number(lineB.rate) === 12000 && Number(lineB.amount) === 12000);
-  log("作業@A社 = 8,000円（勤務先問わずの単価にフォールバック、A社専用の作業単価は無い）", lineC && Number(lineC.rate) === 8000 && Number(lineC.amount) === 8000);
+  log("作業@A社 は社内の単価(8,000円)ではなく基本給で計算される（依頼主の現場はその依頼主の単価か基本給だけ）", lineC && Number(lineC.rate) === Number(baseWageAmount));
 
   // --- notices ---
   const noticeCount = psql(`select count(*) from "StaffNotice" where "staffUserId"='${staffUserId}';`);

@@ -342,15 +342,10 @@ export async function getStaffMonthDetail(params: {
   function workedBeforeStart(rate: (typeof taskRates)[number]) {
     const first = firstPricedEffectiveFrom(rate.versions);
     if (!first) return { count: 0, earliest: null as string | null };
-    const hasExact = (relId: string | null) =>
-      taskRates.some((t) => t.taskName === rate.taskName && t.companyRelationshipId === relId);
+    // その単価の勤務先（社内はnull）の勤務だけ
     const dates = workedForRates
       .filter((w) => (w.taskName ?? w.shift.taskName) === rate.taskName)
-      .filter((w) =>
-        rate.companyRelationshipId
-          ? w.shift.companyRelationshipId === rate.companyRelationshipId
-          : !hasExact(w.shift.companyRelationshipId),
-      )
+      .filter((w) => (w.shift.companyRelationshipId ?? null) === (rate.companyRelationshipId ?? null))
       .map((w) => w.shift.date)
       .filter((d) => d < first)
       .sort((a, b) => a.getTime() - b.getTime());
@@ -530,7 +525,7 @@ export async function getStaffMonthDetail(params: {
         companyRelationshipId: r.companyRelationshipId,
         workplaceLabel: r.companyRelationshipId
           ? (r.companyRelationship?.clientCompany?.name ?? r.companyRelationship?.proxyName ?? "取引先")
-          : "勤務先問わず",
+          : "社内",
         // 単価が一度も入っていない行（シフトから自動で作られた名前だけの行）
         unpriced: !r.versions.some((v) => v.wageType !== null && v.amount !== null),
         // 取引先の業務内容に無い名前の時、そろえる先（似た名前が1つだけある時）

@@ -79,7 +79,7 @@ type Workplace = {
 // 業務内容単価を勤務先ごとにグループ化する（同じ勤務先でも業務内容ごとに
 // 単価が違うことがあるため、勤務先→業務内容の階層で見せる）。同名の勤務先
 // （表示ラベルの偶然の一致）を誤って一つにまとめないよう、companyRelationshipId
-// （無ければ勤務先問わずを表すラベル自体）をキーにする。
+// （無ければ「社内」のラベル自体）をキーにする。
 function groupTaskRatesByWorkplace(taskRates: TaskRate[]): { key: string; label: string; companyRelationshipId: string | null; rates: TaskRate[] }[] {
   const groups = new Map<string, { key: string; label: string; companyRelationshipId: string | null; rates: TaskRate[] }>();
   for (const r of taskRates) {
