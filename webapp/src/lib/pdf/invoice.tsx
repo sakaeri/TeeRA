@@ -148,6 +148,8 @@ export type InvoicePdfData = {
   lines: { shiftId?: string | null; staffName: string; description: string; hours: number; unit?: string | null; rate: number; amount: number; taxRatePercent: number }[];
   // 明細の載せ方。業務×単価ごと／スタッフ×業務×単価ごと／1件ずつ（この機能より前に発行したもの）
   lineLayout?: InvoiceLineLayout;
+  // 手で並べ替えた明細の順（まとめた行の目印）。無ければ元の順
+  lineOrder?: unknown;
   brackets: { rate: number; subtotal: number; tax: number }[];
   subtotalAll: number;
   taxAll: number;
@@ -218,7 +220,7 @@ export function InvoiceDocument({ data }: { data: InvoicePdfData }) {
             <Text style={[styles.tableHeaderText, styles.tableColTax]}>税率</Text>
             <Text style={[styles.tableHeaderText, styles.tableColAmount]}>金額</Text>
           </View>
-          {layoutInvoiceLines(data.lines, data.lineLayout ?? "DETAIL").map((l, i) => (
+          {layoutInvoiceLines(data.lines, data.lineLayout ?? "DETAIL", data.lineOrder).map((l, i) => (
             <View key={i} style={styles.tableRow}>
               <Text style={styles.tableColDescription}>
                 {l.staffName ? `${l.staffName} / ` : ""}

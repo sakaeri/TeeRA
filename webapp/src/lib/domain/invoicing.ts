@@ -464,6 +464,8 @@ export async function getOrCreateInvoice(params: {
               accountNumber: previous.accountNumber,
               accountHolderName: previous.accountHolderName,
               groupLinesByTask: previous.groupLinesByTask,
+              // 手で並べ替えた明細の順も引き継ぐ（新しく出てきた行は後ろに付く）
+              lineOrder: previous.lineOrder ?? [],
               attachWorkRecord: previous.attachWorkRecord,
             }
           : defaultAccount
@@ -569,6 +571,12 @@ export async function setDueDate(invoiceId: string, dueDate: Date) {
 
 export async function setPdfLayout(invoiceId: string, layout: { groupLinesByTask?: boolean; attachWorkRecord?: boolean }) {
   return prisma.invoice.update({ where: { id: invoiceId }, data: layout });
+}
+
+// PDFの明細の並び順（まとめた行の目印の配列）を保存する。下書きの時だけ
+export async function setInvoiceLineOrder(invoiceId: string, lineOrder: string[]) {
+  const keys = lineOrder.filter((k) => typeof k === "string" && k.length <= 500).slice(0, 1000);
+  return prisma.invoice.updateMany({ where: { id: invoiceId, status: "DRAFT" }, data: { lineOrder: keys } });
 }
 
 export async function setNote(invoiceId: string, note: string) {
@@ -729,6 +737,8 @@ export async function issueInvoice(params: { invoiceId: string; issuedByUserId: 
           groupLinesByTask: invoice.groupLinesByTask,
           // 載せ方（groupLinesByTask=falseは「スタッフ×業務ごと」）
           lineLayout: invoice.groupLinesByTask ? "TASK" : "STAFF_TASK",
+          // 手で並べ替えた明細の順（発行後は変わらない）
+          lineOrder: invoice.lineOrder ?? [],
           workRecord,
           registered,
           invoiceRegistrationNumber: invoice.invoiceRegistrationNumberSnapshot,

@@ -1,13 +1,13 @@
 import { verifySession, getActiveMembership } from "@/lib/auth/session";
 import { isMonthHiddenByFreePlan, freePlanHiddenResponse } from "@/lib/domain/plans";
 import { prisma } from "@/lib/prisma";
-import { computeInvoiceTotals, invoicePeriod } from "@/lib/domain/invoicing";
-import { todayJst } from "@/lib/date";
+import { invoicePeriod } from "@/lib/domain/invoicing";
 import { type InvoicePdfData } from "@/lib/pdf/invoice";
 import { invoiceLineLayoutFromSnapshot } from "@/lib/invoiceLineGrouping";
 import { renderInvoicePdf, type InvoiceWorkRecord } from "@/lib/pdf/renderInvoicePdf";
 import { workRecordRowsForShiftIds } from "@/lib/domain/workRecord";
 import { invoiceRecipientName } from "@/lib/invoiceRecipient";
+import { draftInvoicePdfData } from "@/lib/domain/invoicePdfData";
 
 export async function GET(request: Request, { params }: RouteContext<"/api/invoices/[id]/pdf">) {
   const { id } = await params;
@@ -66,6 +66,7 @@ export async function GET(request: Request, { params }: RouteContext<"/api/invoi
       lines: snap.lines as InvoicePdfData["lines"],
       // この機能より前に発行したものは、発行した時のまま（1件ずつ・実績表なし）
       lineLayout: invoiceLineLayoutFromSnapshot(snap),
+      lineOrder: snap.lineOrder,
       brackets: snap.brackets as InvoicePdfData["brackets"],
       subtotalAll: snap.subtotalAll as number,
       taxAll: snap.taxAll as number,
@@ -74,33 +75,7 @@ export async function GET(request: Request, { params }: RouteContext<"/api/invoi
     };
     workRecord = (snap.workRecord as InvoiceWorkRecord | null | undefined) ?? null;
   } else {
-    const registered = Boolean(invoice.invoiceRegistrationNumberSnapshot);
-    const totals = computeInvoiceTotals({ lines: invoice.lines, registered });
-    data = {
-      issuingCompanyName: invoice.issuingCompany.name,
-      sealImageDataUrl: invoice.issuingCompany.sealImageDataUrl,
-      sealOpacity: invoice.issuingCompany.sealOpacity,
-      issuingCompanyAddress: invoice.issuingCompany.address,
-      issuingCompanyPhoneNumber: invoice.issuingCompany.phoneNumber,
-      clientName,
-      periodLabel: invoice.periodLabel,
-      periodRangeLabel: period.rangeLabel,
-      periodStart: period.start.toISOString().slice(0, 10),
-      dueDate: invoice.dueDate?.toISOString().slice(0, 10) ?? null,
-      note: invoice.note,
-      issuedAt: todayJst(),
-      registered,
-      invoiceRegistrationNumber: invoice.invoiceRegistrationNumberSnapshot,
-      bankName: invoice.bankName,
-      branchName: invoice.branchName,
-      accountType: invoice.accountType,
-      accountNumber: invoice.accountNumber,
-      accountHolderName: invoice.accountHolderName,
-      lines: invoice.lines,
-      lineLayout: invoice.groupLinesByTask ? "TASK" : "STAFF_TASK",
-      ...totals,
-      watermarked: true,
-    };
+    data = draftInvoicePdfData(invoice, period);
     if (invoice.attachWorkRecord) {
       const shiftIds = invoice.lines.map((l) => l.shiftId).filter((id): id is string => Boolean(id));
       workRecord = { rows: await workRecordRowsForShiftIds(shiftIds) };
