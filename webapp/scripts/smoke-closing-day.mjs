@@ -83,7 +83,7 @@ try {
   await page.waitForTimeout(300);
   await page.click(`text=${clientName}`);
   const panel = page.locator("div.fixed.inset-0.z-30").last();
-  await panel.getByRole("button", { name: "チームとの紐付けを編集" }).click();
+  await panel.getByRole("button", { name: "設定", exact: true }).click();
   await panel.getByLabel("請求書の締め日").selectOption("20");
   await panel.getByRole("button", { name: "保存", exact: true }).click();
   await page.waitForTimeout(800);
