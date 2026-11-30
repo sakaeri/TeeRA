@@ -3,8 +3,9 @@ import { execSync } from "node:child_process";
 import { extractMagicLinkFromLog } from "./_lib/magicLinkAuth.mjs";
 
 // 請求書の明細の順番を手で変える：
-// ・「見本のPDFを見る」で、PDFと同じ見た目の見本が画面に出る（明細・合計・振込先）
+// ・明細の一覧はPDFと同じ行（業務ごとにまとめた行）で並び、行を開くと1件ずつ出る
 // ・下書きの間は▲▼で行を動かせ、押すたびに保存され、PDFもその順になる
+// ・数量も金額も0の行はPDFに載せない
 // ・発行するとその順で固定される（発行済みのPDFも同じ順）
 // ・翌月の請求書も同じ順を引き継ぎ、その月に新しく出てきた行は一番下に付く
 
@@ -99,39 +100,30 @@ try {
   );
   await page.goto(invoiceUrl);
 
-  // 見本を開く
-  await page.getByRole("button", { name: "見本のPDFを見る" }).click();
-  const preview = page.getByTestId("invoice-preview");
-  await preview.waitFor({ timeout: 15000 });
-  const text = await preview.innerText();
-  log("見本にPDFと同じ内容（宛名・明細・合計・振込先・見本の透かし）が出る", text.includes("並び替えゴルフ場 御中") && text.includes("合計金額") && text.includes("並び銀行") && text.includes("TeeRA見本"));
   const names = ["キャディ", "清掃", "交通費"];
-  const descs = () => preview.getByTestId("invoice-preview-description").allInnerTexts();
-  log("最初は元の順（業務の行→手で足した行）", JSON.stringify(orderIn((await descs()).join("|"), names)) === JSON.stringify(["キャディ", "清掃", "交通費"]));
-  const rows = preview.getByTestId("invoice-preview-row");
-  log("一番上の▲と一番下の▼は押せない", (await rows.first().getByRole("button", { name: "上へ" }).isDisabled()) && (await rows.last().getByRole("button", { name: "下へ" }).isDisabled()));
+  const groups = page.getByTestId("invoice-line-group");
+  await groups.first().waitFor({ timeout: 15000 });
+  const current = async () => orderIn((await groups.allInnerTexts()).join("|"), names);
+  log("明細はPDFと同じ行で、最初は元の順（業務の行→手で足した行）", JSON.stringify(await current()) === JSON.stringify(["キャディ", "清掃", "交通費"]));
+  log("一番上の▲と一番下の▼は押せない", (await groups.first().getByRole("button", { name: "上へ" }).isDisabled()) && (await groups.last().getByRole("button", { name: "下へ" }).isDisabled()));
+  await groups.filter({ hasText: "キャディ" }).getByRole("button", { name: "▼1件ずつ" }).click();
+  log("まとめた行を開くと1件ずつ出て直せる", (await groups.filter({ hasText: "キャディ" }).locator("li").count()) === 1 && (await groups.filter({ hasText: "キャディ" }).locator("li input[type=number]").count()) >= 2);
 
   // 交通費を一番上へ、キャディを一番下へ → 交通費・清掃・キャディ
-  await rows.nth(2).getByRole("button", { name: "上へ" }).click();
+  await groups.nth(2).getByRole("button", { name: "上へ" }).click();
   await page.waitForTimeout(400);
-  await rows.nth(1).getByRole("button", { name: "上へ" }).click();
+  await groups.nth(1).getByRole("button", { name: "上へ" }).click();
   await page.waitForTimeout(400);
-  await rows.nth(1).getByRole("button", { name: "下へ" }).click();
+  await groups.nth(1).getByRole("button", { name: "下へ" }).click();
   await page.waitForTimeout(1200);
   const expected = ["交通費", "清掃", "キャディ"];
-  log("▲▼で行が動く", JSON.stringify(orderIn((await descs()).join("|"), names)) === JSON.stringify(expected));
+  log("▲▼で行が動く", JSON.stringify(await current()) === JSON.stringify(expected));
   log("並び順が保存される", psql(`select jsonb_array_length("lineOrder") from "Invoice" where id='${invoiceId}';`) === "3");
   const pdfUrl = `http://localhost:3000/api/invoices/${invoiceId}/pdf`;
   log("見本のPDFも同じ順になる", JSON.stringify(orderIn(await pdfFirstPage(page, pdfUrl), names)) === JSON.stringify(expected));
-  log("見本の下に「PDFで見る（印刷用）」がある", (await page.getByRole("link", { name: "PDFで見る（印刷用）" }).count()) === 1);
-
-  // 閉じて開き直しても同じ順
-  await page.getByRole("button", { name: "閉じる" }).first().click();
-  await page.getByRole("button", { name: "見本のPDFを見る" }).click();
-  await preview.waitFor();
-  await page.waitForTimeout(500);
-  log("開き直しても保存した順", JSON.stringify(orderIn((await descs()).join("|"), names)) === JSON.stringify(expected));
-  await page.getByRole("button", { name: "閉じる" }).first().click();
+  await page.reload();
+  await groups.first().waitFor();
+  log("開き直しても保存した順", JSON.stringify(await current()) === JSON.stringify(expected));
 
   // 発行
   await page.getByRole("button", { name: "PDFで請求書を発行する", exact: true }).click();
@@ -141,7 +133,9 @@ try {
   const issueId = psql(`select id from "InvoiceIssue" where "invoiceId"='${invoiceId}' order by "issuedAt" desc limit 1;`);
   log("発行時の並び順がスナップショットに入る", psql(`select jsonb_array_length(snapshot->'lineOrder') from "InvoiceIssue" where id='${issueId}';`) === "3");
   log("発行済みのPDFも同じ順", JSON.stringify(orderIn(await pdfFirstPage(page, `${pdfUrl}?issueId=${issueId}`), names)) === JSON.stringify(expected));
-  log("発行済みは並び順を変えられない（見本のボタンが出ない）", (await page.getByRole("button", { name: "見本のPDFを見る" }).count()) === 0);
+  await page.reload();
+  await groups.first().waitFor();
+  log("発行済みは並び順を変えられない（▲▼が出ない）", (await page.getByRole("button", { name: "上へ" }).count()) === 0);
 
   // 翌月：同じ順を引き継ぎ、新しい「受付」は一番下
   addWork(day(thisMonth, 1), "キャディ");
@@ -151,11 +145,12 @@ try {
   await page.waitForTimeout(1200);
   const nextId = psql(`select id from "Invoice" where "companyRelationshipId"='${relId}' and "periodLabel"='${thisMonth}';`);
   log("翌月の請求書に並び順を引き継ぐ", psql(`select jsonb_array_length("lineOrder") from "Invoice" where id='${nextId}';`) === "3");
-  await page.getByRole("button", { name: "見本のPDFを見る" }).click();
-  await preview.waitFor({ timeout: 15000 });
-  await page.waitForTimeout(500);
-  const nextOrder = orderIn((await descs()).join("|"), [...names, "受付"]);
+  await groups.first().waitFor({ timeout: 15000 });
+  const nextOrder = orderIn((await groups.allInnerTexts()).join("|"), [...names, "受付"]);
   log(`翌月も同じ順で、新しく出てきた行は一番下（${nextOrder.join("→")}）`, JSON.stringify(nextOrder) === JSON.stringify([...expected, "受付"]));
+  log("引き継いだだけの数量0の交通費には「PDFには載りません」と出る", (await groups.filter({ hasText: "交通費" }).innerText()).includes("PDFには載りません"));
+  const nextPdf = await pdfFirstPage(page, `http://localhost:3000/api/invoices/${nextId}/pdf`);
+  log("数量も金額も0の行はPDFに載らない（ほかの行は同じ順）", JSON.stringify(orderIn(nextPdf, [...names, "受付"])) === JSON.stringify(["清掃", "キャディ", "受付"]));
 
   console.log(process.exitCode ? "INVOICE LINE ORDER SMOKE TEST HAD FAILURES" : "INVOICE LINE ORDER SMOKE TEST PASSED");
 } catch (err) {

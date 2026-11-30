@@ -212,7 +212,8 @@ try {
     bodyText.includes("前月の会場使用料"),
   );
   const carriedHoursValue = await admin
-    .locator("tr", { hasText: "前月の会場使用料" })
+    .getByTestId("invoice-line-group")
+    .filter({ hasText: "前月の会場使用料" })
     .locator("input[type=number]")
     .first()
     .inputValue();

@@ -1,6 +1,5 @@
 import type { Prisma } from "@/generated/prisma/client";
-import { prisma } from "@/lib/prisma";
-import { computeInvoiceTotals, invoicePeriod } from "@/lib/domain/invoicing";
+import { computeInvoiceTotals } from "@/lib/domain/invoicing";
 import { todayJst } from "@/lib/date";
 import { type InvoicePdfData } from "@/lib/pdf/invoice";
 import { invoiceRecipientName } from "@/lib/invoiceRecipient";
@@ -39,17 +38,4 @@ export function draftInvoicePdfData(invoice: DraftInvoiceForPdf, period: { range
     ...totals,
     watermarked: true,
   };
-}
-
-export async function loadDraftInvoicePdfData(invoiceId: string) {
-  const invoice = await prisma.invoice.findUniqueOrThrow({
-    where: { id: invoiceId },
-    include: {
-      lines: { orderBy: { sortOrder: "asc" } },
-      issuingCompany: true,
-      companyRelationship: { include: { clientCompany: true } },
-    },
-  });
-  const period = await invoicePeriod(invoice.companyRelationshipId, invoice.periodLabel);
-  return { invoice, data: draftInvoicePdfData(invoice, period) };
 }

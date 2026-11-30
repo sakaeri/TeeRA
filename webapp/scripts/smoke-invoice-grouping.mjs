@@ -113,7 +113,12 @@ try {
   psql(
     `insert into "InvoiceLine" (id, "invoiceId", "staffName", description, hours, rate, amount, "taxRatePercent", "sortOrder") values (gen_random_uuid()::text, '${invoiceId}', '', '交通費', 3, 500, 1500, 10, 99);`,
   );
-  await page.locator("tr", { hasText: `${day(9)} 勤務` }).getByRole("button", { name: "✕", exact: true }).click();
+  // 明細はPDFと同じくまとめた行で並ぶ。行を開くと1件ずつ直せる
+  await page.goto(invoiceUrl);
+  const groupLabels = await page.getByTestId("invoice-line-group-label").allInnerTexts();
+  log("明細の一覧もPDFと同じく業務ごとにまとまっている", groupLabels.includes("キャディ") && groupLabels.includes("清掃"));
+  await page.getByTestId("invoice-line-group").filter({ hasText: "キャディ" }).getByRole("button", { name: "▼1件ずつ" }).click();
+  await page.locator("li", { hasText: `${day(9)} 勤務` }).getByRole("button", { name: "✕", exact: true }).click();
   await page.waitForTimeout(800);
 
   const pdfUrl = `http://localhost:3000/api/invoices/${invoiceId}/pdf`;

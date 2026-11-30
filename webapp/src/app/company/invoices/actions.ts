@@ -27,8 +27,6 @@ import {
   restoreExcludedShift,
   setInvoiceLineOrder,
 } from "@/lib/domain/invoicing";
-import { loadDraftInvoicePdfData } from "@/lib/domain/invoicePdfData";
-import { layoutInvoiceLines } from "@/lib/invoiceLineGrouping";
 
 async function assertAccess(invoiceId: string) {
   const { userId, membership } = await requireCompanyAdminOrEditor();
@@ -203,18 +201,7 @@ export async function restoreExcludedShiftAction(invoiceId: string, shiftId: str
   revalidatePath("/company/invoices");
 }
 
-// 画面で見る請求書の見本（PDFと同じ内容・並び順）
-export async function getInvoicePreviewAction(invoiceId: string) {
-  await assertAccess(invoiceId);
-  const { invoice, data } = await loadDraftInvoicePdfData(invoiceId);
-  const rows = layoutInvoiceLines(data.lines, data.lineLayout ?? "TASK", data.lineOrder);
-  const { lines: _lines, lineOrder: _order, ...header } = data;
-  void _lines;
-  void _order;
-  return { ...header, editable: invoice.status === "DRAFT", rows };
-}
-
-// 見本で▲▼を押した後の明細の並び順を保存する（下書きの時だけ）
+// 明細の▲▼で変えた並び順を保存する（下書きの時だけ）
 export async function setInvoiceLineOrderAction(invoiceId: string, lineOrder: string[]) {
   await assertAccess(invoiceId);
   if (!Array.isArray(lineOrder)) throw new Error("invalid");

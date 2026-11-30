@@ -90,12 +90,13 @@ export default async function InvoicesPage({
     accountType: string;
     accountNumber: string;
     accountHolderName: string;
-    lines: { id: string; staffName: string; description: string; hours: number; unit: string | null; rate: number; amount: number; taxRatePercent: number }[];
+    lines: { id: string; shiftId: string | null; staffName: string; description: string; hours: number; unit: string | null; rate: number; amount: number; taxRatePercent: number }[];
     totals: ReturnType<typeof computeInvoiceTotals>;
     issues: { id: string; issuedAt: string; hidden: boolean }[];
     unresolved: { shiftId: string; date: string; staffName: string; taskName: string | null; rateId: string | null; rateStartsFrom: string | null }[];
     groupLinesByTask: boolean;
     attachWorkRecord: boolean;
+    lineOrder: string[];
     unbilledEarlier: { shiftId: string; date: string; staffName: string; label: string }[];
     manuallyBilledEarlier: { shiftId: string; date: string; staffName: string; label: string }[];
     missingShifts: Awaited<ReturnType<typeof listMissingInvoiceShifts>>;
@@ -138,6 +139,7 @@ export default async function InvoicesPage({
       accountHolderName: invoice.accountHolderName ?? "",
       lines: invoice.lines.map((l) => ({
         id: l.id,
+        shiftId: l.shiftId,
         staffName: l.staffName,
         description: l.description,
         hours: l.hours,
@@ -151,6 +153,7 @@ export default async function InvoicesPage({
       unresolved: invoice.unresolved,
       groupLinesByTask: invoice.groupLinesByTask,
       attachWorkRecord: invoice.attachWorkRecord,
+      lineOrder: Array.isArray(invoice.lineOrder) ? invoice.lineOrder.filter((k): k is string => typeof k === "string") : [],
       // 前の月以前に請求していなかったシフト（「この請求書に入れる」で確認してから入れる）
       unbilledEarlier: await unbilledEarlierShifts(invoice.id),
       manuallyBilledEarlier: await manuallyBilledEarlierShifts(invoice.id),

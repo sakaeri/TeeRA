@@ -1,6 +1,6 @@
 import { Document, Page, Text, View, Image, StyleSheet, Font } from "@react-pdf/renderer";
 import { formatQuantity } from "@/lib/quantityUnit";
-import { layoutInvoiceLines, type InvoiceLineLayout } from "@/lib/invoiceLineGrouping";
+import { isEmptyInvoiceRow, layoutInvoiceLines, type InvoiceLineLayout } from "@/lib/invoiceLineGrouping";
 
 Font.register({
   family: "Noto Sans JP",
@@ -220,7 +220,9 @@ export function InvoiceDocument({ data }: { data: InvoicePdfData }) {
             <Text style={[styles.tableHeaderText, styles.tableColTax]}>税率</Text>
             <Text style={[styles.tableHeaderText, styles.tableColAmount]}>金額</Text>
           </View>
-          {layoutInvoiceLines(data.lines, data.lineLayout ?? "DETAIL", data.lineOrder).map((l, i) => (
+          {layoutInvoiceLines(data.lines, data.lineLayout ?? "DETAIL", data.lineOrder)
+            .filter((l) => !isEmptyInvoiceRow(l))
+            .map((l, i) => (
             <View key={i} style={styles.tableRow}>
               <Text style={styles.tableColDescription}>
                 {l.staffName ? `${l.staffName} / ` : ""}

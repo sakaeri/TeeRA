@@ -30,60 +30,91 @@ export type InvoiceLayoutRow = GroupableInvoiceLine & { orderKey: string };
 
 export function layoutInvoiceLines<T extends GroupableInvoiceLine>(lines: T[], layout: InvoiceLineLayout, lineOrder?: unknown): InvoiceLayoutRow[] {
   if (layout === "DETAIL") return lines.map((l, i) => ({ ...l, orderKey: `detail:${i}` }));
-  return applyLineOrder(groupInvoiceLines(lines, { byStaff: layout === "STAFF_TASK" }), lineOrder);
+  return invoiceLayoutGroups(lines, layout, lineOrder).map((g) => g.row);
+}
+
+// PDFの1行と、その行にまとめた元の明細。請求書の入力画面で、PDFと同じ並びで見せて直すのに使う
+export function invoiceLayoutGroups<T extends GroupableInvoiceLine>(
+  lines: T[],
+  layout: Exclude<InvoiceLineLayout, "DETAIL">,
+  lineOrder?: unknown,
+): { row: InvoiceLayoutRow; members: T[] }[] {
+  return applyLineOrder(groupInvoiceLinesWithMembers(lines, { byStaff: layout === "STAFF_TASK" }), lineOrder);
+}
+
+// 数量も金額も0の行（前の月から引き継いだまま使わなかった交通費など）。PDFには載せない
+export function isEmptyInvoiceRow(row: { hours: number; amount: number }) {
+  return row.hours === 0 && row.amount === 0;
 }
 
 // 保存した並び順（目印の配列）どおりに並べる。並び順に無い行（その月に新しく出てきた行）は、元の順で後ろに付ける
-export function applyLineOrder<R extends { orderKey: string }>(rows: R[], lineOrder: unknown): R[] {
+export function applyLineOrder<R extends { orderKey: string } | { row: { orderKey: string } }>(rows: R[], lineOrder: unknown): R[] {
   const order = Array.isArray(lineOrder) ? lineOrder.filter((k): k is string => typeof k === "string") : [];
   if (order.length === 0) return rows;
+  const keyOf = (r: R) => ("row" in r ? r.row.orderKey : r.orderKey);
   const index = new Map(order.map((k, i) => [k, i] as const));
-  const known = rows.filter((r) => index.has(r.orderKey)).sort((a, b) => index.get(a.orderKey)! - index.get(b.orderKey)!);
-  return [...known, ...rows.filter((r) => !index.has(r.orderKey))];
+  const known = rows.filter((r) => index.has(keyOf(r))).sort((a, b) => index.get(keyOf(a))! - index.get(keyOf(b))!);
+  return [...known, ...rows.filter((r) => !index.has(keyOf(r)))];
 }
 
 // byStaff=trueなら「スタッフ ／ 業務」ごとにまとめ、スタッフ名順に並べる
 export function groupInvoiceLines<T extends GroupableInvoiceLine>(lines: T[], options: { byStaff?: boolean } = {}): InvoiceLayoutRow[] {
+  return groupInvoiceLinesWithMembers(lines, options).map((g) => g.row);
+}
+
+function groupInvoiceLinesWithMembers<T extends GroupableInvoiceLine>(lines: T[], options: { byStaff?: boolean } = {}): { row: InvoiceLayoutRow; members: T[] }[] {
   const byStaff = options.byStaff ?? false;
-  type Row = InvoiceLayoutRow & { count: number; grouped: boolean };
-  const result: Row[] = [];
-  const byKey = new Map<string, Row>();
+  type Group = { row: InvoiceLayoutRow; members: T[]; grouped: boolean };
+  const result: Group[] = [];
+  const byKey = new Map<string, Group>();
   // 手で追加した行は「内容」で見分ける（翌月に引き継いだ行も同じ目印になる）。同じ内容が何行もあれば何番目か
   const customSeen = new Map<string, number>();
   for (const l of lines) {
     if (!l.shiftId) {
       const n = customSeen.get(l.description) ?? 0;
       customSeen.set(l.description, n + 1);
-      result.push({ ...l, orderKey: JSON.stringify(["custom", l.description, n]), count: 1, grouped: false });
+      const row: InvoiceLayoutRow = {
+        orderKey: JSON.stringify(["custom", l.description, n]),
+        shiftId: null,
+        staffName: l.staffName,
+        description: l.description,
+        hours: l.hours,
+        unit: l.unit ?? null,
+        rate: l.rate,
+        amount: l.amount,
+        taxRatePercent: l.taxRatePercent,
+      };
+      result.push({ row, members: [l], grouped: false });
       continue;
     }
     const taskLabel = groupLabel(l.description);
     const label = byStaff && l.staffName ? `${l.staffName} ／ ${taskLabel}` : taskLabel;
-    const key = `${byStaff ? l.staffName : ""}\u0000${taskLabel}\u0000${l.rate}\u0000${l.taxRatePercent}\u0000${l.unit ?? ""}`;
+    const key = JSON.stringify(["group", byStaff ? l.staffName : "", taskLabel, l.rate, l.taxRatePercent, l.unit ?? ""]);
     const existing = byKey.get(key);
     if (existing) {
-      existing.hours += l.hours;
-      existing.amount += l.amount;
-      existing.count += 1;
+      existing.row.hours += l.hours;
+      existing.row.amount += l.amount;
+      existing.members.push(l);
       continue;
     }
-    const group = { orderKey: JSON.stringify(["group", byStaff ? l.staffName : "", taskLabel, l.rate, l.taxRatePercent, l.unit ?? ""]), shiftId: null, staffName: byStaff ? l.staffName : "", description: label, hours: l.hours, unit: l.unit ?? null, rate: l.rate, amount: l.amount, taxRatePercent: l.taxRatePercent, count: 1, grouped: true };
+    // スタッフ名は内容の欄に入れたので、PDFで二重に出さない（staffNameは空）
+    const group: Group = {
+      row: { orderKey: key, shiftId: null, staffName: "", description: label, hours: l.hours, unit: l.unit ?? null, rate: l.rate, amount: l.amount, taxRatePercent: l.taxRatePercent },
+      members: [l],
+      grouped: true,
+    };
     byKey.set(key, group);
     result.push(group);
   }
   // 業務の行を先に、手で追加した行（交通費など）をその後に並べる
   const groupedRows = result.filter((r) => r.grouped);
   // スタッフごとのときは、同じ人の業務が続けて並ぶようにスタッフ名順（同じ人の中は元の順）
-  if (byStaff) groupedRows.sort((a, b) => a.staffName.localeCompare(b.staffName, "ja"));
-  const ordered = [...groupedRows, ...result.filter((r) => !r.grouped)];
-  return ordered.map(({ count, grouped, ...g }) => {
-    if (!grouped) return g;
-    // スタッフ名は内容の欄に入れたので、PDFで二重に出さない
-    g.staffName = "";
-    void count;
+  if (byStaff) groupedRows.sort((a, b) => (a.members[0].staffName ?? "").localeCompare(b.members[0].staffName ?? "", "ja"));
+  return [...groupedRows, ...result.filter((r) => !r.grouped)].map(({ row, members }) => ({
     // 何件分かは2ページ目の実績表でわかるので、内容の欄には添えない
-    return { ...g, hours: Math.round(g.hours * 100) / 100 };
-  });
+    row: { ...row, hours: Math.round(row.hours * 100) / 100 },
+    members,
+  }));
 }
 
 // 発行時のスナップショットから載せ方を読む。lineLayoutが無い以前の発行分は、
