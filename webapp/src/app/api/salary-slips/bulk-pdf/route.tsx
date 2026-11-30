@@ -1,4 +1,5 @@
 import { renderToBuffer } from "@react-pdf/renderer";
+import { renderStaffInvoicePdf } from "@/lib/pdf/renderStaffInvoicePdf";
 import { isMonthHiddenByFreePlan, freePlanHiddenResponse } from "@/lib/domain/plans";
 import { PDFDocument } from "pdf-lib";
 import { verifySession, getActiveMembership } from "@/lib/auth/session";
@@ -28,7 +29,15 @@ export async function GET(request: Request) {
   const slipsThisMonth = (await listSalarySlipsForCompany(membership.companyId, month)).filter(
     (s) => s.status === "ISSUED" && accessibleStaffIds.has(s.staffUserId),
   );
-  if (slipsThisMonth.length === 0) return new Response("no issued salary slips", { status: 404 });
+  // 承認したスタッフの請求書（業務委託）も一緒にまとめる
+  const approvedInvoices = (
+    await prisma.staffInvoice.findMany({
+      where: { companyId: membership.companyId, targetMonth: month, status: "APPROVED", submittedAt: { not: null } },
+      include: { company: { select: { name: true } } },
+      orderBy: { submittedAt: "asc" },
+    })
+  ).filter((inv) => accessibleStaffIds.has(inv.staffUserId));
+  if (slipsThisMonth.length === 0 && approvedInvoices.length === 0) return new Response("no issued salary slips", { status: 404 });
 
   const company = await prisma.company.findUniqueOrThrow({ where: { id: membership.companyId } });
 
@@ -68,6 +77,13 @@ export async function GET(request: Request) {
       watermarked: false,
     };
     const buffer = await renderToBuffer(<SalarySlipDocument data={data} />);
+    const sourcePdf = await PDFDocument.load(buffer);
+    const copiedPages = await mergedPdf.copyPages(sourcePdf, sourcePdf.getPageIndices());
+    for (const page of copiedPages) mergedPdf.addPage(page);
+  }
+
+  for (const inv of approvedInvoices) {
+    const buffer = await renderStaffInvoicePdf({ ...inv, submittedAt: inv.submittedAt! });
     const sourcePdf = await PDFDocument.load(buffer);
     const copiedPages = await mergedPdf.copyPages(sourcePdf, sourcePdf.getPageIndices());
     for (const page of copiedPages) mergedPdf.addPage(page);

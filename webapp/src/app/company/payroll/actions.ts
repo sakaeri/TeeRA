@@ -23,6 +23,8 @@ import {
   setSalarySlipShowWorkplace,
   acknowledgeBaseWageTaskNames,
   restoreExcludedSalaryShift,
+  deleteDraftSalarySlip,
+  cancelSalarySlipRevision,
 } from "@/lib/domain/payroll";
 
 async function assertAccess(salarySlipId: string) {
@@ -114,6 +116,20 @@ export async function issueSalarySlipAction(salarySlipId: string) {
 // 内容を修正する: 確定済み・発行済みの明細を下書きに戻す。再発行は
 // 同月内なら引き続き無料（issueSalarySlipのalreadyIssuedThisMonth判定は
 // 過去の発行履歴で見ているため、reopenでは変わらない）。
+// 一度も発行していない下書きを消す
+export async function deleteDraftSalarySlipAction(salarySlipId: string) {
+  await assertAccess(salarySlipId);
+  await deleteDraftSalarySlip(salarySlipId);
+  revalidatePath("/company/payroll");
+}
+
+// 修正をやめる（最後に発行した内容に戻して発行済みにする）
+export async function cancelSalarySlipRevisionAction(salarySlipId: string) {
+  await assertAccess(salarySlipId);
+  await cancelSalarySlipRevision(salarySlipId);
+  revalidatePath("/company/payroll");
+}
+
 export async function reopenSalarySlipAction(salarySlipId: string) {
   await assertAccess(salarySlipId);
   await reopenSalarySlip(salarySlipId);

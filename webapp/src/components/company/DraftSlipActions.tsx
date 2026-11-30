@@ -1,0 +1,41 @@
+"use client";
+
+import { useTransition } from "react";
+import { cancelSalarySlipRevisionAction, deleteDraftSalarySlipAction } from "@/app/company/payroll/actions";
+
+// 給料明細の「下書き中」の行の右端：一度も発行していない下書きは×で消せる。
+// 発行してから直している途中（修正中）のものは「修正をやめる」で前に発行した内容に戻せる
+export function DraftSlipActions({ slipId, staffName, revising }: { slipId: string; staffName: string; revising: boolean }) {
+  const [pending, startTransition] = useTransition();
+  if (revising) {
+    return (
+      <button
+        type="button"
+        disabled={pending}
+        onClick={() => {
+          if (!confirm(`${staffName}さんの給料明細の修正をやめて、前に発行した内容に戻します。よろしいですか？`)) return;
+          startTransition(() => cancelSalarySlipRevisionAction(slipId));
+        }}
+        className="shrink-0 whitespace-nowrap rounded-lg border border-border bg-white px-2 py-1.5 text-xs text-muted hover:text-primary disabled:opacity-60"
+        data-testid="cancel-revision"
+      >
+        修正をやめる
+      </button>
+    );
+  }
+  return (
+    <button
+      type="button"
+      disabled={pending}
+      aria-label={`${staffName}さんの下書きを削除`}
+      onClick={() => {
+        if (!confirm(`${staffName}さんの給料明細の下書きを削除します。よろしいですか？`)) return;
+        startTransition(() => deleteDraftSalarySlipAction(slipId));
+      }}
+      className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-muted hover:bg-red-50 hover:text-red-600 disabled:opacity-60"
+      data-testid="delete-draft"
+    >
+      ✕
+    </button>
+  );
+}
