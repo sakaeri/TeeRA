@@ -2,6 +2,7 @@
 
 import { AllowancesSettings, type AllowanceRow } from "@/components/company/AllowancesSettings";
 import { CLOSING_DAY_OPTIONS, closingDayLabel } from "@/lib/closingPeriod";
+import { ROUNDING_MODE_LABEL, ROUNDING_UNIT_OPTIONS, roundingLabel, type TimeRounding, type TimeRoundingMode } from "@/lib/timeRounding";
 import { useEffect, useState, useTransition } from "react";
 import { InfoPopupButton } from "@/components/InfoPopupButton";
 import { useRouter } from "next/navigation";
@@ -14,6 +15,7 @@ import {
   updateCompanyNotificationEmailAction,
   updateCompanyWorkReportDigestHourAction,
   updateCompanyPayrollClosingDayAction,
+  updateCompanyHourlyRoundingAction,
   updateCompanySealAction,
   updateCompanySealOpacityAction,
   setMemberCanWorkShiftsAction,
@@ -118,6 +120,7 @@ export function SettingsView({
   notificationEmail,
   workReportDigestHour,
   payrollClosingDay,
+  hourlyRounding = { minutes: 1, mode: "DOWN" },
   sealImageDataUrl,
   sealOpacity,
   admins,
@@ -142,6 +145,8 @@ export function SettingsView({
   notificationEmail: string;
   workReportDigestHour: number;
   payrollClosingDay: number | null;
+  // 時給の時間の丸め（1日の実働を◯分単位で）
+  hourlyRounding?: TimeRounding;
   sealImageDataUrl: string | null;
   sealOpacity: number;
   admins: Admin[];
@@ -209,6 +214,7 @@ export function SettingsView({
             notificationEmail={notificationEmail}
             workReportDigestHour={workReportDigestHour}
             payrollClosingDay={payrollClosingDay}
+            hourlyRounding={hourlyRounding}
           />
           <SealSection companyName={companyName} sealImageDataUrl={sealImageDataUrl} sealOpacity={sealOpacity} />
           <div id="admins" className="scroll-mt-24">
@@ -1070,6 +1076,7 @@ function CompanyInfoSection({
   notificationEmail,
   workReportDigestHour,
   payrollClosingDay,
+  hourlyRounding,
 }: {
   companyName: string;
   invoiceRegistrationNumber: string;
@@ -1078,6 +1085,7 @@ function CompanyInfoSection({
   notificationEmail: string;
   workReportDigestHour: number;
   payrollClosingDay: number | null;
+  hourlyRounding: TimeRounding;
 }) {
   const [editing, setEditing] = useState(false);
   const [name, setName] = useState(companyName);
@@ -1087,6 +1095,8 @@ function CompanyInfoSection({
   const [notificationEmailValue, setNotificationEmailValue] = useState(notificationEmail);
   const [digestHourValue, setDigestHourValue] = useState(workReportDigestHour);
   const [closingDayValue, setClosingDayValue] = useState(payrollClosingDay === null ? "" : String(payrollClosingDay));
+  const [roundingUnit, setRoundingUnit] = useState(hourlyRounding.minutes);
+  const [roundingMode, setRoundingMode] = useState<TimeRoundingMode>(hourlyRounding.mode);
   const [pending, startTransition] = useTransition();
 
   if (!editing) {
@@ -1121,6 +1131,10 @@ function CompanyInfoSection({
             <div>
               <p className="text-xs text-muted">給料の締め日（給料明細・業務委託スタッフの請求書）</p>
               <p className="font-medium">{closingDayLabel(closingDayValue ? Number(closingDayValue) : null)}</p>
+            </div>
+            <div>
+              <p className="text-xs text-muted">時給の時間の丸め（1日の実働）</p>
+              <p className="font-medium" data-testid="hourly-rounding-label">{roundingLabel({ minutes: roundingUnit, mode: roundingMode })}</p>
             </div>
           </div>
           <button
@@ -1213,6 +1227,43 @@ function CompanyInfoSection({
             ))}
           </select>
         </label>
+        <div className="flex flex-col gap-1 text-xs" data-testid="hourly-rounding">
+          時給の時間の丸め（1日の実働時間を丸めて、時給を計算します。給料明細・業務委託スタッフの請求書と、依頼主への請求書に使います。依頼主ごとに変える時は、依頼主の詳細で）
+          <div className="flex gap-2">
+            <select
+              value={roundingUnit}
+              onChange={(e) => setRoundingUnit(Number(e.target.value))}
+              aria-label="丸めの単位"
+              className="rounded-lg border border-border bg-white px-3 py-2 text-sm"
+            >
+              {ROUNDING_UNIT_OPTIONS.map((u) => (
+                <option key={u} value={u}>
+                  {u === 1 ? "1分単位（丸めない）" : `${u}分単位`}
+                </option>
+              ))}
+            </select>
+            {roundingUnit > 1 ? (
+              <select
+                value={roundingMode}
+                onChange={(e) => setRoundingMode(e.target.value as TimeRoundingMode)}
+                aria-label="丸め方"
+                className="rounded-lg border border-border bg-white px-3 py-2 text-sm"
+              >
+                {(Object.keys(ROUNDING_MODE_LABEL) as TimeRoundingMode[]).map((m) => (
+                  <option key={m} value={m}>
+                    {ROUNDING_MODE_LABEL[m]}
+                  </option>
+                ))}
+              </select>
+            ) : null}
+          </div>
+          <span className="text-muted">例：15分単位・切り捨てなら、実働7時間53分は7時間45分で計算します。業務報告の時刻はそのまま残ります。</span>
+          {roundingUnit > 1 && roundingMode !== "UP" ? (
+            <span className="text-amber-700" data-testid="hourly-rounding-warning">
+              雇用のスタッフ（アルバイト・社員など）の給料を毎日の切り捨てで減らすのは、労働基準法上問題になりやすいです（働いた時間は1分単位で払うのが原則）。業務委託の人や依頼主への請求は、契約に合わせて選んでください。
+            </span>
+          ) : null}
+        </div>
         <div className="flex gap-2">
           <button
             type="button"
@@ -1226,6 +1277,7 @@ function CompanyInfoSection({
                 await updateCompanyNotificationEmailAction(notificationEmailValue);
                 await updateCompanyWorkReportDigestHourAction(digestHourValue);
                 await updateCompanyPayrollClosingDayAction(closingDayValue ? Number(closingDayValue) : null);
+                await updateCompanyHourlyRoundingAction(roundingUnit, roundingMode);
                 setEditing(false);
               })
             }

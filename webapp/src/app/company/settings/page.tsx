@@ -86,6 +86,7 @@ export default async function SettingsPage({ searchParams }: PageProps<"/company
         notificationEmail={isCompanyAdmin ? (company.notificationEmail ?? "") : ""}
         workReportDigestHour={company.workReportDigestHour}
         payrollClosingDay={company.payrollClosingDay}
+        hourlyRounding={{ minutes: company.hourlyRoundingMinutes, mode: company.hourlyRoundingMode }}
         sealImageDataUrl={isCompanyAdmin ? company.sealImageDataUrl : null}
         sealOpacity={company.sealOpacity}
         teeBalance={company.teeBalance}

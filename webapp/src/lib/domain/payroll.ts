@@ -1,4 +1,5 @@
 import "server-only";
+import { normalizeRounding, roundWorkedMinutes } from "@/lib/timeRounding";
 import { closingPeriod } from "@/lib/closingPeriod";
 import { prisma } from "@/lib/prisma";
 import { postLedgerEntry } from "@/lib/domain/wallet";
@@ -336,6 +337,12 @@ export async function computeApprovedWorkLines(params: {
 
   const contracts = await contractsWithWageVersions(params.companyId, params.staffUserId);
   if (contracts.length === 0) return { lines: [], unresolved: [], hasContract: false };
+  // 時給の時間の丸め（会社の設定。1日の実働を丸める）
+  const companyRounding = await prisma.company.findUnique({
+    where: { id: params.companyId },
+    select: { hourlyRoundingMinutes: true, hourlyRoundingMode: true },
+  });
+  const rounding = normalizeRounding(companyRounding?.hourlyRoundingMinutes, companyRounding?.hourlyRoundingMode);
   // キャンセルになった勤務のキャンセル補償（雇用契約の単価に関係なく、決めた額を払う）
   const cancelPayLines = params.includeCancelPay ? await computeCancelPayLines({ ...params, start, end }) : [];
   const taskRates = await prisma.staffTaskRate.findMany({
@@ -419,7 +426,7 @@ export async function computeApprovedWorkLines(params: {
     // 掛け算しない）。時給*時間との整合を保つため hours*rate=amount の形は
     // 崩さず、日給の場合は hours=1 として扱う。
     const isHourly = wage.wageType === "HOURLY";
-    const lineHours = isHourly ? workedHours : 1;
+    const lineHours = isHourly ? Math.round((roundWorkedMinutes(r.computedMinutes, rounding) / 60) * 100) / 100 : 1;
     const rate = wage.amount;
     const taskLabel = `${effectiveTaskName ? `（${effectiveTaskName}）` : ""}${wage.isHolidayRate ? "（土日祝）" : ""}`;
     lines.push({

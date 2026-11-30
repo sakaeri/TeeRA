@@ -1,4 +1,5 @@
 import "server-only";
+import { normalizeRounding } from "@/lib/timeRounding";
 import { normalizeClosingDay } from "@/lib/closingPeriod";
 import { deleteNoteAttachmentFiles, validateNoteAttachments } from "@/lib/domain/noteAttachments";
 import { noteAttachmentView, type NoteAttachmentInput } from "@/lib/noteAttachments";
@@ -533,6 +534,11 @@ export async function getClientMonthDetail(params: {
     isProxy: !counterpartCompany,
     reportApprovalTiming: relationship.reportApprovalTiming,
     invoiceClosingDay: relationship.invoiceClosingDay,
+    // 請求書の時給の時間の丸め（null＝会社の給与と同じ）
+    billingRounding:
+      relationship.billingRoundingMinutes != null
+        ? { minutes: relationship.billingRoundingMinutes, mode: relationship.billingRoundingMode ?? "DOWN" }
+        : null,
     // 削除ボタンの表示判定用 — 関係を作った側（招待の向きを選んだ側）だけが
     // 削除できる。相手が本アカウント連携済みでも、稼働実績が無ければ
     // 削除できる（deleteCompanyRelationship参照。招待の向きを間違えた場合の
@@ -774,6 +780,21 @@ export async function updateInvoiceClosingDay(params: { companyId: string; compa
   return prisma.companyRelationship.update({
     where: { id: relationship.id },
     data: { invoiceClosingDay: normalizeClosingDay(params.closingDay) },
+  });
+}
+
+// この依頼主への請求書の時給の時間の丸め（null＝会社の給与と同じ）
+export async function updateBillingRounding(params: {
+  companyId: string;
+  companyRelationshipId: string;
+  rounding: { minutes: number; mode: string } | null;
+}) {
+  const relationship = await prisma.companyRelationship.findUniqueOrThrow({ where: { id: params.companyRelationshipId } });
+  if (relationship.agencyCompanyId !== params.companyId) throw new Error("forbidden");
+  const r = params.rounding ? normalizeRounding(params.rounding.minutes, params.rounding.mode) : null;
+  return prisma.companyRelationship.update({
+    where: { id: relationship.id },
+    data: { billingRoundingMinutes: r ? r.minutes : null, billingRoundingMode: r ? r.mode : null },
   });
 }
 

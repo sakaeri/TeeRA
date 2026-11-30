@@ -22,7 +22,12 @@ import {
   restoreExcludedSalaryShiftAction,
 } from "@/app/company/payroll/actions";
 
-type Line = { id: string; kind: string; description: string; hours: number; rate: number; amount: number };
+// rawMinutes：時給の行の、丸める前の実働（分）。丸めで時間が変わった時に出す
+type Line = { id: string; kind: string; description: string; hours: number; rate: number; amount: number; rawMinutes?: number | null };
+
+function hm(minutes: number) {
+  return `${Math.floor(minutes / 60)}:${String(minutes % 60).padStart(2, "0")}`;
+}
 // ratePercentは「雇用保険料」欄で率（例：0.6）を入力したときに、その月の
 // 支給合計から逆算した金額と一緒に保存しておく表示用の値。次に開いたとき
 // 入力した率を再表示できるようにするためのもので、他の月や他のスタッフに
@@ -137,6 +142,11 @@ export function SalarySlipEditor({
               <tr key={l.id} className="border-b border-border/60" data-kind={l.kind}>
                 <td className="py-1">
                   {l.description}
+                  {l.rawMinutes != null && Math.round(l.hours * 60) !== l.rawMinutes ? (
+                    <span className="block text-[11px] text-muted" data-testid="rounded-note">
+                      実働 {hm(l.rawMinutes)} → {hm(Math.round(l.hours * 60))}（丸めて計算）
+                    </span>
+                  ) : null}
                   {/* 手当は勤務に付けたものから入るので、ここでは直さない（業務報告の詳細で付け外しする） */}
                   {l.kind === "ALLOWANCE" ? <span className="ml-1 rounded bg-accent/15 px-1 text-[10px] text-accent">手当</span> : null}
                   {/* キャンセル補償は、キャンセル料の確認の画面で決めた額（または依頼主のキャンセル規定）から入る */}

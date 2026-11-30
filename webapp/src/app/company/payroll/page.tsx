@@ -137,6 +137,15 @@ export default async function PayrollPage({
       where: { companyId: membership.companyId, userId: staffUserId },
       select: { paidLeaveBalance: true, nextPaidLeaveGrantDate: true },
     });
+    // 時給の行で、丸める前の実働（分）。丸めで時間が変わった行に「実働 7:53 を丸めて計算」と出す
+    const rawMinutesByShift = new Map(
+      (
+        await prisma.workReport.findMany({
+          where: { shiftId: { in: slip.lines.filter((l) => l.kind === "SHIFT" && l.shiftId).map((l) => l.shiftId!) } },
+          select: { shiftId: true, computedMinutes: true },
+        })
+      ).map((r) => [r.shiftId, r.computedMinutes]),
+    );
     slipData = {
       id: slip.id,
       status: slip.status,
@@ -155,6 +164,10 @@ export default async function PayrollPage({
         hours: l.hours,
         rate: l.rate,
         amount: l.amount,
+        rawMinutes:
+          l.kind === "SHIFT" && l.shiftId && !l.description.includes("（日給）") && !l.isManuallyEdited
+            ? (rawMinutesByShift.get(l.shiftId) ?? null)
+            : null,
       })),
       deductions: slip.deductions as { id: string; label: string; amount: number }[],
       paymentDay: slip.paymentDay,
