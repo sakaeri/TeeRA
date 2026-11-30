@@ -588,6 +588,8 @@ export async function getClientMonthDetail(params: {
           : "単価未設定",
         unpriced: !current,
         currentWageType: current?.wageType ?? null,
+        // 時給の時間の丸め（null＝依頼主の設定と同じ）
+        rounding: r.roundingMinutes != null ? { minutes: r.roundingMinutes, mode: r.roundingMode ?? "DOWN" } : null,
         // 業務内容ごとの例外（falseなら依頼主共通の規定に従う）
         cancelRule: r.cancelRuleOverride ? serializeCancelRule(r) : null,
         // 最初に登録した単価も含めて全部出す

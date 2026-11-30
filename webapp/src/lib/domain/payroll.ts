@@ -1,5 +1,6 @@
 import "server-only";
-import { normalizeRounding, roundWorkedMinutes } from "@/lib/timeRounding";
+import { normalizeRounding, roundWorkedMinutes, type TimeRounding } from "@/lib/timeRounding";
+import { clientTaskRounding } from "@/lib/domain/invoicing";
 import { closingPeriod } from "@/lib/closingPeriod";
 import { prisma } from "@/lib/prisma";
 import { postLedgerEntry } from "@/lib/domain/wallet";
@@ -343,6 +344,7 @@ export async function computeApprovedWorkLines(params: {
     select: { hourlyRoundingMinutes: true, hourlyRoundingMode: true },
   });
   const rounding = normalizeRounding(companyRounding?.hourlyRoundingMinutes, companyRounding?.hourlyRoundingMode);
+  const clientRoundingCache = new Map<string, TimeRounding>();
   // キャンセルになった勤務のキャンセル補償（雇用契約の単価に関係なく、決めた額を払う）
   const cancelPayLines = params.includeCancelPay ? await computeCancelPayLines({ ...params, start, end }) : [];
   const taskRates = await prisma.staffTaskRate.findMany({
@@ -426,7 +428,20 @@ export async function computeApprovedWorkLines(params: {
     // 掛け算しない）。時給*時間との整合を保つため hours*rate=amount の形は
     // 崩さず、日給の場合は hours=1 として扱う。
     const isHourly = wage.wageType === "HOURLY";
-    const lineHours = isHourly ? Math.round((roundWorkedMinutes(r.computedMinutes, rounding) / 60) * 100) / 100 : 1;
+    // 丸め：スタッフの単価で決めた丸め（個別／依頼主の同じ業務内容と同じ）、無ければ会社の設定
+    let lineRounding = rounding;
+    if (matchedWage && matchedRow) {
+      if (matchedRow.roundingSource === "CUSTOM" && matchedRow.roundingMinutes != null) {
+        lineRounding = normalizeRounding(matchedRow.roundingMinutes, matchedRow.roundingMode);
+      } else if (matchedRow.roundingSource === "CLIENT" && r.shift.companyRelationshipId) {
+        const key = `${r.shift.companyRelationshipId}\u0000${effectiveTaskName ?? ""}`;
+        if (!clientRoundingCache.has(key)) {
+          clientRoundingCache.set(key, await clientTaskRounding(params.companyId, r.shift.companyRelationshipId, effectiveTaskName));
+        }
+        lineRounding = clientRoundingCache.get(key)!;
+      }
+    }
+    const lineHours = isHourly ? Math.round((roundWorkedMinutes(r.computedMinutes, lineRounding) / 60) * 100) / 100 : 1;
     const rate = wage.amount;
     const taskLabel = `${effectiveTaskName ? `（${effectiveTaskName}）` : ""}${wage.isHolidayRate ? "（土日祝）" : ""}`;
     lines.push({

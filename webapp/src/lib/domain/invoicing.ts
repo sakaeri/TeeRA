@@ -21,6 +21,18 @@ export async function billingRounding(companyRelationshipId: string, companyId: 
   return normalizeRounding(company?.hourlyRoundingMinutes, company?.hourlyRoundingMode);
 }
 
+// 依頼主のその業務内容の時給の丸め（業務内容ごとの設定→依頼主の設定→会社の設定）。スタッフの単価で「依頼主と同じ」にした時にも使う
+export async function clientTaskRounding(companyId: string, companyRelationshipId: string, taskName: string | null): Promise<TimeRounding> {
+  if (taskName) {
+    const rate = await prisma.companyPlacementRate.findFirst({
+      where: { companyId, companyRelationshipId, taskName },
+      select: { roundingMinutes: true, roundingMode: true },
+    });
+    if (rate?.roundingMinutes != null) return normalizeRounding(rate.roundingMinutes, rate.roundingMode);
+  }
+  return billingRounding(companyRelationshipId, companyId);
+}
+
 export async function invoicePeriod(companyRelationshipId: string, periodLabel: string) {
   const rel = await prisma.companyRelationship.findUnique({
     where: { id: companyRelationshipId },
@@ -234,6 +246,10 @@ async function regenerateLines(invoiceId: string) {
   ]);
   const ratesByTask = new Map(relationshipRates.map((r) => [r.taskName, r.versions]));
   const rateIdByTask = new Map(relationshipRates.map((r) => [r.taskName, r.id]));
+  // 業務内容ごとの時給の丸め（無ければ依頼主の設定→会社の設定）
+  const roundingByTask = new Map(
+    relationshipRates.filter((r) => r.roundingMinutes != null).map((r) => [r.taskName, normalizeRounding(r.roundingMinutes, r.roundingMode)]),
+  );
 
   const unresolved: UnresolvedInvoiceShift[] = [];
   const manuallyExcludedShiftIds = new Set((invoice.excludedShiftIds as string[]) ?? []);
@@ -339,7 +355,7 @@ async function regenerateLines(invoiceId: string) {
         continue;
       }
       const isHourly = taskRate.wageType === "HOURLY";
-      const lineHours = isHourly ? Math.round((roundWorkedMinutes(report.computedMinutes, rounding) / 60) * 100) / 100 : 1;
+      const lineHours = isHourly ? Math.round((roundWorkedMinutes(report.computedMinutes, (effectiveTaskName ? roundingByTask.get(effectiveTaskName) : undefined) ?? rounding) / 60) * 100) / 100 : 1;
       const rate = taskRate.amount;
       const taskLabel = `${effectiveTaskName ? `（${effectiveTaskName}）` : ""}${taskRate.isHolidayRate ? "（土日祝）" : ""}`;
 
