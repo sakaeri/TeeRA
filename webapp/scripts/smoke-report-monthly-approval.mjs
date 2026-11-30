@@ -59,7 +59,10 @@ try {
     );
   };
   const lastMonthReport = report(`(date_trunc('month', (now() at time zone 'Asia/Tokyo'))::date - 5)`);
-  const thisMonthReport = report(`(now() at time zone 'Asia/Tokyo')::date`);
+  // 締め日（月末）の当日からは今月分もまとめて出るので、月末に流した時は翌日（来月分＝期間の途中）の報告で確かめる
+  const thisMonthReport = report(
+    `(now() at time zone 'Asia/Tokyo')::date + (case when ((now() at time zone 'Asia/Tokyo')::date + 1) = date_trunc('month', (now() at time zone 'Asia/Tokyo')::date + 1)::date then 1 else 0 end)`,
+  );
   const lastMonth = Number(psql(`select to_char(date_trunc('month', (now() at time zone 'Asia/Tokyo'))::date - 5, 'FMMM');`));
 
   // 依頼主の詳細で「月末にまとめて」に切り替える
