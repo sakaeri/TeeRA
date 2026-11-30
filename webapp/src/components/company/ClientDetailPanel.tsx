@@ -179,7 +179,8 @@ export function ClientDetailPanel({
   const initToday = todayJstParts();
   const [year, setYear] = useState(initToday.year);
   const [month, setMonth] = useState(initToday.month);
-  const [tab, setTab] = useState<"history" | "staff" | "rates" | "note">(initialTab ?? "history");
+  const [tab, setTab] = useState<"history" | "staff" | "rates" | "note" | "settings">(initialTab ?? "history");
+  const [settingsSaved, setSettingsSaved] = useState(false);
   const [data, setData] = useState<ClientMonthDetail | null>(null);
   const [loadError, setLoadError] = useState(false);
   const [pending, startTransition] = useTransition();
@@ -191,7 +192,6 @@ export function ClientDetailPanel({
   const [noteUploading, setNoteUploading] = useState(false);
   const [newNoteVisibleToStaff, setNewNoteVisibleToStaff] = useState(false);
   const [deleteNoteConfirmTarget, setDeleteNoteConfirmTarget] = useState<RelationshipNote | null>(null);
-  const [editingTeams, setEditingTeams] = useState(false);
   const [teamSelection, setTeamSelection] = useState<Set<string>>(new Set());
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
   const [deleteError, setDeleteError] = useState<string | null>(null);
@@ -345,7 +345,6 @@ export function ClientDetailPanel({
     setClosingDay(data?.invoiceClosingDay ? String(data.invoiceClosingDay) : "");
     setRoundingUnit(data?.billingRounding ? String(data.billingRounding.minutes) : "same");
     setRoundingMode((data?.billingRounding?.mode as TimeRoundingMode | undefined) ?? "DOWN");
-    setEditingTeams(true);
   }
 
   function submitTeams() {
@@ -363,8 +362,8 @@ export function ClientDetailPanel({
       if (JSON.stringify(nextRounding) !== JSON.stringify(prevRounding ? { minutes: prevRounding.minutes, mode: prevRounding.mode } : null)) {
         await updateBillingRoundingAction(relationshipId, nextRounding);
       }
-      setEditingTeams(false);
       await refresh();
+      setSettingsSaved(true);
     });
   }
 
@@ -520,7 +519,7 @@ export function ClientDetailPanel({
             ) : null}
 
             {kind === "client" ? (
-              !editingTeams ? (
+              (
                 <div className="mb-4 flex flex-wrap items-center gap-1">
                   {data.teams.length === 0 ? (
                     <span className="text-xs text-muted">紐づくチームなし</span>
@@ -544,119 +543,16 @@ export function ClientDetailPanel({
                   ) : null}
                   <button
                     type="button"
-                    onClick={() => startEditTeams(data.teams)}
+                    onClick={() => {
+                      startEditTeams(data.teams);
+                      setSettingsSaved(false);
+                      setTab("settings");
+                    }}
                     aria-label="チームとの紐付けを編集"
                     className="ml-1 text-xs text-muted hover:text-primary"
                   >
                     <span className="inline-block scale-x-[-1]">✎</span> 編集
                   </button>
-                </div>
-              ) : (
-                <div className="mb-4 rounded-lg border border-border bg-background/40 p-3">
-                  <p className="mb-1 text-xs font-medium">紐づくチーム（複数選択可・シフト作成時に上に出す依頼主）</p>
-                  <div className="mb-3 flex flex-col gap-1">
-                    {allTeams.map((team) => (
-                      <label key={team.id} className="flex items-center gap-2 text-sm">
-                        <input
-                          type="checkbox"
-                          checked={teamSelection.has(team.id)}
-                          disabled={pending}
-                          onChange={(e) =>
-                            setTeamSelection((prev) => {
-                              const next = new Set(prev);
-                              if (e.target.checked) next.add(team.id);
-                              else next.delete(team.id);
-                              return next;
-                            })
-                          }
-                        />
-                        {team.name}
-                      </label>
-                    ))}
-                    {allTeams.length === 0 ? <p className="text-xs text-muted">チームがまだありません。</p> : null}
-                  </div>
-                  <label className="mb-3 flex flex-col gap-1 text-xs">
-                    <span className="font-medium">請求書の締め日（例：20日締めなら「11月分」は10/21〜11/20の勤務）</span>
-                    <select
-                      value={closingDay}
-                      disabled={pending}
-                      onChange={(e) => setClosingDay(e.target.value)}
-                      aria-label="請求書の締め日"
-                      className="rounded-lg border border-border bg-white px-3 py-2 text-sm"
-                    >
-                      {CLOSING_DAY_OPTIONS.map((o) => (
-                        <option key={o.value} value={o.value}>
-                          {o.label}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
-                  <div className="mb-3 flex flex-col gap-1 text-xs" data-testid="billing-rounding">
-                    <span className="font-medium">請求書の時給の時間の丸め（1日の実働）</span>
-                    <div className="flex gap-2">
-                      <select
-                        value={roundingUnit}
-                        disabled={pending}
-                        onChange={(e) => setRoundingUnit(e.target.value)}
-                        aria-label="請求の丸めの単位"
-                        className="rounded-lg border border-border bg-white px-3 py-2 text-sm"
-                      >
-                        <option value="same">給与と同じ（設定＞会社情報）</option>
-                        {ROUNDING_UNIT_OPTIONS.map((u) => (
-                          <option key={u} value={String(u)}>
-                            {u === 1 ? "1分単位（丸めない）" : `${u}分単位`}
-                          </option>
-                        ))}
-                      </select>
-                      {roundingUnit !== "same" && Number(roundingUnit) > 1 ? (
-                        <select
-                          value={roundingMode}
-                          disabled={pending}
-                          onChange={(e) => setRoundingMode(e.target.value as TimeRoundingMode)}
-                          aria-label="請求の丸め方"
-                          className="rounded-lg border border-border bg-white px-3 py-2 text-sm"
-                        >
-                          {(Object.keys(ROUNDING_MODE_LABEL) as TimeRoundingMode[]).map((m) => (
-                            <option key={m} value={m}>
-                              {ROUNDING_MODE_LABEL[m]}
-                            </option>
-                          ))}
-                        </select>
-                      ) : null}
-                    </div>
-                    <span className="text-muted">スタッフの給料とは別に、この依頼主への請求だけ丸め方を変えられます。</span>
-                  </div>
-                  {data.isProxy ? (
-                    <label className="mb-3 flex flex-col gap-1 text-xs">
-                      <span className="font-medium">業務報告の承認（依頼主に確認するタイミング）</span>
-                      <select
-                        value={approvalTiming}
-                        disabled={pending}
-                        onChange={(e) => setApprovalTiming(e.target.value as "EACH" | "MONTHLY")}
-                        className="rounded-lg border border-border bg-white px-3 py-2 text-sm"
-                      >
-                        <option value="EACH">その都度承認する</option>
-                        <option value="MONTHLY">締め日にまとめて承認する（期間の途中はやること・通知に出さない）</option>
-                      </select>
-                    </label>
-                  ) : null}
-                  <div className="flex gap-2">
-                    <button
-                      type="button"
-                      disabled={pending}
-                      onClick={submitTeams}
-                      className="rounded-lg bg-primary px-3 py-1.5 text-xs font-semibold text-primary-foreground disabled:opacity-60"
-                    >
-                      保存
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setEditingTeams(false)}
-                      className="rounded-lg border border-border px-3 py-1.5 text-xs"
-                    >
-                      キャンセル
-                    </button>
-                  </div>
                 </div>
               )
             ) : null}
@@ -692,6 +588,19 @@ export function ClientDetailPanel({
               >
                 社内メモ
               </button>
+              {kind === "client" ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    startEditTeams(data.teams);
+                    setSettingsSaved(false);
+                    setTab("settings");
+                  }}
+                  className={`shrink-0 whitespace-nowrap border-b-2 px-1 py-2 font-semibold ${tab === "settings" ? "border-accent text-primary" : "border-transparent text-muted"}`}
+                >
+                  設定
+                </button>
+              ) : null}
             </div>
 
             {tab === "history" ? (
@@ -923,6 +832,119 @@ export function ClientDetailPanel({
                 knownTaskNames={knownTaskNames}
                 onChanged={refresh}
               />
+            ) : null}
+
+            {tab === "settings" && kind === "client" ? (
+                <div className="flex flex-col rounded-lg border border-border bg-background/40 p-3" data-testid="client-settings">
+                  <p className="mb-1 text-xs font-medium">紐づくチーム（複数選択可・シフト作成時に上に出す依頼主）</p>
+                  <div className="mb-3 flex flex-col gap-1">
+                    {allTeams.map((team) => (
+                      <label key={team.id} className="flex items-center gap-2 text-sm">
+                        <input
+                          type="checkbox"
+                          checked={teamSelection.has(team.id)}
+                          disabled={pending}
+                          onChange={(e) =>
+                            setTeamSelection((prev) => {
+                              const next = new Set(prev);
+                              if (e.target.checked) next.add(team.id);
+                              else next.delete(team.id);
+                              return next;
+                            })
+                          }
+                        />
+                        {team.name}
+                      </label>
+                    ))}
+                    {allTeams.length === 0 ? <p className="text-xs text-muted">チームがまだありません。</p> : null}
+                  </div>
+                  <label className="mb-3 flex flex-col gap-1 text-xs">
+                    <span className="font-medium">請求書の締め日（例：20日締めなら「11月分」は10/21〜11/20の勤務）</span>
+                    <select
+                      value={closingDay}
+                      disabled={pending}
+                      onChange={(e) => setClosingDay(e.target.value)}
+                      aria-label="請求書の締め日"
+                      className="rounded-lg border border-border bg-white px-3 py-2 text-sm"
+                    >
+                      {CLOSING_DAY_OPTIONS.map((o) => (
+                        <option key={o.value} value={o.value}>
+                          {o.label}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <div className="mb-3 flex flex-col gap-1 text-xs" data-testid="billing-rounding">
+                    <span className="font-medium">請求書の時給の時間の丸め（1日の実働）</span>
+                    <div className="flex gap-2">
+                      <select
+                        value={roundingUnit}
+                        disabled={pending}
+                        onChange={(e) => setRoundingUnit(e.target.value)}
+                        aria-label="請求の丸めの単位"
+                        className="rounded-lg border border-border bg-white px-3 py-2 text-sm"
+                      >
+                        <option value="same">給与と同じ（設定＞会社情報）</option>
+                        {ROUNDING_UNIT_OPTIONS.map((u) => (
+                          <option key={u} value={String(u)}>
+                            {u === 1 ? "1分単位（丸めない）" : `${u}分単位`}
+                          </option>
+                        ))}
+                      </select>
+                      {roundingUnit !== "same" && Number(roundingUnit) > 1 ? (
+                        <select
+                          value={roundingMode}
+                          disabled={pending}
+                          onChange={(e) => setRoundingMode(e.target.value as TimeRoundingMode)}
+                          aria-label="請求の丸め方"
+                          className="rounded-lg border border-border bg-white px-3 py-2 text-sm"
+                        >
+                          {(Object.keys(ROUNDING_MODE_LABEL) as TimeRoundingMode[]).map((m) => (
+                            <option key={m} value={m}>
+                              {ROUNDING_MODE_LABEL[m]}
+                            </option>
+                          ))}
+                        </select>
+                      ) : null}
+                    </div>
+                    <span className="text-muted">スタッフの給料とは別に、この依頼主への請求だけ丸め方を変えられます。</span>
+                  </div>
+                  {data.isProxy ? (
+                    <label className="mb-3 flex flex-col gap-1 text-xs">
+                      <span className="font-medium">業務報告の承認（依頼主に確認するタイミング）</span>
+                      <select
+                        value={approvalTiming}
+                        disabled={pending}
+                        onChange={(e) => setApprovalTiming(e.target.value as "EACH" | "MONTHLY")}
+                        className="rounded-lg border border-border bg-white px-3 py-2 text-sm"
+                      >
+                        <option value="EACH">その都度承認する</option>
+                        <option value="MONTHLY">締め日にまとめて承認する（期間の途中はやること・通知に出さない）</option>
+                      </select>
+                    </label>
+                  ) : null}
+                  <div className="flex gap-2">
+                    <button
+                      type="button"
+                      disabled={pending}
+                      onClick={submitTeams}
+                      className="rounded-lg bg-primary px-3 py-1.5 text-xs font-semibold text-primary-foreground disabled:opacity-60"
+                    >
+                      保存
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        startEditTeams(data.teams);
+                        setSettingsSaved(false);
+                      }}
+                      className="rounded-lg border border-border px-3 py-1.5 text-xs"
+                    >
+                      元に戻す
+                    </button>
+                    {settingsSaved ? <span className="self-center text-xs text-emerald-700">保存しました</span> : null}
+                  </div>
+                </div>
             ) : null}
 
             {tab === "note" ? (
