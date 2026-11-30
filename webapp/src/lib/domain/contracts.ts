@@ -683,7 +683,7 @@ export async function deletePlacementTaskName(id: string) {
 }
 
 // 給与単価テーブル（スタッフ×業務内容×勤務先）— keyed by staffUserId + taskName
-// + companyRelationshipId（null＝勤務先を問わない、自社を含む）。
+// + companyRelationshipId（null＝社内の勤務）。
 export async function listStaffTaskRates(companyId: string) {
   return prisma.staffTaskRate.findMany({
     where: { companyId },
@@ -705,19 +705,14 @@ export async function listStaffTaskRatesForStaff(companyId: string, staffUserId:
   });
 }
 
-// シフトの勤務先(companyRelationshipId)に一致する行を優先し、無ければ
-// companyRelationshipId=null（勤務先を問わない）の行にフォールバックする。
+// シフトの勤務先(companyRelationshipId)に一致する行だけを使う（null＝社内の勤務）。
+// 以前あった「勤務先問わず（null）の行を依頼主の現場の代わりに使う」仕組みはやめた —
+// 依頼主の現場の単価は、その依頼主で入れた単価か、無ければ基本給のどちらかだけ。
 export function pickStaffTaskRate<T extends { companyRelationshipId: string | null }>(
   rows: T[],
   shiftCompanyRelationshipId: string | null,
 ): T | null {
-  const exact = rows.find((r) => r.companyRelationshipId === shiftCompanyRelationshipId);
-  if (exact) return exact;
-  if (shiftCompanyRelationshipId !== null) {
-    const general = rows.find((r) => r.companyRelationshipId === null);
-    if (general) return general;
-  }
-  return null;
+  return rows.find((r) => r.companyRelationshipId === shiftCompanyRelationshipId) ?? null;
 }
 
 // あるスタッフの有効な雇用契約（ACTIVE）の業務内容（jobDescription）と

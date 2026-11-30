@@ -284,8 +284,8 @@ export async function computeApprovedWorkLines(params: {
     // で確定）、無ければシフト作成時の予定（shift.taskName）を使う。
     const effectiveTaskName = r.taskName ?? r.shift.taskName;
     // その業務内容・その勤務先に、シフトの日付時点で有効なスタッフ個別の
-    // 単価があればそれを優先し（勤務先限定＞勤務先を問わない、の順で
-    // 探す）、無ければ雇用契約の基本単価（こちらもシフトの日付時点で
+    // 単価があればそれを使い（その勤務先で入れた単価だけ。社内の勤務は社内の単価）、
+    // 無ければ雇用契約の基本単価（こちらもシフトの日付時点で
     // 有効だった契約・バージョン）にフォールバックする。
     const candidateRows = effectiveTaskName ? taskRateRowsByName.get(effectiveTaskName) : undefined;
     const matchedRow = candidateRows ? pickStaffTaskRate(candidateRows, r.shift.companyRelationshipId) : null;

@@ -100,7 +100,7 @@ try {
   await admin.waitForTimeout(300);
   const staffPanel = admin.locator("div.fixed.inset-0.z-30").last();
   await staffPanel.getByRole("button", { name: "業務内容単価" }).click();
-  await addStaffRateViaForm(admin, staffPanel, psql, { companyId, task: "キャディ業務", wageType: "DAILY", amount: 8000 });
+  await addStaffRateViaForm(admin, staffPanel, psql, { companyId, workplace: "個別先", task: "キャディ業務", wageType: "DAILY", amount: 8000 });
   await staffPanel.click("text=閉じる");
   await admin.waitForTimeout(200);
 

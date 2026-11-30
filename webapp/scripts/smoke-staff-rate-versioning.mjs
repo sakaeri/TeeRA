@@ -109,7 +109,7 @@ try {
   await admin.waitForTimeout(300);
   const panel = admin.locator("div.fixed.inset-0.z-30").last();
   await panel.getByRole("button", { name: "業務内容単価" }).click();
-  await addStaffRateViaForm(admin, panel, psql, { companyId, task: "特殊作業", wageType: "DAILY", amount: 6000, effectiveFrom: addDays(today, -30) });
+  await addStaffRateViaForm(admin, panel, psql, { companyId, workplace: "スタッフ履歴先", task: "特殊作業", wageType: "DAILY", amount: 6000, effectiveFrom: addDays(today, -30) });
 
   const staffTaskRateId = psql(`select id from "StaffTaskRate" where "taskName"='特殊作業' and "staffUserId"='${staffUserId}';`);
   log("staff task rate registered", Boolean(staffTaskRateId));

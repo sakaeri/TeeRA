@@ -55,7 +55,7 @@ export default async function StaffCompanyContractsPage({ params }: PageProps<"/
   // 業務単価の「勤務先」見出しから開く詳細（勤務地・緊急連絡先・共有メモ）
   // 用のデータを組み立てる。個別単価が設定されている勤務先だけでなく、
   // 配属記録(StaffPlacement)がある勤務先も対象にする — 配属はされていても
-  // 個別単価までは設定していない（基本給・勤務先問わずの単価で運用）
+  // 個別単価までは設定していない（基本給・社内の単価で運用）
   // ケースが普通にあるため、単価の有無だけで絞ると配属先が一覧から
   // 消えてしまう。
   const relationshipInfoById = new Map(
@@ -162,7 +162,7 @@ export default async function StaffCompanyContractsPage({ params }: PageProps<"/
             companyRelationshipId: r.companyRelationshipId,
             workplaceLabel: r.companyRelationshipId
               ? (r.companyRelationship?.clientCompany?.name ?? r.companyRelationship?.proxyName ?? "取引先")
-              : "勤務先問わず",
+              : "社内",
             currentLabel: current
           ? `${WAGE_TYPE_LABEL[current.wageType]}${current.amount}円${current.holidayAmount != null ? `／土日祝${current.holidayAmount}円` : ""}`
           : isRateEndedAt(r.versions, rateToday)
