@@ -560,7 +560,10 @@ export async function cancelShift(params: {
   holdForReassignment?: boolean;
   // 理由（依頼主都合／自社都合）を選んだ解除か。調整中のシフトで自社都合を見分けるのに使う
   reasonGiven?: boolean;
+  // キャンセルのメモ（請求書・給料明細を作る画面の「この月のキャンセル」に出る）
+  note?: string | null;
 }) {
+  const note = params.note?.trim() ? params.note.trim().slice(0, 500) : undefined;
   return prisma.$transaction(async (tx) => {
     const shift = await tx.shift.findUniqueOrThrow({ where: { id: params.shiftId } });
 
@@ -582,12 +585,13 @@ export async function cancelShift(params: {
       if (ownReason) {
         await tx.shiftCancellation.updateMany({
           where: { shiftId: shift.id },
-          data: { source: "AGENCY_OWN", feeAmount: 0, ruleBlocked: false, cancelledByCompanyId: params.actorCompanyId, cancelledByUserId: params.actorUserId },
+          data: { source: "AGENCY_OWN", feeAmount: 0, ruleBlocked: false, feeReviewPending: false, cancelledByCompanyId: params.actorCompanyId, cancelledByUserId: params.actorUserId, ...(note ? { note } : {}) },
         });
       } else if (params.clientCancellationFee !== undefined) {
         await tx.shiftCancellation.updateMany({
           where: { shiftId: shift.id },
-          data: { feeAmount: Math.max(0, Math.round(params.clientCancellationFee)) },
+          // キャンセル料は目安として残し、請求書を作る時に「請求書に入れる」で決める
+          data: { feeAmount: Math.max(0, Math.round(params.clientCancellationFee)), feeReviewPending: true, ...(note ? { note } : {}) },
         });
       }
       if (!ownReason && params.holdForReassignment) return shift;
@@ -604,7 +608,10 @@ export async function cancelShift(params: {
         cancelledByCompanyId: params.actorCompanyId,
         cancelledByUserId: params.actorUserId,
         source: params.clientCancellationFee !== undefined ? "CLIENT_REPORTED" : "AGENCY_OWN",
+        // 依頼主都合のキャンセル料は目安（規定から出した額）。請求書を作る時に「請求書に入れる」で決める
         feeAmount: Math.max(0, Math.round(params.clientCancellationFee ?? 0)),
+        feeReviewPending: params.clientCancellationFee !== undefined,
+        note,
       },
     });
 

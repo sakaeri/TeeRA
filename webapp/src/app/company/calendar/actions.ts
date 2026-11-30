@@ -25,7 +25,7 @@ import {
   addRecruitmentAnnouncement,
   deleteRecruitmentAnnouncement,
 } from "@/lib/domain/recruitment";
-import { listRecruitmentCancelImpacts, previewShiftCancellation, findCancelRule, evaluateCancellation, describeCancelRule, describeStaffPay, resolveCancellationStaffPay } from "@/lib/domain/cancellation";
+import { previewShiftCancellation } from "@/lib/domain/cancellation";
 import {
   notifyAgencyOfClientCancellation,
   notifyStaffShiftReleased,
@@ -406,7 +406,7 @@ const CANCEL_SHIFT_ERROR_LABEL: Record<string, string> = {
 // 直して休みにする（または調整中のまま）、自社都合なら依頼主取消の記録を自社都合に変える。
 export async function cancelShiftAction(
   shiftId: string,
-  options: { reason?: "CLIENT" | "OWN"; feeAmount?: number; hold?: boolean; notifyStaff?: boolean } = {},
+  options: { reason?: "CLIENT" | "OWN"; feeAmount?: number; hold?: boolean; notifyStaff?: boolean; note?: string } = {},
 ) {
   const { userId, membership } = await requireCompanyAdminOrEditor();
   const shift = await prisma.shift.findUniqueOrThrow({
@@ -423,6 +423,7 @@ export async function cancelShiftAction(
       clientCancellationFee: options.reason === "CLIENT" ? (options.feeAmount ?? 0) : undefined,
       holdForReassignment: options.hold ?? false,
       reasonGiven: options.reason !== undefined,
+      note: typeof options.note === "string" ? options.note : null,
     });
     if (updated.status === "CANCELLED" && options.notifyStaff) {
       await notifyStaffShiftReleased({
@@ -479,6 +480,7 @@ export async function transferShiftAction(
   input: {
     reason?: "CLIENT" | "OWN";
     feeAmount?: number;
+    note?: string;
     companyRelationshipId: string;
     startTime: string | null;
     endTime: string | null;
@@ -522,6 +524,7 @@ export async function transferShiftAction(
       clientCancellationFee: input.reason === "CLIENT" ? (input.feeAmount ?? 0) : undefined,
       holdForReassignment: false,
       reasonGiven: input.reason !== undefined,
+      note: typeof input.note === "string" ? input.note : null,
     });
   } catch (error) {
     if (error instanceof Error) return fail(error.message);
@@ -556,110 +559,6 @@ export async function transferShiftAction(
   revalidatePath("/company/calendar");
   revalidatePath("/company");
   return { status: "ok" as const };
-}
-
-// スタッフの振替で取り消しになった元のシフトの、元の依頼主へのキャンセル料を記録する（0なら「なし」）。
-// キャンセル料を入れると、その依頼主への請求書に載る。
-export async function setTransferCancellationFeeAction(shiftId: string, feeAmount: number, staffPayAmount?: number) {
-  const { membership } = await requireCompanyAdminOrEditor();
-  const shift = await prisma.shift.findUniqueOrThrow({ where: { id: shiftId }, include: { cancellation: true } });
-  if (shift.companyId !== membership.companyId || !canManageShifts(membership, shift.teamId)) throw new Error("forbidden");
-  // 振替と、スタッフが報告した「勤務先キャンセル」の分だけ（依頼主からの取り消しはカレンダーで扱う）
-  // 振替・スタッフの「勤務先キャンセル」と、規定から自動で入れて確認待ちになっているキャンセル料（オーダーの取り消しなど）
-  if (
-    !shift.cancellation ||
-    !(shift.cancellation.transferredByStaff || shift.cancellation.source === "STAFF_REPORTED" || shift.cancellation.feeReviewPending)
-  ) {
-    throw new Error("not_staff_reported");
-  }
-  const fee = Math.max(0, Math.min(10_000_000, Math.round(Number(feeAmount) || 0)));
-  // スタッフへのキャンセル補償（給料明細・スタッフの請求書に載る）。渡されなければ規定どおり
-  const staffPay =
-    staffPayAmount === undefined ? undefined : Math.max(0, Math.min(10_000_000, Math.round(Number(staffPayAmount) || 0)));
-  await prisma.shiftCancellation.update({
-    where: { shiftId },
-    data: { feeAmount: fee, feeReviewPending: false, ...(staffPay === undefined ? {} : { staffPayAmount: staffPay }) },
-  });
-  revalidatePath("/company/payroll");
-  revalidatePath("/company/calendar");
-  revalidatePath("/company");
-  revalidatePath("/company/invoices");
-}
-
-// やることの「振替」から開く「キャンセル料の確認」に出す内容：何が起きたか・元の依頼主のキャンセル規定・規定から出るキャンセル料
-export async function getTransferFeeReviewAction(shiftId: string) {
-  const { membership } = await requireCompanyAdminOrEditor();
-  const shift = await prisma.shift.findUniqueOrThrow({
-    where: { id: shiftId },
-    include: {
-      cancellation: true,
-      workReport: { select: { submittedAt: true } },
-      staff: { select: { name: true } },
-      companyRelationship: { include: { clientCompany: true } },
-    },
-  });
-  if (shift.companyId !== membership.companyId || !canManageShifts(membership, shift.teamId)) throw new Error("forbidden");
-  // 振替・スタッフの「勤務先キャンセル」と、規定から自動で入れて確認待ちになっているキャンセル料（オーダーの取り消しなど）
-  if (
-    !shift.cancellation ||
-    !(shift.cancellation.transferredByStaff || shift.cancellation.source === "STAFF_REPORTED" || shift.cancellation.feeReviewPending)
-  ) {
-    throw new Error("not_staff_reported");
-  }
-  const isTransfer = shift.cancellation.transferredByStaff;
-  const clientName = shift.companyRelationship?.clientCompany?.name ?? shift.companyRelationship?.proxyName ?? "依頼主";
-  // 振り替えた先（同じ日にスタッフの業務報告から作られたシフト）
-  const moved = !isTransfer
-    ? null
-    : await prisma.shift.findFirst({
-    where: {
-      companyId: shift.companyId,
-      staffUserId: shift.staffUserId,
-      date: shift.date,
-      id: { not: shift.id },
-      status: { notIn: ["CANCELLED", "SUPERSEDED"] },
-    },
-    include: { companyRelationship: { include: { clientCompany: true } } },
-    orderBy: { createdAt: "desc" },
-  });
-  const movedTo = moved
-    ? moved.companyRelationship
-      ? (moved.companyRelationship.clientCompany?.name ?? moved.companyRelationship.proxyName ?? "依頼主")
-      : "社内"
-    : null;
-  // 規定は、振り替えた（取り消しになった）時点、勤務先キャンセルはスタッフが報告した時点で判定する
-  const rule = await findCancelRule(prisma, {
-    companyId: shift.companyId,
-    companyRelationshipId: shift.companyRelationshipId,
-    taskName: shift.taskName,
-  });
-  const evaluation = evaluateCancellation(
-    shift.date,
-    rule,
-    isTransfer || shift.cancellation.source !== "STAFF_REPORTED"
-      ? shift.cancellation.createdAt
-      : (shift.workReport?.submittedAt ?? shift.cancellation.createdAt),
-  );
-  return {
-    kind: isTransfer ? ("transfer" as const) : shift.cancellation.source === "STAFF_REPORTED" ? ("cancel" as const) : ("client" as const),
-    currentFee: shift.cancellation.feeAmount,
-    shiftId: shift.id,
-    staffName: shift.staff.name,
-    date: shift.date.toISOString().slice(0, 10),
-    clientName,
-    taskName: shift.taskName,
-    movedTo,
-    ruleLabel: rule ? describeCancelRule(rule) : null,
-    suggestedFee: evaluation.kind === "fee" ? evaluation.amount : null,
-    feeReviewPending: shift.cancellation.feeReviewPending,
-    // スタッフへのキャンセル補償：規定の決め方（キャンセル料の額から計算し直せるように）と、今の記録
-    staffPayRule: { mode: rule?.cancelStaffPayMode ?? "NONE", value: rule?.cancelStaffPayValue ?? null },
-    staffPayLabel: describeStaffPay(rule),
-    currentStaffPay: shift.cancellation.feeReviewPending
-      ? null
-      : shift.cancellation.staffPayAmount ??
-        (isTransfer ? 0 : resolveCancellationStaffPay(shift.cancellation, rule)),
-  };
 }
 
 const UPDATE_SHIFT_TIME_ERROR_LABEL: Record<string, string> = {

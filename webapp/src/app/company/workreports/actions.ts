@@ -46,12 +46,7 @@ export async function approveWorkReportAction(workReportId: string) {
     await approveWorkReport({ workReportId, approverUserId: userId });
     revalidatePath("/company/settings");
     revalidatePath("/company");
-    // 「勤務先キャンセル」の報告で、規定からキャンセル料を入れた時は、続けて「これで合っていますか？」を出す
-    const cancellation = await prisma.shiftCancellation.findFirst({
-      where: { shiftId: report.shiftId, feeReviewPending: true },
-      select: { shiftId: true },
-    });
-    return { status: "ok" as const, feeReviewShiftId: cancellation?.shiftId ?? null };
+    return { status: "ok" as const };
   } catch (error) {
     if (error instanceof Error) {
       return { status: "error" as const, reason: WORKREPORT_ERROR_LABEL[error.message] ?? "処理に失敗しました" };

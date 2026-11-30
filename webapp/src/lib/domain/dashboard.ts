@@ -84,7 +84,6 @@ export async function loadDashboardData(companyId: string) {
     duePaidLeaveGrants,
     heldShifts,
     missingDocumentStaff,
-    transferFeeReviews,
     awaitingConsentStaff,
     submittedStaffInvoices,
   ] = await Promise.all([
@@ -115,12 +114,6 @@ export async function loadDashboardData(companyId: string) {
       }),
       // 会社が必須にしている身分証・振込先をまだ出していないスタッフ
       listStaffMissingDocuments(companyId),
-      // スタッフが業務報告で別の勤務先に振り替えた（元の依頼主へのキャンセル料を確認する）
-      prisma.shiftCancellation.findMany({
-        where: { feeReviewPending: true, shift: { companyId } },
-        include: { shift: { include: { staff: true, companyRelationship: { include: { clientCompany: true } } } } },
-        orderBy: { createdAt: "asc" },
-      }),
       // 契約書を送ったが、本人がまだ署名していないスタッフ
       listAwaitingConsentStaff(companyId),
       // 業務委託のスタッフから届いて、まだ承認・差し戻ししていない請求書
@@ -161,7 +154,6 @@ export async function loadDashboardData(companyId: string) {
     duePaidLeaveGrants,
     heldShifts,
     missingDocumentStaff,
-    transferFeeReviews,
     awaitingConsentStaff,
     submittedStaffInvoices,
   };
@@ -190,7 +182,6 @@ export async function scopeDashboardDataToTeams(data: DashboardData, teamIds: st
     expiringContractStaff: data.expiringContractStaff.filter((s) => members.has(s.staffUserId)),
     duePaidLeaveGrants: data.duePaidLeaveGrants.filter((g) => members.has(g.staffUserId)),
     heldShifts: data.heldShifts.filter((s) => inTeam(s.teamId) || members.has(s.staffUserId)),
-    transferFeeReviews: data.transferFeeReviews.filter((c) => inTeam(c.shift.teamId) || members.has(c.shift.staffUserId)),
     missingDocumentStaff: data.missingDocumentStaff.filter((s) => members.has(s.userId)),
     awaitingConsentStaff: data.awaitingConsentStaff.filter((s) => members.has(s.userId)),
     submittedStaffInvoices: data.submittedStaffInvoices.filter((inv) => members.has(inv.staffUserId)),
@@ -380,7 +371,6 @@ export type AutoTodoItem = {
   actionLabel: string;
   actionHref: string;
   // 振替：その場で「キャンセル料の確認」を開くための、取り消しになったシフト
-  transferShiftId?: string;
 };
 
 // Auto-generated to-do rows are derived live from the same queues shown
@@ -450,23 +440,6 @@ export function computeAutoTodoItems(data: DashboardData, pendingShipments: Pend
       text: `${shift.staff.name}さんの${dateStr}のシフトが${clientName}の取り消しで調整中です（振り替えるか休みにしてください）`,
       actionLabel: "カレンダーで確認",
       actionHref: `/company/calendar?date=${dateStr}`,
-    });
-  }
-
-  for (const c of data.transferFeeReviews) {
-    const dateStr = c.shift.date.toISOString().slice(0, 10);
-    const clientName = c.shift.companyRelationship?.clientCompany?.name ?? c.shift.companyRelationship?.proxyName ?? "依頼主";
-    items.push({
-      id: `transfer-fee-${c.id}`,
-      kind: c.transferredByStaff ? "振替" : "キャンセル",
-      text: c.transferredByStaff
-        ? `${c.shift.staff.name}さんが${dateStr}に${clientName}から別の現場に振り替えました（${clientName}へのキャンセル料を確認してください）`
-        : c.source === "STAFF_REPORTED"
-          ? `${c.shift.staff.name}さんの${dateStr}の${clientName}は勤務先キャンセルでした（${clientName}へのキャンセル料を確認してください）`
-          : `${clientName}が${dateStr}のオーダーを取り消しました（${c.shift.staff.name}さんの分のキャンセル料を確認してください）`,
-      actionLabel: "キャンセル料を決める",
-      actionHref: `/company/calendar?date=${dateStr}`,
-      transferShiftId: c.shiftId,
     });
   }
 

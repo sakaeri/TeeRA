@@ -1,5 +1,6 @@
 "use client";
 
+import { CancellationNote } from "@/components/company/CancellationNote";
 import { buildWorkRequestColors } from "@/lib/requestNoteColors";
 
 import { leadingBlankCount, orderedWeekdays, useMondayFirst } from "@/components/week/WeekStart";
@@ -26,7 +27,6 @@ import {
   cancelShiftAction,
   listTransferTargetsAction,
   transferShiftAction,
-  setTransferCancellationFeeAction,
   previewShiftCancellationAction,
   updateShiftTimeAction,
   bulkUpdateShiftTimesAction,
@@ -78,7 +78,7 @@ type ShiftHistoryRow = {
   publicRecruitmentId: string | null;
   status: string; // "SUPERSEDED" | "CANCELLED" | "ON_HOLD"
   clientCancelled: boolean; // 依頼主の取り消し（アプリ・電話等）によるもの
-  transferFeeReview?: boolean; // スタッフの振替で取り消し：キャンセル料をまだ確認していない
+  cancellationNote?: string | null; // キャンセルの記録があればメモ（null＝キャンセルではない）
   workplaceLabel: string; // 依頼主名 or 自社
   taskName: string | null;
   timeLabel: string | null; // 「別の枠に変更」の時だけ（何が変わったか分かるように）
@@ -2199,43 +2199,8 @@ function DeletedOrdersSection({ orders }: { orders: DeletedOrderRow[] }) {
   );
 }
 
-// スタッフの振替で取り消しになった元のシフトの、キャンセル料の確認（入れる／なし）
-function TransferFeeReview({ shiftId }: { shiftId: string }) {
-  const [fee, setFee] = useState("");
-  const [pending, startTransition] = useTransition();
-  const save = (amount: number) =>
-    startTransition(async () => {
-      await setTransferCancellationFeeAction(shiftId, amount);
-    });
-  return (
-    <span className="mt-1 flex flex-wrap items-center justify-end gap-1.5 rounded-lg bg-amber-50 px-2 py-1.5 text-amber-900" data-testid="transfer-fee-review">
-      <span>キャンセル料</span>
-      <input
-        inputMode="numeric"
-        value={fee}
-        onChange={(e) => setFee(e.target.value.replace(/[^\d]/g, ""))}
-        placeholder="0"
-        className="w-20 rounded border border-border bg-white px-1.5 py-0.5 text-right text-foreground"
-      />
-      <span>円</span>
-      <button
-        type="button"
-        disabled={pending || !fee}
-        onClick={() => save(Number(fee))}
-        className="rounded bg-primary px-2 py-0.5 font-semibold text-primary-foreground disabled:opacity-50"
-      >
-        記録する
-      </button>
-      <button type="button" disabled={pending} onClick={() => save(0)} className="rounded border border-border bg-white px-2 py-0.5">
-        なし
-      </button>
-    </span>
-  );
-}
-
 function ShiftHistorySection({ history }: { history: ShiftHistoryRow[] }) {
-  // キャンセル料の確認が残っている振替は、最初から開いておく
-  const [expanded, setExpanded] = useState(() => history.some((h) => h.transferFeeReview));
+  const [expanded, setExpanded] = useState(false);
   if (history.length === 0) return null;
 
   return (
@@ -2266,7 +2231,11 @@ function ShiftHistorySection({ history }: { history: ShiftHistoryRow[] }) {
                   </span>
                 </span>
                 {h.reasonLabel ? <span>{h.reasonLabel}</span> : null}
-                {h.transferFeeReview ? <TransferFeeReview shiftId={h.id} /> : null}
+                {h.cancellationNote !== null && h.cancellationNote !== undefined ? (
+                  <span className="mt-1 w-56 text-left">
+                    <CancellationNote shiftId={h.id} initial={h.cancellationNote} compact />
+                  </span>
+                ) : null}
               </span>
             </li>
           ))}
@@ -3220,7 +3189,9 @@ function CancelShiftButton({ shiftId, staffName }: { shiftId: string; staffName:
   const [error, setError] = useState<string | null>(null);
   const [preview, setPreview] = useState<ShiftCancelPreview | null>(null);
   const [reason, setReason] = useState<"CLIENT" | "OWN" | null>(null);
+  // キャンセル料は規定から出る目安（請求書を作る時に入れるか決める）。ここではメモだけ書く
   const [fee, setFee] = useState("0");
+  const [note, setNote] = useState("");
   const [handling, setHandling] = useState<"HOLD" | "RELEASE">("HOLD");
   const [notifyStaff, setNotifyStaff] = useState(true);
   // 「別の勤務先に振り替える」：元のシフトは解除と同じ扱いで解除し、同じ日に別の勤務先のシフトを作る
@@ -3251,6 +3222,7 @@ function CancelShiftButton({ shiftId, staffName }: { shiftId: string; staffName:
     setPreview(null);
     setTransfer(false);
     setTransferTo(null);
+    setNote("");
     startTransition(async () => {
       try {
         const p = await previewShiftCancellationAction(shiftId);
@@ -3282,6 +3254,7 @@ function CancelShiftButton({ shiftId, staffName }: { shiftId: string; staffName:
         const result = await transferShiftAction(shiftId, {
           reason: needsReason ? (reason ?? undefined) : "OWN",
           feeAmount: reason === "CLIENT" ? Number(fee) || 0 : undefined,
+          note,
           companyRelationshipId: transferTo ?? "",
           startTime: transferUndecided ? null : transferStart,
           endTime: transferUndecided ? null : transferEnd,
@@ -3303,6 +3276,7 @@ function CancelShiftButton({ shiftId, staffName }: { shiftId: string; staffName:
           feeAmount: reason === "CLIENT" ? Number(fee) || 0 : undefined,
           hold: reason === "CLIENT" && handling === "HOLD",
           notifyStaff: releasing && notifyStaff,
+          note,
         },
       );
       if (result.status === "error") {
@@ -3361,20 +3335,12 @@ function CancelShiftButton({ shiftId, staffName }: { shiftId: string; staffName:
                     {preview.clientName}のキャンセル規定：{preview.ruleLabel ?? "未設定（いつでもキャンセル可）"}
                   </p>
                   {preview.evaluationKind === "blocked" ? (
-                    <p className="text-xs text-amber-800">
-                      規定上はキャンセルできない依頼主です。取り消しを受けた場合は、キャンセル料を入力して記録してください。
-                    </p>
+                    <p className="text-xs text-amber-800">規定上はキャンセルできない依頼主です。</p>
                   ) : null}
-                  <label className="flex flex-col gap-0.5 text-xs">
-                    <span className="text-muted">キャンセル料（円・請求書に載ります。免除する場合は0）</span>
-                    <input
-                      type="number"
-                      min="0"
-                      value={fee}
-                      onChange={(e) => setFee(e.target.value)}
-                      className="w-32 rounded-lg border border-border px-2 py-1.5 text-sm"
-                    />
-                  </label>
+                  <p className="text-xs text-muted" data-testid="cancel-fee-hint">
+                    {Number(fee) > 0 ? `規定のキャンセル料は${Number(fee).toLocaleString()}円です。` : ""}
+                    キャンセル料は、請求書を作る時に「この月のキャンセル」から入れるか決めます。
+                  </p>
                   <fieldset className="flex flex-col gap-1 text-xs">
                     <legend className="mb-1 font-semibold text-muted">スタッフの扱い</legend>
                     <label className="flex items-center gap-2">
@@ -3495,6 +3461,21 @@ function CancelShiftButton({ shiftId, staffName }: { shiftId: string; staffName:
                 <label className="flex items-center gap-2 text-xs">
                   <input type="checkbox" checked={notifyStaff} onChange={(e) => setNotifyStaff(e.target.checked)} />
                   スタッフに「シフトがなくなった（休み）」と通知する
+                </label>
+              ) : null}
+
+              {!needsReason || reason !== null ? (
+                <label className="flex flex-col gap-0.5 text-xs">
+                  <span className="text-muted">キャンセルのメモ（請求書・給料明細を作る時に見られます）</span>
+                  <textarea
+                    value={note}
+                    onChange={(e) => setNote(e.target.value)}
+                    rows={2}
+                    maxLength={500}
+                    placeholder="例：前日17時に電話で取消。本人には連絡済み"
+                    className="rounded-lg border border-border px-2 py-1.5 text-sm"
+                    data-testid="cancel-shift-note"
+                  />
                 </label>
               ) : null}
             </div>

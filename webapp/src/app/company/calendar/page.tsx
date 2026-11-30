@@ -182,8 +182,8 @@ export default async function CompanyCalendarPage({
           timeLabel:
             s.status === "SUPERSEDED" ? (s.isUndecided ? "未定" : s.isAllDay ? "終日" : `${s.startTime}〜${s.endTime}`) : null,
           reasonLabel: historyReasonLabel(s.cancellation),
-          // スタッフの振替で取り消しになった元のシフト：キャンセル料をまだ確認していない
-          transferFeeReview: Boolean(s.cancellation?.feeReviewPending),
+          // キャンセルのメモ（変更履歴から書ける。請求書・給料明細の「この月のキャンセル」に出る）
+          cancellationNote: s.cancellation ? (s.cancellation.note ?? "") : null,
         }))}
         staffOptions={staff.map((s) => ({ id: s.userId, name: s.name, viaAgencyRelationshipName: s.viaAgencyRelationshipName }))}
         teams={teams
@@ -328,7 +328,9 @@ function historyWorkplaceLabel(
 }
 
 // 取り消しの理由とキャンセル料。記録の無い（この機能より前の）取り消しは空。
-function historyReasonLabel(c: { source: string; feeAmount: number; ruleBlocked: boolean; transferredByStaff?: boolean } | null) {
+function historyReasonLabel(
+  c: { source: string; feeAmount: number; ruleBlocked: boolean; transferredByStaff?: boolean; feeReviewPending?: boolean } | null,
+) {
   if (!c) return null;
   const reason = c.transferredByStaff
     ? "振替（スタッフが別の現場に変更）"
@@ -339,8 +341,8 @@ function historyReasonLabel(c: { source: string; feeAmount: number; ruleBlocked:
         : c.source === "STAFF_REPORTED"
           ? "勤務先キャンセル（スタッフ報告）"
           : "自社都合";
-  // 請求のメモ：規定のキャンセル料、または規定では「キャンセル不可」だったこと
-  if (c.feeAmount > 0) return `${reason}・キャンセル料 ${c.feeAmount.toLocaleString()}円`;
+  // 請求のメモ：キャンセル料（請求書に入れたもの、まだなら規定の目安）、または規定では「キャンセル不可」だったこと
+  if (c.feeAmount > 0) return `${reason}・キャンセル料 ${c.feeAmount.toLocaleString()}円${c.feeReviewPending ? "（目安・請求書を作る時に決める）" : ""}`;
   if (c.ruleBlocked) return `${reason}・規定ではキャンセル不可`;
   return reason;
 }

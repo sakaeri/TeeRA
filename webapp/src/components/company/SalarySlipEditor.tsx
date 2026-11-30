@@ -1,5 +1,7 @@
 "use client";
 
+import { MonthCancellations, type MonthCancellation } from "@/components/company/MonthCancellations";
+
 import { RateFixList } from "@/components/company/RateFixList";
 import { PdfLink } from "@/components/PdfLink";
 import { useEffect, useState, useTransition } from "react";
@@ -69,6 +71,8 @@ export function SalarySlipEditor({
     invoicedShiftCount?: number;
     // ×で外した勤務（「明細に戻す」で戻せる）
     excludedShifts?: { shiftId: string; date: string; taskName: string | null; workplace: string | null }[];
+    // この月のキャンセル（金額を入れて「明細に入れる」でキャンセル補償の行が入る）
+    monthCancellations?: MonthCancellation[];
     issues: { id: string }[];
   };
   staffName: string;
@@ -186,6 +190,12 @@ export function SalarySlipEditor({
 
         {isEditable && slip.excludedShifts && slip.excludedShifts.length > 0 ? (
           <ExcludedShifts salarySlipId={slip.id} items={slip.excludedShifts} />
+        ) : null}
+
+        {isEditable && (slip.monthCancellations?.length ?? 0) > 0 ? (
+          <div className="mt-3">
+            <MonthCancellations kind="payroll" items={slip.monthCancellations!} />
+          </div>
         ) : null}
 
         {isEditable ? (

@@ -543,7 +543,11 @@ export async function updateLine(
 export async function deleteLine(lineId: string) {
   const line = await prisma.invoiceLine.findUniqueOrThrow({ where: { id: lineId } });
   await prisma.$transaction(async (tx) => {
-    if (line.shiftId) {
+    // キャンセル料の行を消した時は、請求書の「この月のキャンセル」に戻す（外した扱いにはしない）
+    const cancellation = line.shiftId ? await tx.shiftCancellation.findUnique({ where: { shiftId: line.shiftId } }) : null;
+    if (cancellation) {
+      await tx.shiftCancellation.update({ where: { id: cancellation.id }, data: { feeReviewPending: true } });
+    } else if (line.shiftId) {
       const invoice = await tx.invoice.findUniqueOrThrow({ where: { id: line.invoiceId } });
       const included = (invoice.includedEarlierShiftIds as string[]) ?? [];
       if (included.includes(line.shiftId)) {
@@ -841,23 +845,36 @@ export async function restoreExcludedShift(invoiceId: string, shiftId: string) {
   await prisma.invoice.update({ where: { id: invoiceId }, data: { excludedShiftIds: excluded } });
 }
 
-// この請求書の期間で、キャンセル料の確認待ちの取り消し（確かめると請求書に入る）
-export async function listPendingCancellationFees(invoiceId: string) {
+export function cancellationReasonLabel(c: { source: string; transferredByStaff: boolean }) {
+  if (c.transferredByStaff) return "振替（スタッフが別の現場に変更）";
+  if (c.source === "CLIENT_APP") return "依頼主取消（アプリ）";
+  if (c.source === "CLIENT_REPORTED") return "依頼主取消（電話等）";
+  if (c.source === "STAFF_REPORTED") return "勤務先キャンセル（スタッフ報告）";
+  return "自社都合";
+}
+
+// この請求書の期間の、まだ請求書に入れていないキャンセル（自社都合を除く）。金額を入れて「請求書に入れる」で入る
+export async function listInvoiceCancellations(invoiceId: string) {
   const invoice = await prisma.invoice.findUniqueOrThrow({ where: { id: invoiceId } });
   const { start, end } = await invoicePeriod(invoice.companyRelationshipId, invoice.periodLabel);
   const rows = await prisma.shiftCancellation.findMany({
     where: {
-      feeReviewPending: true,
+      source: { not: "AGENCY_OWN" },
+      OR: [{ feeReviewPending: true }, { feeAmount: { lte: 0 } }],
       shift: { companyId: invoice.issuingCompanyId, companyRelationshipId: invoice.companyRelationshipId, date: { gte: start, lt: end } },
     },
     include: { shift: { select: { id: true, date: true, taskName: true, staff: { select: { name: true } } } } },
-    orderBy: { createdAt: "asc" },
   });
-  return rows.map((r) => ({
-    shiftId: r.shift.id,
-    date: r.shift.date.toISOString().slice(0, 10),
-    staffName: r.shift.staff.name,
-    taskName: r.shift.taskName,
-    suggestedFee: r.feeAmount,
-  }));
+  return rows
+    .map((r) => ({
+      shiftId: r.shift.id,
+      date: r.shift.date.toISOString().slice(0, 10),
+      who: r.shift.staff.name,
+      taskName: r.shift.taskName,
+      reasonLabel: cancellationReasonLabel(r),
+      hintLabel: r.feeAmount > 0 ? `規定のキャンセル料：${r.feeAmount.toLocaleString()}円` : r.ruleBlocked ? "規定ではキャンセル不可の日でした" : null,
+      suggestedAmount: r.feeAmount > 0 ? r.feeAmount : null,
+      note: r.note ?? "",
+    }))
+    .sort((a, b) => a.date.localeCompare(b.date));
 }

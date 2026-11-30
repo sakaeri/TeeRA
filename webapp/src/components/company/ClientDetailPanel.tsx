@@ -48,9 +48,6 @@ type CancelRule = {
   cancelDeadlineTime: string | null;
   cancelFeeAmount: number | null;
   cancelStaffHandling: "HOLD" | "RELEASE";
-  // キャンセル料がかかった時にスタッフへ払う額（キャンセル補償）
-  cancelStaffPayMode: "NONE" | "SAME" | "FIXED" | "PERCENT";
-  cancelStaffPayValue: number | null;
   label: string;
 };
 
@@ -1784,15 +1781,12 @@ function CancelRuleModal({
   const [time, setTime] = useState(initial?.cancelDeadlineTime ?? "18:00");
   const [fee, setFee] = useState(initial?.cancelFeeAmount ? String(initial.cancelFeeAmount) : "");
   const [staffHandling, setStaffHandling] = useState<"HOLD" | "RELEASE">(initial?.cancelStaffHandling ?? "HOLD");
-  const [payMode, setPayMode] = useState<CancelRule["cancelStaffPayMode"]>(initial?.cancelStaffPayMode ?? "NONE");
-  const [payValue, setPayValue] = useState(initial?.cancelStaffPayValue != null ? String(initial.cancelStaffPayValue) : "");
   const [error, setError] = useState<string | null>(null);
 
   const needsDeadline = policy === "FEE_AFTER_DEADLINE" || policy === "DENY_AFTER_DEADLINE";
   const invalid =
     (needsDeadline && (daysBefore === "" || Number(daysBefore) < 0 || !time)) ||
-    (policy === "FEE_AFTER_DEADLINE" && !(Number(fee) > 0)) ||
-    (policy === "FEE_AFTER_DEADLINE" && (payMode === "FIXED" || payMode === "PERCENT") && !(Number(payValue) > 0));
+    (policy === "FEE_AFTER_DEADLINE" && !(Number(fee) > 0));
 
   function save() {
     setError(null);
@@ -1804,8 +1798,6 @@ function CancelRuleModal({
           cancelDeadlineTime: needsDeadline ? time : null,
           cancelFeeAmount: policy === "FEE_AFTER_DEADLINE" ? Number(fee) : null,
           cancelStaffHandling: staffHandling,
-          cancelStaffPayMode: policy === "FEE_AFTER_DEADLINE" ? payMode : "NONE",
-          cancelStaffPayValue: policy === "FEE_AFTER_DEADLINE" && (payMode === "FIXED" || payMode === "PERCENT") ? Number(payValue) : null,
         });
       } catch {
         setError("保存できませんでした。入力内容を確認してください。");
@@ -1888,36 +1880,6 @@ function CancelRuleModal({
                 className="w-32 rounded-lg border border-border px-2 py-2 text-sm"
               />
             </label>
-          ) : null}
-          {policy === "FEE_AFTER_DEADLINE" ? (
-            <div className="flex flex-col gap-1 text-xs" data-testid="cancel-staff-pay">
-              <span className="text-muted">スタッフへの支払い（キャンセル補償・給料明細に載る）</span>
-              <select
-                value={payMode}
-                onChange={(e) => setPayMode(e.target.value as CancelRule["cancelStaffPayMode"])}
-                className="rounded-lg border border-border px-3 py-2 text-sm"
-                aria-label="スタッフへの支払い"
-              >
-                <option value="NONE">払わない</option>
-                <option value="SAME">キャンセル料と同じ額</option>
-                <option value="FIXED">決まった金額</option>
-                <option value="PERCENT">キャンセル料の◯%</option>
-              </select>
-              {payMode === "FIXED" || payMode === "PERCENT" ? (
-                <label className="flex items-center gap-1">
-                  <input
-                    type="number"
-                    min="1"
-                    value={payValue}
-                    onChange={(e) => setPayValue(e.target.value)}
-                    className="w-28 rounded-lg border border-border px-2 py-2 text-sm"
-                    aria-label={payMode === "FIXED" ? "スタッフに払う金額" : "スタッフに払う割合"}
-                  />
-                  <span>{payMode === "FIXED" ? "円" : "%"}</span>
-                </label>
-              ) : null}
-              <span className="text-muted">キャンセル料を確かめる時に、1件ずつ金額を直すこともできます。</span>
-            </div>
           ) : null}
         </div>
         {error ? <p className="mt-2 text-xs text-red-600">{error}</p> : null}

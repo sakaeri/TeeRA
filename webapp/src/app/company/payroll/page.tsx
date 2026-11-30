@@ -2,7 +2,7 @@ import { requireCompanyAdminOrEditor } from "@/lib/auth/session";
 import { closingDayLabel } from "@/lib/closingPeriod";
 import { canManageAny, isCompanyScopeAdmin, isLeaderOnly } from "@/lib/auth/permissions";
 import { listStaff } from "@/lib/domain/roster";
-import { payrollPeriod, getOrCreateSalarySlip, listExcludedSalaryShifts, getTotals, listSalarySlipsForCompany, resolveWorkplaceNamesByShiftId, workLineLabel } from "@/lib/domain/payroll";
+import { payrollPeriod, getOrCreateSalarySlip, listExcludedSalaryShifts, listPayrollCancellations, getTotals, listSalarySlipsForCompany, resolveWorkplaceNamesByShiftId, workLineLabel } from "@/lib/domain/payroll";
 import { pdfQuotaRemaining } from "@/lib/domain/plans";
 import { prisma } from "@/lib/prisma";
 import { SalarySlipEditor } from "@/components/company/SalarySlipEditor";
@@ -112,6 +112,7 @@ export default async function PayrollPage({
     }[];
     invoicedShiftCount: number;
     excludedShifts: Awaited<ReturnType<typeof listExcludedSalaryShifts>>;
+    monthCancellations: Awaited<ReturnType<typeof listPayrollCancellations>>;
   };
 
   let slipData: SlipData | null = null;
@@ -171,6 +172,9 @@ export default async function PayrollPage({
       unresolved: slip.unresolved,
       invoicedShiftCount: slip.invoicedCount,
       excludedShifts: slip.status === "DRAFT" ? await listExcludedSalaryShifts(slip.id) : [],
+      // この月のキャンセル（まだキャンセル補償を明細に入れていないもの）
+      monthCancellations:
+        slip.status === "DRAFT" ? await listPayrollCancellations({ companyId: slip.companyId, staffUserId: slip.staffUserId, targetMonth: slip.targetMonth }) : [],
     };
   }
 

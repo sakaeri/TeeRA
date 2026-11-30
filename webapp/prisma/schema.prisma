@@ -622,11 +622,13 @@ model ShiftCancellation {
   ruleBlocked          Boolean            @default(false)
   // スタッフが業務報告で別の勤務先に振り替えたことで取り消しになった（元の勤務先のシフト）
   transferredByStaff   Boolean            @default(false)
-  // 振替のキャンセル料を会社がまだ確認していない（やることに出す）
+  // まだ請求書に入れていない（請求書の画面の「この月のキャンセル」に出る。feeAmountは規定から出した目安）。
+  // 「請求書に入れる」でfalseになり、その月の請求書にキャンセル料の行が入る。行を×で消すとtrueに戻る
   feeReviewPending     Boolean            @default(false)
-  // スタッフに払うキャンセル補償（給料明細・スタッフの請求書に載る）。null＝規定どおり（キャンセル料がかかった時だけ）、
-  // 数字＝確認の画面で決めた額（0＝払わない）
+  // スタッフに払うキャンセル補償。給料明細を作る画面の「この月のキャンセル」で額を入れて「明細に入れる」と入る（null＝入れていない）
   staffPayAmount       Int?
+  // キャンセルのメモ（電話で受けた内容など）。請求書・給料明細を作る画面の「この月のキャンセル」に出る
+  note                 String?
   createdAt            DateTime           @default(now())
 
   shift Shift @relation(fields: [shiftId], references: [id], onDelete: Cascade)
