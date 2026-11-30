@@ -565,7 +565,11 @@ export async function setTransferCancellationFeeAction(shiftId: string, feeAmoun
   const shift = await prisma.shift.findUniqueOrThrow({ where: { id: shiftId }, include: { cancellation: true } });
   if (shift.companyId !== membership.companyId || !canManageShifts(membership, shift.teamId)) throw new Error("forbidden");
   // 振替と、スタッフが報告した「勤務先キャンセル」の分だけ（依頼主からの取り消しはカレンダーで扱う）
-  if (!shift.cancellation || !(shift.cancellation.transferredByStaff || shift.cancellation.source === "STAFF_REPORTED")) {
+  // 振替・スタッフの「勤務先キャンセル」と、規定から自動で入れて確認待ちになっているキャンセル料（オーダーの取り消しなど）
+  if (
+    !shift.cancellation ||
+    !(shift.cancellation.transferredByStaff || shift.cancellation.source === "STAFF_REPORTED" || shift.cancellation.feeReviewPending)
+  ) {
     throw new Error("not_staff_reported");
   }
   const fee = Math.max(0, Math.min(10_000_000, Math.round(Number(feeAmount) || 0)));
@@ -575,6 +579,7 @@ export async function setTransferCancellationFeeAction(shiftId: string, feeAmoun
   });
   revalidatePath("/company/calendar");
   revalidatePath("/company");
+  revalidatePath("/company/invoices");
 }
 
 // やることの「振替」から開く「キャンセル料の確認」に出す内容：何が起きたか・元の依頼主のキャンセル規定・規定から出るキャンセル料
@@ -590,7 +595,11 @@ export async function getTransferFeeReviewAction(shiftId: string) {
     },
   });
   if (shift.companyId !== membership.companyId || !canManageShifts(membership, shift.teamId)) throw new Error("forbidden");
-  if (!shift.cancellation || !(shift.cancellation.transferredByStaff || shift.cancellation.source === "STAFF_REPORTED")) {
+  // 振替・スタッフの「勤務先キャンセル」と、規定から自動で入れて確認待ちになっているキャンセル料（オーダーの取り消しなど）
+  if (
+    !shift.cancellation ||
+    !(shift.cancellation.transferredByStaff || shift.cancellation.source === "STAFF_REPORTED" || shift.cancellation.feeReviewPending)
+  ) {
     throw new Error("not_staff_reported");
   }
   const isTransfer = shift.cancellation.transferredByStaff;
@@ -623,10 +632,12 @@ export async function getTransferFeeReviewAction(shiftId: string) {
   const evaluation = evaluateCancellation(
     shift.date,
     rule,
-    isTransfer ? shift.cancellation.createdAt : (shift.workReport?.submittedAt ?? shift.cancellation.createdAt),
+    isTransfer || shift.cancellation.source !== "STAFF_REPORTED"
+      ? shift.cancellation.createdAt
+      : (shift.workReport?.submittedAt ?? shift.cancellation.createdAt),
   );
   return {
-    kind: isTransfer ? ("transfer" as const) : ("cancel" as const),
+    kind: isTransfer ? ("transfer" as const) : shift.cancellation.source === "STAFF_REPORTED" ? ("cancel" as const) : ("client" as const),
     currentFee: shift.cancellation.feeAmount,
     shiftId: shift.id,
     staffName: shift.staff.name,

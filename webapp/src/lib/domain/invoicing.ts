@@ -267,7 +267,8 @@ async function regenerateLines(invoiceId: string) {
       // がかかった分だけ明細にする。勤務の明細にはならない。
       if (s.cancellation || s.status === "CANCELLED" || s.status === "ON_HOLD") {
         const fee = s.cancellation?.feeAmount ?? 0;
-        if (fee <= 0) continue;
+        // 規定から自動で入れたキャンセル料は、会社が「これで合っている」と確かめるまで請求書に載せない
+        if (fee <= 0 || s.cancellation?.feeReviewPending) continue;
         validShiftIds.add(s.id);
         if (manuallyEditedShiftIds.has(s.id)) continue;
         if (autoShiftIds.has(s.id)) {
@@ -828,4 +829,25 @@ export async function restoreExcludedShift(invoiceId: string, shiftId: string) {
   const invoice = await prisma.invoice.findUniqueOrThrow({ where: { id: invoiceId } });
   const excluded = ((invoice.excludedShiftIds as string[]) ?? []).filter((id) => id !== shiftId);
   await prisma.invoice.update({ where: { id: invoiceId }, data: { excludedShiftIds: excluded } });
+}
+
+// この請求書の期間で、キャンセル料の確認待ちの取り消し（確かめると請求書に入る）
+export async function listPendingCancellationFees(invoiceId: string) {
+  const invoice = await prisma.invoice.findUniqueOrThrow({ where: { id: invoiceId } });
+  const { start, end } = await invoicePeriod(invoice.companyRelationshipId, invoice.periodLabel);
+  const rows = await prisma.shiftCancellation.findMany({
+    where: {
+      feeReviewPending: true,
+      shift: { companyId: invoice.issuingCompanyId, companyRelationshipId: invoice.companyRelationshipId, date: { gte: start, lt: end } },
+    },
+    include: { shift: { select: { id: true, date: true, taskName: true, staff: { select: { name: true } } } } },
+    orderBy: { createdAt: "asc" },
+  });
+  return rows.map((r) => ({
+    shiftId: r.shift.id,
+    date: r.shift.date.toISOString().slice(0, 10),
+    staffName: r.shift.staff.name,
+    taskName: r.shift.taskName,
+    suggestedFee: r.feeAmount,
+  }));
 }

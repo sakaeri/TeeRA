@@ -461,7 +461,9 @@ export function computeAutoTodoItems(data: DashboardData, pendingShipments: Pend
       kind: c.transferredByStaff ? "振替" : "キャンセル",
       text: c.transferredByStaff
         ? `${c.shift.staff.name}さんが${dateStr}に${clientName}から別の現場に振り替えました（${clientName}へのキャンセル料を確認してください）`
-        : `${c.shift.staff.name}さんの${dateStr}の${clientName}は勤務先キャンセルでした（${clientName}へのキャンセル料を確認してください）`,
+        : c.source === "STAFF_REPORTED"
+          ? `${c.shift.staff.name}さんの${dateStr}の${clientName}は勤務先キャンセルでした（${clientName}へのキャンセル料を確認してください）`
+          : `${clientName}が${dateStr}のオーダーを取り消しました（${c.shift.staff.name}さんの分のキャンセル料を確認してください）`,
       actionLabel: "キャンセル料を決める",
       actionHref: `/company/calendar?date=${dateStr}`,
       transferShiftId: c.shiftId,

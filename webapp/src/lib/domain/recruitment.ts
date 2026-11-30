@@ -271,6 +271,8 @@ export async function deleteRecruitment(params: { recruitmentId: string; updated
           cancelledByUserId: params.updatedByUserId,
           feeAmount: impact.evaluation.kind === "fee" ? impact.evaluation.amount : 0,
           ruleBlocked: impact.evaluation.kind === "blocked",
+          // 規定から出したキャンセル料は、派遣元が「これで合っているか」確かめるまで請求書に載せない
+          feeReviewPending: impact.evaluation.kind === "fee",
         },
       });
       // 「調整中」の扱いのシフトは取り消さずに保留し、派遣元が振り替えるか

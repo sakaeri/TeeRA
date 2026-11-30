@@ -1306,6 +1306,10 @@ function WorkReportDetailModal({
   const [mode, setMode] = useState<"choose" | "reject" | "correct">("choose");
   const [rejectionReason, setRejectionReason] = useState("");
   const [error, setError] = useState<string | null>(null);
+  // 勤務先キャンセルを承認した時：規定のキャンセル料が合っているか続けて確かめる
+  const [feeReviewShiftId, setFeeReviewShiftId] = useState<string | null>(null);
+
+  if (feeReviewShiftId) return <CancellationFeeModal shiftId={feeReviewShiftId} onClose={onClose} />;
 
   return (
     <div className="fixed inset-0 z-30 flex items-center justify-center bg-black/30 p-4" onClick={onClose}>
@@ -1441,6 +1445,10 @@ function WorkReportDetailModal({
                   const result = await approveWorkReportAction(entry.id);
                   if (result.status === "error") {
                     setError(result.reason);
+                    return;
+                  }
+                  if (result.feeReviewShiftId) {
+                    setFeeReviewShiftId(result.feeReviewShiftId);
                     return;
                   }
                   onClose();

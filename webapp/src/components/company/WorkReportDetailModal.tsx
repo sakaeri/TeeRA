@@ -95,6 +95,8 @@ export function WorkReportDetailModal({
         return;
       }
       afterChange("承認しました。");
+      // 勤務先キャンセル：規定のキャンセル料が合っているか続けて確かめる
+      if (result.feeReviewShiftId) setFeeOpen(true);
     });
   }
   function reject() {

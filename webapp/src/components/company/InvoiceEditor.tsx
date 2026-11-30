@@ -1,5 +1,6 @@
 "use client";
 
+import { CancellationFeeModal } from "@/components/company/CancellationFeeModal";
 import { formatQuantity, isQuantityUnit, QUANTITY_UNIT_LABEL } from "@/lib/quantityUnit";
 import { PdfLink } from "@/components/PdfLink";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
@@ -177,6 +178,8 @@ export function InvoiceEditor({
     manuallyBilledEarlier?: { shiftId: string; date: string; staffName: string; label: string }[];
     // この期間に承認済みなのに明細に入っていない勤務と理由
     missingShifts?: MissingShift[];
+    // キャンセル料の確認待ち（確かめると請求書に入る）
+    pendingCancellationFees?: { shiftId: string; date: string; staffName: string; taskName: string | null; suggestedFee: number }[];
   };
   clientName: string;
   // 請求書の宛名（直していればその名前。無ければ clientName と同じ）
@@ -295,6 +298,9 @@ export function InvoiceEditor({
         />
       ) : null}
 
+      {invoice.status === "DRAFT" && (invoice.pendingCancellationFees?.length ?? 0) > 0 ? (
+        <PendingCancellationFees items={invoice.pendingCancellationFees!} />
+      ) : null}
       {invoice.status === "DRAFT" && (invoice.missingShifts?.length ?? 0) > 0 ? (
         <MissingShiftsSection invoiceId={invoice.id} items={invoice.missingShifts!} />
       ) : null}
@@ -1179,6 +1185,39 @@ function UnbilledEarlierSection({
           ) : null}
         </div>
       ) : null}
+    </section>
+  );
+}
+
+// キャンセル料の確認待ち（規定から自動で入れた金額）。確かめると請求書に入る
+function PendingCancellationFees({
+  items,
+}: {
+  items: { shiftId: string; date: string; staffName: string; taskName: string | null; suggestedFee: number }[];
+}) {
+  const [openShiftId, setOpenShiftId] = useState<string | null>(null);
+  return (
+    <section className="rounded-2xl border border-amber-300 bg-amber-50 p-4 text-sm text-amber-900" data-testid="pending-cancellation-fees">
+      <p className="font-semibold">キャンセル料の確認待ちが{items.length}件あります（確認すると請求書に入ります）</p>
+      <ul className="mt-2 flex flex-col divide-y divide-amber-200 text-xs">
+        {items.map((m) => (
+          <li key={m.shiftId} className="flex flex-wrap items-center justify-between gap-2 py-1.5">
+            <span>
+              {Number(m.date.slice(5, 7))}/{Number(m.date.slice(8, 10))}　{m.staffName}
+              {m.taskName ? `（${m.taskName}）` : ""}
+              <span className="ml-2">規定：{m.suggestedFee > 0 ? `${m.suggestedFee.toLocaleString()}円` : "なし"}</span>
+            </span>
+            <button
+              type="button"
+              onClick={() => setOpenShiftId(m.shiftId)}
+              className="shrink-0 rounded-md border border-amber-700/40 bg-white px-2 py-0.5 font-semibold"
+            >
+              確認する
+            </button>
+          </li>
+        ))}
+      </ul>
+      {openShiftId ? <CancellationFeeModal shiftId={openShiftId} onClose={() => setOpenShiftId(null)} /> : null}
     </section>
   );
 }

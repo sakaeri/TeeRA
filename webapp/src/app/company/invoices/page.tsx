@@ -12,6 +12,7 @@ import {
   unbilledEarlierShifts,
   manuallyBilledEarlierShifts,
   listMissingInvoiceShifts,
+  listPendingCancellationFees,
 } from "@/lib/domain/invoicing";
 import { pdfQuotaRemaining } from "@/lib/domain/plans";
 import { prisma } from "@/lib/prisma";
@@ -98,6 +99,7 @@ export default async function InvoicesPage({
     unbilledEarlier: { shiftId: string; date: string; staffName: string; label: string }[];
     manuallyBilledEarlier: { shiftId: string; date: string; staffName: string; label: string }[];
     missingShifts: Awaited<ReturnType<typeof listMissingInvoiceShifts>>;
+    pendingCancellationFees: Awaited<ReturnType<typeof listPendingCancellationFees>>;
   };
 
   let invoiceData: InvoiceData | null = null;
@@ -153,6 +155,7 @@ export default async function InvoicesPage({
       unbilledEarlier: await unbilledEarlierShifts(invoice.id),
       manuallyBilledEarlier: await manuallyBilledEarlierShifts(invoice.id),
       missingShifts: await listMissingInvoiceShifts(invoice.id),
+      pendingCancellationFees: await listPendingCancellationFees(invoice.id),
     };
   }
 
