@@ -242,7 +242,7 @@ try {
   const confirmBtn = cancelModal.getByRole("button", { name: /解除する|調整中にする/ });
   log("依頼主の現場のシフトは、理由を選ぶまで解除できない", await confirmBtn.isDisabled());
   await cancelModal.getByLabel("依頼主都合（電話などで取り消しを受けた）").check();
-  log("規定からキャンセル料が自動で入る", (await cancelModal.locator('input[type="number"]').inputValue()) === "5000");
+  log("規定のキャンセル料（5,000円）が目安として出る", (await cancelModal.getByTestId("cancel-fee-hint").innerText()).includes("5,000円"));
   await cancelModal.getByRole("button", { name: "調整中にする" }).click();
   await agency.waitForTimeout(800);
   log(
@@ -256,9 +256,9 @@ try {
   await agency.getByRole("button", { name: "シフトを解除" }).first().click();
   cancelModal = agency.locator("div.fixed.inset-0", { hasText: "シフトを解除しますか？" }).last();
   await cancelModal.getByLabel("依頼主都合（電話などで取り消しを受けた）").waitFor({ timeout: 15000 });
-  await cancelModal.locator('input[type="number"]').waitFor({ timeout: 15000 });
+  await cancelModal.getByTestId("cancel-fee-hint").waitFor({ timeout: 15000 });
   log("調整中のシフトも理由の選択画面になり、依頼主都合が選ばれている", await cancelModal.getByLabel("依頼主都合（電話などで取り消しを受けた）").isChecked());
-  log("記録済みのキャンセル料が入っている", (await cancelModal.locator('input[type="number"]').inputValue()) === "5000");
+  log("記録済みのキャンセル料が目安として出る", (await cancelModal.getByTestId("cancel-fee-hint").innerText()).includes("5,000円"));
   log("調整中の旨が書かれる", (await cancelModal.innerText()).includes("調整中です"));
   await cancelModal.getByRole("button", { name: "解除する" }).click();
   await cancelModal.waitFor({ state: "detached", timeout: 15000 });
@@ -336,18 +336,15 @@ try {
   const month = psql(`select to_char(date, 'YYYY-MM') from "Shift" where id='${shiftId}';`);
   await agency.goto(`http://localhost:3000/company/invoices?month=${month}&client=${relId}`);
   await agency.waitForTimeout(800);
-  // 依頼主がオーダーを削除した時の、規定から入れたキャンセル料は「確認待ち」。確かめるまでは請求書に入らない
+  // キャンセル料は自動では請求書に入らず、「この月のキャンセル」で金額を確かめて入れる
   log(
-    "オーダー削除のキャンセル料は、確かめるまで請求書に入らない（確認待ちが出る）",
+    "オーダー削除のキャンセル料は自動では請求書に入らず、「この月のキャンセル」に目安つきで出る",
     psql(`select count(*) from "InvoiceLine" il join "Invoice" i on i.id=il."invoiceId" where i."companyRelationshipId"='${relId}' and il."shiftId"='${shiftId}';`) === "0" &&
-      (await agency.getByTestId("pending-cancellation-fees").count()) === 1,
+      (await agency.getByTestId("month-cancellations").innerText()).includes("5,000円"),
   );
   {
-    const pendingRow = agency.getByTestId("pending-cancellation-fees").locator("li").filter({ hasText: "5,000円" }).first();
-    await pendingRow.getByRole("button", { name: "確認する" }).click();
-    const modal = agency.getByTestId("transfer-fee-modal");
-    await modal.waitFor();
-    await modal.getByRole("button", { name: "この金額でOK" }).click();
+    const row = agency.getByTestId("month-cancellation-row").filter({ hasText: "5,000円" }).first();
+    await row.getByRole("button", { name: "請求書に入れる" }).click();
     await agency.waitForTimeout(1500);
     await agency.reload();
     await agency.waitForTimeout(1200);
@@ -355,13 +352,14 @@ try {
   const feeLine = psql(
     `select il.amount || '|' || il.description from "InvoiceLine" il join "Invoice" i on i.id=il."invoiceId" where i."companyRelationshipId"='${relId}' and il."shiftId"='${shiftId}';`,
   );
-  log("その月の請求書にキャンセル料の明細(5000円)が載る", feeLine.startsWith("5000|") && feeLine.includes("キャンセル料"));
+  log("「請求書に入れる」で、その月の請求書にキャンセル料の明細(5000円)が載る", feeLine.startsWith("5000|") && feeLine.includes("キャンセル料"));
   const phoneMonth = psql(`select to_char(date, 'YYYY-MM') from "Shift" where id='${phoneShiftId}';`);
   await agency.goto(`http://localhost:3000/company/invoices?month=${phoneMonth}&client=${relId}`);
   await agency.waitForTimeout(800);
   log(
-    "電話で受けた取り消しのキャンセル料も請求書に載る",
-    psql(`select il.amount from "InvoiceLine" il join "Invoice" i on i.id=il."invoiceId" where i."companyRelationshipId"='${relId}' and il."shiftId"='${phoneShiftId}';`) === "5000",
+    "電話で受けた取り消しも、自動では請求書に入らず「この月のキャンセル」に出る",
+    psql(`select count(*) from "InvoiceLine" il join "Invoice" i on i.id=il."invoiceId" where i."companyRelationshipId"='${relId}' and il."shiftId"='${phoneShiftId}';`) === "0" &&
+      (await agency.getByTestId("month-cancellations").count()) === 1,
   );
 
   // --- 例外を「共通に戻す」 ---
