@@ -129,8 +129,11 @@ try {
 
   // open invoice
   await admin.goto(`http://localhost:3000/company/invoices?month=${thisMonth}&client=${companyRelationshipId}`);
+  await admin.getByTestId("invoice-line-groups").waitFor();
+  // まとめた行を開いて1件ずつ見る
+  for (const b of await admin.getByRole("button", { name: "▼1件ずつ" }).all()) await b.click();
   body = await admin.textContent("body");
-  const hoursInputValue = await admin.locator("table input[type=number]").first().inputValue();
+  const hoursInputValue = await admin.getByTestId("invoice-line-groups").locator("input[type=number]").first().inputValue();
   log(
     "invoice line auto-generated for the client's shift",
     body.includes("請求スタッフ") && hoursInputValue === "6",

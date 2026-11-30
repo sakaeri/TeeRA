@@ -124,11 +124,13 @@ try {
   const invoiceUrl = `http://localhost:3000/company/invoices?month=${thisMonth}&client=${companyRelationshipId}`;
   await admin.goto(invoiceUrl);
   await admin.waitForTimeout(400);
-  const hoursInputBefore = await admin.locator("table input[type=number]").first().inputValue();
+  // まとめた行を開いて1件ずつ直す
+  for (const b of await admin.getByRole("button", { name: "▼1件ずつ" }).all()) await b.click();
+  const hoursInputBefore = await admin.getByTestId("invoice-line-groups").locator("input[type=number]").first().inputValue();
   log("編集前は自動計算どおり6時間になっている", hoursInputBefore === "6");
 
-  await admin.locator("table input[type=number]").first().fill("5");
-  await admin.locator("table input[type=number]").first().blur();
+  await admin.getByTestId("invoice-line-groups").locator("input[type=number]").first().fill("5");
+  await admin.getByTestId("invoice-line-groups").locator("input[type=number]").first().blur();
   await admin.waitForTimeout(500);
 
   const invoiceId = psql(`select id from "Invoice" where "companyRelationshipId"='${companyRelationshipId}';`);
@@ -140,11 +142,13 @@ try {
   // ページを開き直す（regenerateLinesが再度走る）
   await admin.goto(invoiceUrl);
   await admin.waitForTimeout(400);
-  const hoursInputAfterReload = await admin.locator("table input[type=number]").first().inputValue();
+  // まとめた行を開いて1件ずつ直す
+  for (const b of await admin.getByRole("button", { name: "▼1件ずつ" }).all()) await b.click();
+  const hoursInputAfterReload = await admin.getByTestId("invoice-line-groups").locator("input[type=number]").first().inputValue();
   log("ページを開き直しても手直しした5時間のまま（自動計算の6時間に戻らない）", hoursInputAfterReload === "5");
 
   // --- ②明細行を削除して、ページを開き直しても消えたままか ---
-  await admin.locator("table").getByRole("button", { name: "✕", exact: true }).first().click();
+  await admin.getByTestId("invoice-line-groups").getByRole("button", { name: "✕", exact: true }).first().click();
   await admin.waitForTimeout(500);
   let body = await admin.locator("body").innerText();
   log("削除直後は明細から消える", !body.includes("請求編集確認スタッフ"));
@@ -154,6 +158,8 @@ try {
 
   await admin.goto(invoiceUrl);
   await admin.waitForTimeout(400);
+  // まとめた行を開いて1件ずつ直す
+  for (const b of await admin.getByRole("button", { name: "▼1件ずつ" }).all()) await b.click();
   body = await admin.locator("body").innerText();
   log("ページを開き直しても削除した行は復活しない", !body.includes("請求編集確認スタッフ"));
 

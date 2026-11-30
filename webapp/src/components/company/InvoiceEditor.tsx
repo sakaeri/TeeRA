@@ -1,8 +1,8 @@
 "use client";
 
 import { CancellationFeeModal } from "@/components/company/CancellationFeeModal";
-import { formatQuantity, isQuantityUnit, QUANTITY_UNIT_LABEL } from "@/lib/quantityUnit";
-import { InvoicePreviewModal } from "@/components/company/InvoicePreviewModal";
+import { PdfLink } from "@/components/PdfLink";
+import { InvoiceLineGroups } from "@/components/company/InvoiceLineGroups";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
@@ -10,8 +10,6 @@ import { TaskNameSplitNotice } from "@/components/company/TaskNameMerge";
 import { RateFixList } from "@/components/company/RateFixList";
 import {
   addCustomLineAction,
-  updateLineAction,
-  deleteLineAction,
   setDueDateAction,
   setNoteAction,
   setPdfLayoutAction,
@@ -30,6 +28,7 @@ import {
 
 type Line = {
   id: string;
+  shiftId: string | null;
   staffName: string;
   description: string;
   hours: number;
@@ -172,6 +171,8 @@ export function InvoiceEditor({
     issues: { id: string }[];
     groupLinesByTask: boolean;
     attachWorkRecord: boolean;
+    // PDFの明細の並び順（まとめた行の目印）
+    lineOrder: string[];
     // 前の月以前に請求していなかったシフト
     unbilledEarlier?: { shiftId: string; date: string; staffName: string; label: string }[];
     // 「請求済み」にした前の月以前の分（未請求に戻せる）
@@ -203,7 +204,6 @@ export function InvoiceEditor({
   const [regNumber, setRegNumber] = useState(invoice.invoiceRegistrationNumber);
   const [showIssueConfirm, setShowIssueConfirm] = useState(false);
   const [showAddLineModal, setShowAddLineModal] = useState(false);
-  const [showPreview, setShowPreview] = useState(false);
   // 押したらすぐ切り替わって見えるように、画面側でも持っておく
   const [groupLinesByTask, setGroupLinesByTask] = useState(invoice.groupLinesByTask);
   const [attachWorkRecord, setAttachWorkRecord] = useState(invoice.attachWorkRecord);
@@ -335,91 +335,45 @@ export function InvoiceEditor({
             {STATUS_LABEL[invoice.status] ?? invoice.status}
           </span>
         </div>
-        <div className="overflow-x-auto">
-        <table className="w-full min-w-max text-sm">
-          <thead>
-            <tr className="border-b border-border text-left text-muted">
-              <th className="py-1">内容</th>
-              <th className="py-1">数量</th>
-              <th className="py-1">単価</th>
-              <th className="py-1">税率</th>
-              <th className="py-1">金額</th>
-              <th className="py-1" />
-            </tr>
-          </thead>
-          <tbody>
-            {invoice.lines.map((l) => (
-              <tr key={l.id} className="border-b border-border/60">
-                <td className="py-1">
-                  {l.staffName ? `${l.staffName} / ` : ""}
-                  {l.description}
-                </td>
-                <td className="py-1">
-                  {isEditable ? (
-                    <input
-                      type="number"
-                      defaultValue={l.hours}
-                      onBlur={(e) => startTransition(() => updateLineAction(l.id, { hours: Number(e.target.value) }))}
-                      className="w-16 rounded border border-border px-1 py-0.5"
-                    />
-                  ) : (
-                    formatQuantity(l.hours, null)
-                  )}
-                  {isQuantityUnit(l.unit) ? <span className="ml-0.5 text-xs text-muted">{QUANTITY_UNIT_LABEL[l.unit]}</span> : null}
-                </td>
-                <td className="py-1">
-                  {isEditable ? (
-                    <input
-                      type="number"
-                      defaultValue={l.rate}
-                      onBlur={(e) => startTransition(() => updateLineAction(l.id, { rate: Number(e.target.value) }))}
-                      className="w-20 rounded border border-border px-1 py-0.5"
-                    />
-                  ) : (
-                    `${l.rate}円`
-                  )}
-                </td>
-                <td className="py-1">
-                  {isEditable ? (
-                    <select
-                      defaultValue={l.taxRatePercent}
-                      onChange={(e) =>
-                        startTransition(() => updateLineAction(l.id, { taxRatePercent: Number(e.target.value) }))
-                      }
-                      className="rounded border border-border px-1 py-0.5"
-                    >
-                      <option value={10}>10%</option>
-                      <option value={8}>8%</option>
-                      <option value={0}>なし</option>
-                    </select>
-                  ) : (
-                    l.taxRatePercent === 0 ? "なし" : `${l.taxRatePercent}%`
-                  )}
-                </td>
-                <td className="py-1">{l.amount}円</td>
-                <td className="py-1 text-right">
-                  {isEditable ? (
-                    <button
-                      type="button"
-                      onClick={() => startTransition(() => deleteLineAction(l.id))}
-                      className="text-xs text-red-600"
-                    >
-                      ✕
-                    </button>
-                  ) : null}
-                </td>
-              </tr>
-            ))}
-            {invoice.lines.length === 0 ? (
-              <tr>
-                <td colSpan={6} className="py-4 text-center text-muted">
-                  対象のシフトがありません。
-                </td>
-              </tr>
-            ) : null}
-          </tbody>
-        </table>
+        {/* PDFの載せ方を先に選び、下の明細はPDFと同じ行・同じ順で並べる */}
+        <p className="mb-1 text-xs text-muted">PDFへの載せ方</p>
+        <div role="radiogroup" aria-label="明細の載せ方" className="mb-1 flex gap-2">
+          {[
+            { value: true, label: "業務ごと" },
+            { value: false, label: "スタッフ・業務ごと" },
+          ].map((o) => {
+            const selected = groupLinesByTask === o.value;
+            return (
+              <button
+                key={o.label}
+                type="button"
+                role="radio"
+                aria-checked={selected}
+                disabled={!isEditable}
+                onClick={() => {
+                  setGroupLinesByTask(o.value);
+                  startTransition(() => setPdfLayoutAction(invoice.id, { groupLinesByTask: o.value }));
+                }}
+                className={`flex-1 rounded-lg border px-3 py-2 text-sm font-semibold disabled:opacity-60 ${
+                  selected ? "border-primary bg-primary text-primary-foreground" : "border-border bg-white text-foreground"
+                }`}
+              >
+                {o.label}
+              </button>
+            );
+          })}
         </div>
+        <p className="mb-3 text-xs text-muted">
+          {groupLinesByTask ? "業務と単価が同じ勤務を1行にまとめて載せます。" : "スタッフごとに、業務と単価が同じ勤務を1行にまとめて載せます。"}
+          {isEditable ? "下の並びがそのままPDFの順番です。▲▼で順番を変えられ、翌月にも引き継ぎます。行を押すと1件ずつ直せます。" : ""}
+        </p>
+        <InvoiceLineGroups
+          invoiceId={invoice.id}
+          lines={invoice.lines}
+          layout={groupLinesByTask ? "TASK" : "STAFF_TASK"}
+          initialOrder={invoice.lineOrder}
+          editable={isEditable}
+        />
 
         {isEditable ? (
           <div className="mt-3">
@@ -527,38 +481,7 @@ export function InvoiceEditor({
 
       <section className="rounded-2xl border-2 border-primary bg-white/60 p-6">
         <h2 className="mb-3 font-serif-jp text-lg font-bold text-primary">PDFの載せ方</h2>
-        <p className="mb-1 text-xs text-muted">明細</p>
-        <div role="radiogroup" aria-label="明細の載せ方" className="mb-1 flex gap-2">
-          {[
-            { value: true, label: "業務ごと" },
-            { value: false, label: "スタッフ・業務ごと" },
-          ].map((o) => {
-            const selected = groupLinesByTask === o.value;
-            return (
-              <button
-                key={o.label}
-                type="button"
-                role="radio"
-                aria-checked={selected}
-                disabled={!isEditable}
-                onClick={() => {
-                  setGroupLinesByTask(o.value);
-                  startTransition(() => setPdfLayoutAction(invoice.id, { groupLinesByTask: o.value }));
-                }}
-                className={`flex-1 rounded-lg border px-3 py-2 text-sm font-semibold disabled:opacity-60 ${
-                  selected ? "border-primary bg-primary text-primary-foreground" : "border-border bg-white text-foreground"
-                }`}
-              >
-                {o.label}
-              </button>
-            );
-          })}
-        </div>
-        <p className="mb-4 text-xs text-muted">
-          {groupLinesByTask
-            ? "業務と単価が同じシフトを1行にまとめ、時間（日給は日数）を合計して載せます。上の一覧は1件ずつのまま直せます。"
-            : "スタッフごとに、業務と単価が同じシフトを1行にまとめて載せます。上の一覧は1件ずつのまま直せます。"}
-        </p>
+        <p className="mb-2 text-xs text-muted">明細の載せ方と順番は、上の「明細」で変えられます。</p>
         <label className="flex items-center gap-2 text-sm">
           <input
             type="checkbox"
@@ -574,21 +497,9 @@ export function InvoiceEditor({
           実績表を付ける（2ページ目以降に、この請求書に載ったシフトの日付・スタッフ・時間）
         </label>
         {isEditable ? (
-          <div className="mt-4">
-            <button type="button" onClick={() => setShowPreview(true)} className="text-sm font-semibold text-primary underline">
-              見本のPDFを見る
-            </button>
-            <p className="mt-1 text-xs text-muted">見本で▲▼を押すと、PDFの明細の順番を変えられます。</p>
-          </div>
-        ) : null}
-        {showPreview ? (
-          <InvoicePreviewModal
-            invoiceId={invoice.id}
-            onClose={() => {
-              setShowPreview(false);
-              router.refresh();
-            }}
-          />
+          <PdfLink sample href={`/api/invoices/${invoice.id}/pdf`} className="mt-4 inline-block text-sm font-semibold text-primary underline">
+            見本のPDFを見る
+          </PdfLink>
         ) : null}
 
         {isEditable ? (
