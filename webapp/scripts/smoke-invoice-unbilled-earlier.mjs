@@ -82,6 +82,9 @@ try {
   log("もう一度押すと✅が付く", await banner.getByTestId("unbilled-earlier-check").first().isChecked());
   await banner.getByRole("button", { name: /件をこの請求書に入れる/ }).click();
   await banner.waitFor({ state: "detached", timeout: 15000 });
+  // 明細はまとめた行で並ぶので、開いて1件ずつ見る
+  await page.waitForTimeout(800);
+  for (const b of await page.getByRole("button", { name: "▼1件ずつ" }).all()) await b.click();
   log("✅のものが明細に入る", lineCount() === "2" && (await page.locator("body").innerText()).includes(lastMonthDate));
 
   // 入れた行を×で消すと、未請求に戻ってまた案内に出る
