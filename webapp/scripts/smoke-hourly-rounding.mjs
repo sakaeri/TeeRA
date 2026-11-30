@@ -109,6 +109,51 @@ try {
   await admin.getByTestId("invoice-line-groups").waitFor({ timeout: 15000 });
   log("「給与と同じ」に戻すと7.75時間", invHours() === "7.75|11625");
 
+  // --- 業務内容ごと：依頼主の単価（キャディ）を30分単位・切り上げ ---
+  await admin.goto(`http://localhost:3000/company/roster?client=${relId}&clientTab=rates`);
+  const rateCard = admin.getByTestId("client-rate-card").filter({ hasText: "キャディ" }).first();
+  await rateCard.getByLabel("時間の丸め").selectOption("30:UP");
+  await admin.waitForTimeout(1200);
+  log("依頼主の業務内容ごとに丸めを保存できる", psql(`select "roundingMinutes"||'|'||"roundingMode" from "CompanyPlacementRate" where id='${rateId}';`) === "30|UP");
+  await admin.goto(invoiceUrl);
+  await admin.getByTestId("invoice-line-groups").waitFor({ timeout: 15000 });
+  log("請求書：業務内容の丸め（30分・切り上げ）が優先されて8時間", invHours() === "8|12000");
+
+  // --- スタッフの単価（キャディ・時給1,300円） ---
+  const staffRateId = psql(
+    `insert into "StaffTaskRate" (id, "companyId", "staffUserId", "taskName", "companyRelationshipId", "createdAt") values (gen_random_uuid()::text, '${companyId}', '${staffId}', 'キャディ', '${relId}', now()) returning id;`,
+  );
+  psql(`insert into "StaffTaskRateVersion" (id, "staffTaskRateId", "wageType", amount, "effectiveFrom", "createdAt") values (gen_random_uuid()::text, '${staffRateId}', 'HOURLY', 1300, '2020-01-01', now());`);
+  const slipHours = () => psql(`select l.hours||'|'||l.amount from "SalarySlipLine" l join "SalarySlip" s on s.id=l."salarySlipId" where s."staffUserId"='${staffId}' and l.kind='SHIFT';`);
+  const payrollUrl = `http://localhost:3000/company/payroll?month=${month}&staff=${staffId}`;
+  await admin.goto(payrollUrl);
+  await admin.locator("tr[data-kind=SHIFT]").first().waitFor({ timeout: 15000 });
+  log("スタッフの単価は最初「会社の基本設定と同じ」（15分・切り捨てで7.75時間×1,300円）", slipHours() === "7.75|10075");
+
+  await admin.goto("http://localhost:3000/company/roster");
+  await admin.click("text=丸めスタッフ");
+  const staffPanel = admin.locator("div.fixed.inset-0.z-30").last();
+  const openStaffRates = () => staffPanel.getByRole("button", { name: "業務内容単価" }).click();
+  await openStaffRates();
+  const staffRateCard = staffPanel.getByTestId("staff-rate-card").filter({ hasText: "キャディ" }).first();
+  await staffRateCard.waitFor({ timeout: 15000 });
+  await staffRateCard.getByLabel("時間の丸め").selectOption("client");
+  await admin.waitForTimeout(1200);
+  log("スタッフの単価を「依頼主の同じ業務内容と同じ」にできる", psql(`select "roundingSource" from "StaffTaskRate" where id='${staffRateId}';`) === "CLIENT");
+  await admin.goto(payrollUrl);
+  await admin.locator("tr[data-kind=SHIFT]").first().waitFor({ timeout: 15000 });
+  log("給料明細：依頼主のキャディと同じ30分・切り上げで8時間", slipHours() === "8|10400");
+
+  await admin.goto("http://localhost:3000/company/roster");
+  await admin.click("text=丸めスタッフ");
+  await openStaffRates();
+  await staffRateCard.waitFor({ timeout: 15000 });
+  await staffRateCard.getByLabel("時間の丸め").selectOption("5:DOWN");
+  await admin.waitForTimeout(1200);
+  await admin.goto(payrollUrl);
+  await admin.locator("tr[data-kind=SHIFT]").first().waitFor({ timeout: 15000 });
+  log("スタッフの単価を個別（5分・切り捨て）にすると7時間50分", slipHours() === "7.83|10179");
+
   console.log(process.exitCode ? "HOURLY ROUNDING SMOKE TEST HAD FAILURES" : "HOURLY ROUNDING SMOKE TEST PASSED");
 } catch (err) {
   console.error("HOURLY ROUNDING SMOKE TEST FAILED", err);

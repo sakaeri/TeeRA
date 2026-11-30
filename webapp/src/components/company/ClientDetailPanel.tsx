@@ -5,6 +5,7 @@ import { WorkReportDetailModal } from "@/components/company/WorkReportDetailModa
 import { StatNumber } from "@/components/company/StatNumber";
 import { CLOSING_DAY_OPTIONS, closingDayLabel } from "@/lib/closingPeriod";
 import { ROUNDING_MODE_LABEL, ROUNDING_UNIT_OPTIONS, roundingLabel, type TimeRoundingMode } from "@/lib/timeRounding";
+import { RateRoundingPicker, roundingValue } from "@/components/company/RateRoundingPicker";
 import { NoteAttachmentList, NoteAttachmentPicker } from "@/components/NoteAttachments";
 import type { NoteAttachmentInput, NoteAttachmentView } from "@/lib/noteAttachments";
 import { useEffect, useState, useTransition } from "react";
@@ -34,6 +35,7 @@ import {
   addPlacementRateVersionAction,
   deletePlacementTaskNameAction,
   setPlacementCancelRuleAction,
+  setPlacementRateRoundingAction,
   setClientCancelRuleAction,
   clearPlacementCancelRuleAction,
 } from "@/app/company/contracts/actions";
@@ -61,6 +63,8 @@ type PlacementRate = {
   unpriced: boolean;
   // 今の単価の種類（「単価を変更」を開いた時に最初から選んでおく）
   currentWageType?: "HOURLY" | "DAILY" | "MONTHLY" | null;
+  // 時給の時間の丸め（null＝依頼主の設定と同じ）
+  rounding?: { minutes: number; mode: string } | null;
   versions: { id: string; label: string; effectiveFrom: string }[];
   // 業務内容ごとの例外（nullなら依頼主共通の規定に従う）
   cancelRule: CancelRule | null;
@@ -1465,6 +1469,15 @@ function PlacementRatesTab({
                 単価を変更
               </button>
             </div>
+            {r.currentWageType === "HOURLY" ? (
+              <RateRoundingPicker
+                value={r.rounding ? roundingValue("custom", r.rounding.minutes, r.rounding.mode) : "inherit"}
+                inheritLabel="依頼主の設定と同じ（設定タブ）"
+                onSave={async (v) => {
+                  await setPlacementRateRoundingAction(r.id, v);
+                }}
+              />
+            ) : null}
             {deleteError?.id === r.id ? <p className="mt-1 text-xs text-red-600">{deleteError.message}</p> : null}
           </li>
         ))}

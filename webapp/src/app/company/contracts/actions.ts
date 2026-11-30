@@ -1,5 +1,7 @@
 "use server";
 
+import { normalizeRounding } from "@/lib/timeRounding";
+
 import { revalidatePath } from "next/cache";
 import { requireCompanyAdminOrEditor } from "@/lib/auth/session";
 import { canManage, canManageAny, canManageShifts } from "@/lib/auth/permissions";
@@ -724,6 +726,50 @@ export async function alignStaffRateNameAction(staffTaskRateId: string, to: stri
   const rate = await prisma.staffTaskRate.findFirstOrThrow({ where: { id: staffTaskRateId, companyId: membership.companyId } });
   if (!canManageAny(membership, await getStaffTeamIds(rate.staffUserId))) throw new Error("forbidden");
   await alignStaffRateName(membership.companyId, staffTaskRateId, String(to));
+  revalidatePath("/company/roster");
+  revalidatePath("/company/payroll");
+}
+
+// 業務内容の単価（時給）の時間の丸め。value：inherit／client（スタッフの単価だけ）／"1"／"15:DOWN" など
+function parseRateRounding(value: string) {
+  if (value === "inherit" || value === "client") return { source: value, minutes: null as number | null, mode: null as "DOWN" | "NEAREST" | "UP" | null };
+  const [m, mode] = String(value).split(":");
+  const r = normalizeRounding(Number(m), mode);
+  return { source: "custom" as const, minutes: r.minutes, mode: r.mode };
+}
+
+// 依頼主の業務内容の単価の丸め（請求）。inherit＝依頼主の設定と同じ
+export async function setPlacementRateRoundingAction(placementRateId: string, value: string) {
+  const { membership } = await requireCompanyAdminOrEditor();
+  const rate = await prisma.companyPlacementRate.findFirstOrThrow({ where: { id: placementRateId, companyId: membership.companyId } });
+  const clientTeamIds = rate.companyRelationshipId ? await getClientTeamIds(rate.companyRelationshipId) : [];
+  if (!canManageAny(membership, clientTeamIds)) throw new Error("forbidden");
+  const r = parseRateRounding(value);
+  if (r.source === "client") throw new Error("invalid");
+  await prisma.companyPlacementRate.update({
+    where: { id: rate.id },
+    data: { roundingMinutes: r.source === "custom" ? r.minutes : null, roundingMode: r.source === "custom" ? r.mode : null },
+  });
+  revalidatePath("/company/roster");
+  revalidatePath("/company/invoices");
+  revalidatePath("/company/payroll");
+}
+
+// スタッフの業務内容の単価の丸め（給料）。inherit＝会社の基本設定と同じ／client＝依頼主の同じ業務内容と同じ
+export async function setStaffTaskRateRoundingAction(staffTaskRateId: string, value: string) {
+  const { membership } = await requireCompanyAdminOrEditor();
+  const rate = await prisma.staffTaskRate.findFirstOrThrow({ where: { id: staffTaskRateId, companyId: membership.companyId } });
+  if (!canManageAny(membership, await getStaffTeamIds(rate.staffUserId))) throw new Error("forbidden");
+  const r = parseRateRounding(value);
+  if (r.source === "client" && !rate.companyRelationshipId) throw new Error("invalid");
+  await prisma.staffTaskRate.update({
+    where: { id: rate.id },
+    data: {
+      roundingSource: r.source === "inherit" ? "COMPANY" : r.source === "client" ? "CLIENT" : "CUSTOM",
+      roundingMinutes: r.source === "custom" ? r.minutes : null,
+      roundingMode: r.source === "custom" ? r.mode : null,
+    },
+  });
   revalidatePath("/company/roster");
   revalidatePath("/company/payroll");
 }

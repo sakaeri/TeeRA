@@ -542,6 +542,8 @@ export async function getStaffMonthDetail(params: {
         ended: r.versions.length > 0 && r.versions[0].wageType === null,
         // 今の単価の種類（「単価を変更」を開いた時に最初から選んでおく）
         currentWageType: current?.wageType ?? null,
+        // 時給の時間の丸め（COMPANY＝会社の基本設定と同じ／CLIENT＝依頼主の同じ業務内容と同じ／CUSTOM）
+        rounding: { source: r.roundingSource, minutes: r.roundingMinutes, mode: r.roundingMode },
         // 単価の開始日より前の勤務（基本給で計算されている分）
         workedBeforeStart: workedBeforeStart(r),
         // 取引先の業務内容（名前がずれている時に、そろえる先を選べるように）

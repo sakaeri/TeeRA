@@ -1,5 +1,7 @@
 "use client";
 
+import { RateRoundingPicker, roundingValue } from "@/components/company/RateRoundingPicker";
+
 import { BulkCompanyEntryModal, PastWorkModal } from "@/components/company/CompanyReportEntry";
 import { StatNumber } from "@/components/company/StatNumber";
 import { NoteAttachmentList, NoteAttachmentPicker } from "@/components/NoteAttachments";
@@ -26,6 +28,7 @@ import {
 } from "@/app/company/actions";
 import {
   addStaffTaskRateVersionAction,
+  setStaffTaskRateRoundingAction,
   deleteStaffTaskRateAction,
   alignStaffRateNameAction,
   deleteStaffTaskRateVersionAction,
@@ -69,6 +72,8 @@ type StaffTaskRate = {
   alignTo?: string | null;
   // 今の単価の種類（「単価を変更」を開いた時に最初から選んでおく）
   currentWageType?: "HOURLY" | "DAILY" | "MONTHLY" | null;
+  // 時給の時間の丸め（COMPANY＝会社の基本設定と同じ／CLIENT＝依頼主の同じ業務内容と同じ／CUSTOM）
+  rounding?: { source: string; minutes: number | null; mode: string | null };
   // 単価の開始日より前の勤務（その分は基本給で計算されている）
   workedBeforeStart?: { count: number; earliest: string | null };
   // 取引先の業務内容（名前がずれている時に、そろえる先を選ぶ）
@@ -2123,6 +2128,22 @@ function StaffTaskRatesTab({
                       単価を変更
                     </button>
                   </div>
+                  {r.currentWageType === "HOURLY" ? (
+                    <RateRoundingPicker
+                      value={
+                        r.rounding?.source === "CUSTOM"
+                          ? roundingValue("custom", r.rounding.minutes, r.rounding.mode)
+                          : r.rounding?.source === "CLIENT"
+                            ? "client"
+                            : "inherit"
+                      }
+                      inheritLabel="会社の基本設定と同じ"
+                      clientLabel={r.companyRelationshipId ? `${r.workplaceLabel}の同じ業務内容と同じ` : undefined}
+                      onSave={async (v) => {
+                        await setStaffTaskRateRoundingAction(r.id, v);
+                      }}
+                    />
+                  ) : null}
                   {r.alignTo ? (
                     // 取引先の業務内容と名前がずれていると、この単価は使われない（シフトは取引先の名前で入るため）
                     <div className="mt-1.5 flex flex-wrap items-center gap-2 rounded-md bg-amber-50 px-2 py-1.5 text-xs text-amber-900" data-testid="staff-rate-align">
