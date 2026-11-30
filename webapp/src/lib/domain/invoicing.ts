@@ -1,4 +1,5 @@
 import "server-only";
+import { normalizeRounding, roundWorkedMinutes, type TimeRounding } from "@/lib/timeRounding";
 import { prisma } from "@/lib/prisma";
 import { postLedgerEntry } from "@/lib/domain/wallet";
 import { resolveRateVersion, firstPricedEffectiveFrom } from "@/lib/domain/contracts";
@@ -10,6 +11,16 @@ import type { QuantityUnit } from "@/lib/quantityUnit";
 import { invoiceRecipientName } from "@/lib/invoiceRecipient";
 
 // 依頼主ごとの締め日（invoiceClosingDay）で「◯月分」の対象期間を決める（末日締めならその月の1日〜末日）
+// 依頼主への請求書の時給の時間の丸め（依頼主ごとの設定が無ければ会社の給与と同じ）
+export async function billingRounding(companyRelationshipId: string, companyId: string): Promise<TimeRounding> {
+  const [rel, company] = await Promise.all([
+    prisma.companyRelationship.findUnique({ where: { id: companyRelationshipId }, select: { billingRoundingMinutes: true, billingRoundingMode: true } }),
+    prisma.company.findUnique({ where: { id: companyId }, select: { hourlyRoundingMinutes: true, hourlyRoundingMode: true } }),
+  ]);
+  if (rel?.billingRoundingMinutes != null) return normalizeRounding(rel.billingRoundingMinutes, rel.billingRoundingMode);
+  return normalizeRounding(company?.hourlyRoundingMinutes, company?.hourlyRoundingMode);
+}
+
 export async function invoicePeriod(companyRelationshipId: string, periodLabel: string) {
   const rel = await prisma.companyRelationship.findUnique({
     where: { id: companyRelationshipId },
@@ -184,6 +195,8 @@ async function regenerateLines(invoiceId: string) {
   if (invoice.status !== "DRAFT") return { invoice, unresolved: [] as UnresolvedInvoiceShift[] };
 
   const { start, end } = await invoicePeriod(invoice.companyRelationshipId, invoice.periodLabel);
+  // 時給の時間の丸め：依頼主ごとの設定、無ければ会社の給与と同じ
+  const rounding = await billingRounding(invoice.companyRelationshipId, invoice.issuingCompanyId);
   const excluded = await alreadyInvoicedShiftIds(invoice.companyRelationshipId, invoice.id);
   // ほかの月の請求書に「前の月以前の分」として入れたシフトは、この請求書には載せない
   for (const id of await movedToOtherInvoiceShiftIds(invoice.companyRelationshipId, invoice.id)) excluded.add(id);
@@ -326,7 +339,7 @@ async function regenerateLines(invoiceId: string) {
         continue;
       }
       const isHourly = taskRate.wageType === "HOURLY";
-      const lineHours = isHourly ? workedHours : 1;
+      const lineHours = isHourly ? Math.round((roundWorkedMinutes(report.computedMinutes, rounding) / 60) * 100) / 100 : 1;
       const rate = taskRate.amount;
       const taskLabel = `${effectiveTaskName ? `（${effectiveTaskName}）` : ""}${taskRate.isHolidayRate ? "（土日祝）" : ""}`;
 

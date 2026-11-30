@@ -124,6 +124,10 @@ model Company {
   // 給料明細・業務委託スタッフの請求書の締め日（1〜28日。nullは末日締め）。
   // 例：20なら「11月分」は10/21〜11/20の勤務
   payrollClosingDay         Int?
+  // 時給の時間の丸め（1日の実働時間を◯分単位で丸める。1＝丸めない）。給料明細・業務委託スタッフの請求書と、
+  // 依頼主ごとの設定が無い依頼主への請求書に使う
+  hourlyRoundingMinutes     Int               @default(1)
+  hourlyRoundingMode        TimeRoundingMode  @default(DOWN)
   // 業務報告提出・シフト希望のたまり・販促品受注のメール通知の宛先。
   // 特定ユーザーのアカウントに紐付けない（担当者交代やチーム共有アドレスに
   // 対応するため）。未設定ならその会社への通知メールは一切送らない。
@@ -427,6 +431,9 @@ model CompanyRelationship {
   reportApprovalTiming String             @default("EACH")
   // この依頼主への請求書の締め日（1〜28日。nullは末日締め）。例：20なら「11月分」は10/21〜11/20の勤務
   invoiceClosingDay    Int?
+  // 依頼主への請求書の時給の時間の丸め（null＝会社の給与と同じ）
+  billingRoundingMinutes Int?
+  billingRoundingMode    TimeRoundingMode?
   // 請求書の宛名（現場の名前と請求先の名前が違う時だけ。空なら依頼主名。翌月以降もそのまま使う）
   invoiceRecipientName String?
   status               RelationshipStatus @default(ACTIVE)
@@ -584,6 +591,13 @@ model ClientCancelRule {
 enum CancelStaffHandling {
   HOLD
   RELEASE
+}
+
+// 時間の丸め方：切り捨て／四捨五入／切り上げ
+enum TimeRoundingMode {
+  DOWN
+  NEAREST
+  UP
 }
 
 enum CancelStaffPayMode {

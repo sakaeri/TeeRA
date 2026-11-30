@@ -1,5 +1,7 @@
 "use server";
 
+import { normalizeRounding } from "@/lib/timeRounding";
+
 import { normalizeAllowedRequestDesire } from "@/lib/requestDesire";
 
 import { normalizeClosingDay } from "@/lib/closingPeriod";
@@ -44,6 +46,7 @@ import {
 import { setHireDate, grantPaidLeave, adjustPaidLeaveBalance, skipPaidLeaveGrant } from "@/lib/domain/paidLeave";
 import { earliestAllowedMonth, isBeforeCutoff } from "@/lib/date";
 import { updateReportApprovalTiming, updateInvoiceClosingDay,
+  updateBillingRounding,
   activateAgencyModuleWithProxyClient,
   activateDispatchModuleWithProxyAgency,
   addRealClient,
@@ -495,6 +498,17 @@ export async function updateCompanyPayrollClosingDayAction(closingDay: number | 
   });
   revalidatePath("/company/settings");
   revalidatePath("/company/payroll");
+}
+
+// 時給の時間の丸め（1日の実働を◯分単位で切り捨て／四捨五入／切り上げ）。まだ発行していない下書きに反映される
+export async function updateCompanyHourlyRoundingAction(minutes: number, mode: string) {
+  const { membership } = await requireCompanyAdminOrEditor();
+  if (!canManageCompanySettings(membership)) throw new Error("forbidden");
+  const r = normalizeRounding(minutes, mode);
+  await prisma.company.update({ where: { id: membership.companyId }, data: { hourlyRoundingMinutes: r.minutes, hourlyRoundingMode: r.mode } });
+  revalidatePath("/company/settings");
+  revalidatePath("/company/payroll");
+  revalidatePath("/company/invoices");
 }
 
 // 請求書の電子印（社印）。nullで削除。画像はブラウザ側で白背景を透過・縮小
@@ -968,6 +982,15 @@ export async function updateInvoiceClosingDayAction(companyRelationshipId: strin
   const { membership } = await requireCompanyAdminOrEditor();
   if (!canManageCompanySettings(membership)) throw new Error("forbidden");
   await updateInvoiceClosingDay({ companyId: membership.companyId, companyRelationshipId, closingDay });
+  revalidatePath("/company/roster");
+  revalidatePath("/company/invoices");
+}
+
+// 依頼主への請求書の時給の時間の丸め（null＝会社の給与と同じ）
+export async function updateBillingRoundingAction(companyRelationshipId: string, rounding: { minutes: number; mode: string } | null) {
+  const { membership } = await requireCompanyAdminOrEditor();
+  if (!canManageCompanySettings(membership)) throw new Error("forbidden");
+  await updateBillingRounding({ companyId: membership.companyId, companyRelationshipId, rounding });
   revalidatePath("/company/roster");
   revalidatePath("/company/invoices");
 }

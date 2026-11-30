@@ -4,6 +4,7 @@ import { StaffRateAlignNotice, TaskNameMergeModal, TaskNameSplitNotice } from "@
 import { WorkReportDetailModal } from "@/components/company/WorkReportDetailModal";
 import { StatNumber } from "@/components/company/StatNumber";
 import { CLOSING_DAY_OPTIONS, closingDayLabel } from "@/lib/closingPeriod";
+import { ROUNDING_MODE_LABEL, ROUNDING_UNIT_OPTIONS, roundingLabel, type TimeRoundingMode } from "@/lib/timeRounding";
 import { NoteAttachmentList, NoteAttachmentPicker } from "@/components/NoteAttachments";
 import type { NoteAttachmentInput, NoteAttachmentView } from "@/lib/noteAttachments";
 import { useEffect, useState, useTransition } from "react";
@@ -27,6 +28,7 @@ import {
   updateProxyNameAction,
   updateReportApprovalTimingAction,
   updateInvoiceClosingDayAction,
+  updateBillingRoundingAction,
 } from "@/app/company/actions";
 import {
   addPlacementRateVersionAction,
@@ -87,6 +89,8 @@ type ClientMonthDetail = {
   isProxy: boolean;
   reportApprovalTiming: string;
   invoiceClosingDay: number | null;
+  // 請求書の時給の時間の丸め（null＝会社の給与と同じ）
+  billingRounding?: { minutes: number; mode: string } | null;
   isOwner: boolean;
   canDeactivate: boolean;
   status: "ACTIVE" | "INACTIVE";
@@ -331,11 +335,16 @@ export function ClientDetailPanel({
   const [bulkApproveOpen, setBulkApproveOpen] = useState(false);
   // 請求書の締め日（""＝末日締め）
   const [closingDay, setClosingDay] = useState("");
+  // 請求書の時給の時間の丸め（"same"＝会社の給与と同じ）
+  const [roundingUnit, setRoundingUnit] = useState<string>("same");
+  const [roundingMode, setRoundingMode] = useState<TimeRoundingMode>("DOWN");
 
   function startEditTeams(teams: ClientMonthDetail["teams"]) {
     setTeamSelection(new Set(teams.map((t) => t.teamId)));
     setApprovalTiming(data?.reportApprovalTiming === "MONTHLY" ? "MONTHLY" : "EACH");
     setClosingDay(data?.invoiceClosingDay ? String(data.invoiceClosingDay) : "");
+    setRoundingUnit(data?.billingRounding ? String(data.billingRounding.minutes) : "same");
+    setRoundingMode((data?.billingRounding?.mode as TimeRoundingMode | undefined) ?? "DOWN");
     setEditingTeams(true);
   }
 
@@ -348,6 +357,11 @@ export function ClientDetailPanel({
       const nextClosingDay = closingDay ? Number(closingDay) : null;
       if (data && (data.invoiceClosingDay ?? null) !== nextClosingDay) {
         await updateInvoiceClosingDayAction(relationshipId, nextClosingDay);
+      }
+      const nextRounding = roundingUnit === "same" ? null : { minutes: Number(roundingUnit), mode: Number(roundingUnit) > 1 ? roundingMode : "DOWN" };
+      const prevRounding = data?.billingRounding ?? null;
+      if (JSON.stringify(nextRounding) !== JSON.stringify(prevRounding ? { minutes: prevRounding.minutes, mode: prevRounding.mode } : null)) {
+        await updateBillingRoundingAction(relationshipId, nextRounding);
       }
       setEditingTeams(false);
       await refresh();
@@ -523,6 +537,11 @@ export function ClientDetailPanel({
                   {data.invoiceClosingDay ? (
                     <span className="rounded-md bg-sky-50 px-2 py-1 text-xs font-medium text-sky-900">請求書：{closingDayLabel(data.invoiceClosingDay)}</span>
                   ) : null}
+                  {data.billingRounding ? (
+                    <span className="rounded-md bg-sky-50 px-2 py-1 text-xs font-medium text-sky-900" data-testid="client-billing-rounding">
+                      請求の時給：{roundingLabel({ minutes: data.billingRounding.minutes, mode: data.billingRounding.mode as TimeRoundingMode })}
+                    </span>
+                  ) : null}
                   <button
                     type="button"
                     onClick={() => startEditTeams(data.teams)}
@@ -572,6 +591,41 @@ export function ClientDetailPanel({
                       ))}
                     </select>
                   </label>
+                  <div className="mb-3 flex flex-col gap-1 text-xs" data-testid="billing-rounding">
+                    <span className="font-medium">請求書の時給の時間の丸め（1日の実働）</span>
+                    <div className="flex gap-2">
+                      <select
+                        value={roundingUnit}
+                        disabled={pending}
+                        onChange={(e) => setRoundingUnit(e.target.value)}
+                        aria-label="請求の丸めの単位"
+                        className="rounded-lg border border-border bg-white px-3 py-2 text-sm"
+                      >
+                        <option value="same">給与と同じ（設定＞会社情報）</option>
+                        {ROUNDING_UNIT_OPTIONS.map((u) => (
+                          <option key={u} value={String(u)}>
+                            {u === 1 ? "1分単位（丸めない）" : `${u}分単位`}
+                          </option>
+                        ))}
+                      </select>
+                      {roundingUnit !== "same" && Number(roundingUnit) > 1 ? (
+                        <select
+                          value={roundingMode}
+                          disabled={pending}
+                          onChange={(e) => setRoundingMode(e.target.value as TimeRoundingMode)}
+                          aria-label="請求の丸め方"
+                          className="rounded-lg border border-border bg-white px-3 py-2 text-sm"
+                        >
+                          {(Object.keys(ROUNDING_MODE_LABEL) as TimeRoundingMode[]).map((m) => (
+                            <option key={m} value={m}>
+                              {ROUNDING_MODE_LABEL[m]}
+                            </option>
+                          ))}
+                        </select>
+                      ) : null}
+                    </div>
+                    <span className="text-muted">スタッフの給料とは別に、この依頼主への請求だけ丸め方を変えられます。</span>
+                  </div>
                   {data.isProxy ? (
                     <label className="mb-3 flex flex-col gap-1 text-xs">
                       <span className="font-medium">業務報告の承認（依頼主に確認するタイミング）</span>
