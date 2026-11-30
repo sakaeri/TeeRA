@@ -1453,6 +1453,8 @@ model Invoice {
   groupLinesByTask                  Boolean       @default(true)
   // PDFの2ページ目以降に、この請求書に載ったシフトの実績表を付ける
   attachWorkRecord                  Boolean       @default(true)
+  // PDFの明細の並び順（まとめた行の目印の並び。無い行は後ろに元の順で並ぶ）。翌月の請求書にも引き継ぐ
+  lineOrder                         Json          @default("[]")
   status                            InvoiceStatus @default(DRAFT)
   createdAt                         DateTime      @default(now())
   updatedAt                         DateTime      @updatedAt

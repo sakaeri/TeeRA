@@ -1,0 +1,2 @@
+-- 請求書PDFの明細の並び順
+ALTER TABLE "Invoice" ADD COLUMN IF NOT EXISTS "lineOrder" JSONB NOT NULL DEFAULT '[]';

@@ -24,20 +24,37 @@ export function groupLabel(description: string) {
 // PDFの明細の載せ方：業務×単価ごと／スタッフ×業務×単価ごと／1件ずつ（以前に発行したもの）
 export type InvoiceLineLayout = "TASK" | "STAFF_TASK" | "DETAIL";
 
-export function layoutInvoiceLines<T extends GroupableInvoiceLine>(lines: T[], layout: InvoiceLineLayout): GroupableInvoiceLine[] {
-  if (layout === "DETAIL") return lines;
-  return groupInvoiceLines(lines, { byStaff: layout === "STAFF_TASK" });
+// PDFに載る1行。orderKeyは手で並べ替えた順を覚えておくための目印（月が変わっても同じ行なら同じ目印）。
+// DBのJSONに保存するので、\u0000を含まないようJSONの配列を文字列にしたものを使う
+export type InvoiceLayoutRow = GroupableInvoiceLine & { orderKey: string };
+
+export function layoutInvoiceLines<T extends GroupableInvoiceLine>(lines: T[], layout: InvoiceLineLayout, lineOrder?: unknown): InvoiceLayoutRow[] {
+  if (layout === "DETAIL") return lines.map((l, i) => ({ ...l, orderKey: `detail:${i}` }));
+  return applyLineOrder(groupInvoiceLines(lines, { byStaff: layout === "STAFF_TASK" }), lineOrder);
+}
+
+// 保存した並び順（目印の配列）どおりに並べる。並び順に無い行（その月に新しく出てきた行）は、元の順で後ろに付ける
+export function applyLineOrder<R extends { orderKey: string }>(rows: R[], lineOrder: unknown): R[] {
+  const order = Array.isArray(lineOrder) ? lineOrder.filter((k): k is string => typeof k === "string") : [];
+  if (order.length === 0) return rows;
+  const index = new Map(order.map((k, i) => [k, i] as const));
+  const known = rows.filter((r) => index.has(r.orderKey)).sort((a, b) => index.get(a.orderKey)! - index.get(b.orderKey)!);
+  return [...known, ...rows.filter((r) => !index.has(r.orderKey))];
 }
 
 // byStaff=trueなら「スタッフ ／ 業務」ごとにまとめ、スタッフ名順に並べる
-export function groupInvoiceLines<T extends GroupableInvoiceLine>(lines: T[], options: { byStaff?: boolean } = {}): GroupableInvoiceLine[] {
+export function groupInvoiceLines<T extends GroupableInvoiceLine>(lines: T[], options: { byStaff?: boolean } = {}): InvoiceLayoutRow[] {
   const byStaff = options.byStaff ?? false;
-  type Row = GroupableInvoiceLine & { count: number; grouped: boolean };
+  type Row = InvoiceLayoutRow & { count: number; grouped: boolean };
   const result: Row[] = [];
   const byKey = new Map<string, Row>();
+  // 手で追加した行は「内容」で見分ける（翌月に引き継いだ行も同じ目印になる）。同じ内容が何行もあれば何番目か
+  const customSeen = new Map<string, number>();
   for (const l of lines) {
     if (!l.shiftId) {
-      result.push({ ...l, count: 1, grouped: false });
+      const n = customSeen.get(l.description) ?? 0;
+      customSeen.set(l.description, n + 1);
+      result.push({ ...l, orderKey: JSON.stringify(["custom", l.description, n]), count: 1, grouped: false });
       continue;
     }
     const taskLabel = groupLabel(l.description);
@@ -50,7 +67,7 @@ export function groupInvoiceLines<T extends GroupableInvoiceLine>(lines: T[], op
       existing.count += 1;
       continue;
     }
-    const group = { shiftId: null, staffName: byStaff ? l.staffName : "", description: label, hours: l.hours, unit: l.unit ?? null, rate: l.rate, amount: l.amount, taxRatePercent: l.taxRatePercent, count: 1, grouped: true };
+    const group = { orderKey: JSON.stringify(["group", byStaff ? l.staffName : "", taskLabel, l.rate, l.taxRatePercent, l.unit ?? ""]), shiftId: null, staffName: byStaff ? l.staffName : "", description: label, hours: l.hours, unit: l.unit ?? null, rate: l.rate, amount: l.amount, taxRatePercent: l.taxRatePercent, count: 1, grouped: true };
     byKey.set(key, group);
     result.push(group);
   }

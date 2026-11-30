@@ -2,7 +2,7 @@
 
 import { CancellationFeeModal } from "@/components/company/CancellationFeeModal";
 import { formatQuantity, isQuantityUnit, QUANTITY_UNIT_LABEL } from "@/lib/quantityUnit";
-import { PdfLink } from "@/components/PdfLink";
+import { InvoicePreviewModal } from "@/components/company/InvoicePreviewModal";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
@@ -203,6 +203,7 @@ export function InvoiceEditor({
   const [regNumber, setRegNumber] = useState(invoice.invoiceRegistrationNumber);
   const [showIssueConfirm, setShowIssueConfirm] = useState(false);
   const [showAddLineModal, setShowAddLineModal] = useState(false);
+  const [showPreview, setShowPreview] = useState(false);
   // 押したらすぐ切り替わって見えるように、画面側でも持っておく
   const [groupLinesByTask, setGroupLinesByTask] = useState(invoice.groupLinesByTask);
   const [attachWorkRecord, setAttachWorkRecord] = useState(invoice.attachWorkRecord);
@@ -556,7 +557,7 @@ export function InvoiceEditor({
         <p className="mb-4 text-xs text-muted">
           {groupLinesByTask
             ? "業務と単価が同じシフトを1行にまとめ、時間（日給は日数）を合計して載せます。上の一覧は1件ずつのまま直せます。"
-            : "スタッフごとに、業務と単価が同じシフトを1行にまとめて載せます（スタッフ名順）。上の一覧は1件ずつのまま直せます。"}
+            : "スタッフごとに、業務と単価が同じシフトを1行にまとめて載せます。上の一覧は1件ずつのまま直せます。"}
         </p>
         <label className="flex items-center gap-2 text-sm">
           <input
@@ -573,9 +574,21 @@ export function InvoiceEditor({
           実績表を付ける（2ページ目以降に、この請求書に載ったシフトの日付・スタッフ・時間）
         </label>
         {isEditable ? (
-          <PdfLink sample href={`/api/invoices/${invoice.id}/pdf`} className="mt-4 inline-block text-sm font-semibold text-primary underline">
-            見本のPDFを見る
-          </PdfLink>
+          <div className="mt-4">
+            <button type="button" onClick={() => setShowPreview(true)} className="text-sm font-semibold text-primary underline">
+              見本のPDFを見る
+            </button>
+            <p className="mt-1 text-xs text-muted">見本で▲▼を押すと、PDFの明細の順番を変えられます。</p>
+          </div>
+        ) : null}
+        {showPreview ? (
+          <InvoicePreviewModal
+            invoiceId={invoice.id}
+            onClose={() => {
+              setShowPreview(false);
+              router.refresh();
+            }}
+          />
         ) : null}
 
         {isEditable ? (

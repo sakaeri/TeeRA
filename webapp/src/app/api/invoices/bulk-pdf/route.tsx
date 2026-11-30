@@ -67,6 +67,7 @@ export async function GET(request: Request) {
       accountHolderName: (snap.accountHolderName as string | null) ?? null,
       lines: snap.lines as InvoicePdfData["lines"],
       lineLayout: invoiceLineLayoutFromSnapshot(snap),
+      lineOrder: snap.lineOrder,
       brackets: snap.brackets as InvoicePdfData["brackets"],
       subtotalAll: snap.subtotalAll as number,
       taxAll: snap.taxAll as number,
