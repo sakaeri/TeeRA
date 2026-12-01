@@ -1,6 +1,8 @@
 "use client";
 
 import { RateRoundingPicker, roundingValue } from "@/components/company/RateRoundingPicker";
+import { RateOvertimeEditor } from "@/components/company/RateOvertimeEditor";
+import type { OvertimeRule } from "@/lib/overtime";
 
 import { BulkCompanyEntryModal, PastWorkModal } from "@/components/company/CompanyReportEntry";
 import { StatNumber } from "@/components/company/StatNumber";
@@ -29,6 +31,7 @@ import {
 import {
   addStaffTaskRateVersionAction,
   setStaffTaskRateRoundingAction,
+  setStaffTaskRateOvertimeAction,
   deleteStaffTaskRateAction,
   alignStaffRateNameAction,
   deleteStaffTaskRateVersionAction,
@@ -74,6 +77,8 @@ type StaffTaskRate = {
   currentWageType?: "HOURLY" | "DAILY" | "MONTHLY" | null;
   // 時給の時間の丸め（COMPANY＝会社の基本設定と同じ／CLIENT＝依頼主の同じ業務内容と同じ／CUSTOM）
   rounding?: { source: string; minutes: number | null; mode: string | null };
+  // 残業（null＝残業なし）
+  overtime?: OvertimeRule | null;
   // 単価の開始日より前の勤務（その分は基本給で計算されている）
   workedBeforeStart?: { count: number; earliest: string | null };
   // 取引先の業務内容（名前がずれている時に、そろえる先を選ぶ）
@@ -2141,6 +2146,16 @@ function StaffTaskRatesTab({
                       clientLabel={r.companyRelationshipId ? `${r.workplaceLabel}の同じ業務内容と同じ` : undefined}
                       onSave={async (v) => {
                         await setStaffTaskRateRoundingAction(r.id, v);
+                      }}
+                    />
+                  ) : null}
+                  {r.currentWageType === "HOURLY" || r.currentWageType === "DAILY" ? (
+                    <RateOvertimeEditor
+                      rule={r.overtime ?? null}
+                      employeeNote
+                      onSave={async (rule) => {
+                        await setStaffTaskRateOvertimeAction(r.id, rule);
+                        await onChanged();
                       }}
                     />
                   ) : null}

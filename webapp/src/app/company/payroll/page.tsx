@@ -137,6 +137,8 @@ export default async function PayrollPage({
       where: { companyId: membership.companyId, userId: staffUserId },
       select: { paidLeaveBalance: true, nextPaidLeaveGrantDate: true },
     });
+    // 残業の行がある勤務（勤務の行は残業の前までなので、「丸めて計算」は出さない）
+    const overtimeShiftIds = new Set(slip.lines.filter((l) => l.kind === "OVERTIME" && l.shiftId).map((l) => l.shiftId!));
     // 時給の行で、丸める前の実働（分）。丸めで時間が変わった行に「実働 7:53 を丸めて計算」と出す
     const rawMinutesByShift = new Map(
       (
@@ -156,7 +158,9 @@ export default async function PayrollPage({
         if (x.kind === "CUSTOM") return 0;
         const d = x.description.slice(0, 10).localeCompare(y.description.slice(0, 10));
         if (d !== 0) return d;
-        return (x.kind === "ALLOWANCE" || x.kind === "CANCEL_PAY" ? 1 : 0) - (y.kind === "ALLOWANCE" || y.kind === "CANCEL_PAY" ? 1 : 0);
+        // 同じ日：勤務 → 残業 → 手当・キャンセル補償
+        const sub = (k: string) => (k === "OVERTIME" ? 1 : k === "ALLOWANCE" || k === "CANCEL_PAY" ? 2 : 0);
+        return sub(x.kind) - sub(y.kind);
       }).map((l) => ({
         id: l.id,
         kind: l.kind,
@@ -165,7 +169,7 @@ export default async function PayrollPage({
         rate: l.rate,
         amount: l.amount,
         rawMinutes:
-          l.kind === "SHIFT" && l.shiftId && !l.description.includes("（日給）") && !l.isManuallyEdited
+          l.kind === "SHIFT" && l.shiftId && !l.description.includes("（日給）") && !l.isManuallyEdited && !overtimeShiftIds.has(l.shiftId)
             ? (rawMinutesByShift.get(l.shiftId) ?? null)
             : null,
       })),
@@ -244,7 +248,7 @@ export default async function PayrollPage({
           ...l,
           // 手当の行は「2026-11-18 帯同手当」のまま
           label:
-            l.kind === "ALLOWANCE" || l.kind === "CANCEL_PAY"
+            l.kind === "ALLOWANCE" || l.kind === "CANCEL_PAY" || l.kind === "OVERTIME"
               ? l.description
               : `${l.description.slice(0, 10)} ${workLineLabel(l.description, openedWorkplaces.get(l.shiftId) ?? null, openedInvoice.showWorkplace)}`,
           isDaily: l.description.endsWith("（日給）"),

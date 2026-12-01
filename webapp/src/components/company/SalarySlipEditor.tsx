@@ -149,11 +149,13 @@ export function SalarySlipEditor({
                   ) : null}
                   {/* 手当は勤務に付けたものから入るので、ここでは直さない（業務報告の詳細で付け外しする） */}
                   {l.kind === "ALLOWANCE" ? <span className="ml-1 rounded bg-accent/15 px-1 text-[10px] text-accent">手当</span> : null}
+                  {/* 残業は単価の「残業あり」から自動で入る（直す時は単価の残業の設定か、勤務の時間を直す） */}
+                  {l.kind === "OVERTIME" ? <span className="ml-1 rounded bg-indigo-50 px-1 text-[10px] text-indigo-700">残業</span> : null}
                   {/* キャンセル補償は、キャンセル料の確認の画面で決めた額（または依頼主のキャンセル規定）から入る */}
                   {l.kind === "CANCEL_PAY" ? <span className="ml-1 rounded bg-orange-100 px-1 text-[10px] text-orange-700">キャンセル</span> : null}
                 </td>
                 <td className="py-1">
-                  {isEditable && l.kind !== "ALLOWANCE" && l.kind !== "CANCEL_PAY" ? (
+                  {isEditable && l.kind !== "ALLOWANCE" && l.kind !== "CANCEL_PAY" && l.kind !== "OVERTIME" ? (
                     <input
                       type="number"
                       defaultValue={l.hours}
@@ -167,7 +169,7 @@ export function SalarySlipEditor({
                   )}
                 </td>
                 <td className="py-1">
-                  {isEditable && l.kind !== "ALLOWANCE" && l.kind !== "CANCEL_PAY" ? (
+                  {isEditable && l.kind !== "ALLOWANCE" && l.kind !== "CANCEL_PAY" && l.kind !== "OVERTIME" ? (
                     <input
                       type="number"
                       defaultValue={l.rate}
@@ -182,7 +184,7 @@ export function SalarySlipEditor({
                 </td>
                 <td className="py-1">{l.amount}円</td>
                 <td className="py-1 text-right">
-                  {isEditable && l.kind !== "ALLOWANCE" ? (
+                  {isEditable && l.kind !== "ALLOWANCE" && l.kind !== "OVERTIME" ? (
                     <button
                       type="button"
                       onClick={() => startTransition(() => deleteLineAction(l.id))}

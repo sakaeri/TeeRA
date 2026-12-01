@@ -542,6 +542,11 @@ model CompanyPlacementRate {
   // 時給の時間の丸め（請求）。null＝依頼主の設定と同じ
   roundingMinutes          Int?
   roundingMode             TimeRoundingMode?
+  // 残業：overtimeAfterMinutes（1日の実働がこれを超えた分）を、overtimeHourly（時給◯円）か overtimePercent（◯%増し）で計算する。
+  // null＝残業なし（今まで通り同じ単価）
+  overtimeAfterMinutes  Int?
+  overtimePercent       Int?
+  overtimeHourly        Int?
   // 業務内容ごとのキャンセル規定（例外）。cancelRuleOverride=falseの間は
   // 下の項目は使わず、依頼主共通の規定（ClientCancelRule）に従う。
   // 締切は「勤務日のN日前のHH:MM（JST）」で表す（0日前＝勤務日当日）。
@@ -686,6 +691,11 @@ model StaffTaskRate {
   roundingSource        String   @default("COMPANY")
   roundingMinutes       Int?
   roundingMode          TimeRoundingMode?
+  // 残業：overtimeAfterMinutes（1日の実働がこれを超えた分）を、overtimeHourly（時給◯円）か overtimePercent（◯%増し）で計算する。
+  // null＝残業なし（今まで通り同じ単価）
+  overtimeAfterMinutes  Int?
+  overtimePercent       Int?
+  overtimeHourly        Int?
 
   company             Company                @relation(fields: [companyId], references: [id], onDelete: Cascade)
   staff               User                   @relation(fields: [staffUserId], references: [id], onDelete: Cascade)
@@ -1356,6 +1366,7 @@ enum SalarySlipLineKind {
   CUSTOM
   ALLOWANCE
   CANCEL_PAY
+  OVERTIME
 }
 
 model SalarySlipLine {

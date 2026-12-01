@@ -1,4 +1,5 @@
 import "server-only";
+import { overtimeRuleFrom } from "@/lib/overtime";
 import { deleteNoteAttachmentFiles, validateNoteAttachments } from "@/lib/domain/noteAttachments";
 import { noteAttachmentView, type NoteAttachmentInput } from "@/lib/noteAttachments";
 import { randomBytes } from "node:crypto";
@@ -544,6 +545,8 @@ export async function getStaffMonthDetail(params: {
         currentWageType: current?.wageType ?? null,
         // 時給の時間の丸め（COMPANY＝会社の基本設定と同じ／CLIENT＝依頼主の同じ業務内容と同じ／CUSTOM）
         rounding: { source: r.roundingSource, minutes: r.roundingMinutes, mode: r.roundingMode },
+        // 残業（null＝残業なし）
+        overtime: overtimeRuleFrom(r),
         // 単価の開始日より前の勤務（基本給で計算されている分）
         workedBeforeStart: workedBeforeStart(r),
         // 取引先の業務内容（名前がずれている時に、そろえる先を選べるように）
