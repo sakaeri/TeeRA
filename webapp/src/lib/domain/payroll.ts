@@ -240,6 +240,8 @@ export type UnresolvedSalaryShift = {
   companyRelationshipId: string | null;
   rateId: string | null;
   rateStartsFrom: string | null;
+  // 勤務先の名前（「●●のA業務は基本給と同じでいいですか？」）
+  workplaceName?: string;
 };
 
 // kind="ALLOWANCE"は勤務に付けた手当の行（description＝「YYYY-MM-DD 手当の名前」、hours＝1、rate＝金額）
@@ -363,7 +365,14 @@ export async function computeApprovedWorkLines(params: {
       approvalStatus: "APPROVED",
       shift: { companyId: params.companyId, date: { gte: start, lt: end } },
     },
-    include: { shift: { include: { allowances: { include: { allowance: { select: { name: true } } }, orderBy: { createdAt: "asc" } } } } },
+    include: {
+      shift: {
+        include: {
+          allowances: { include: { allowance: { select: { name: true } } }, orderBy: { createdAt: "asc" } },
+          companyRelationship: { select: { proxyName: true, clientCompany: { select: { name: true } } } },
+        },
+      },
+    },
   });
 
   const contracts = await contractsWithWageVersions(params.companyId, params.staffUserId);
@@ -414,15 +423,19 @@ export async function computeApprovedWorkLines(params: {
     // 有効だった契約・バージョン）にフォールバックする。
     const candidateRows = effectiveTaskName ? taskRateRowsByName.get(effectiveTaskName) : undefined;
     const matchedRow = candidateRows ? pickStaffTaskRate(candidateRows, r.shift.companyRelationshipId) : null;
-    // 土曜・日曜・祝日の勤務は、土日祝の単価が設定されていればそちらを使う
-    // （雇用契約の基本給には土日祝の区別は無い）
-    const matchedWage = matchedRow
-      ? resolveRateVersion(matchedRow.versions, r.shift.date, {
-          weekendOrHoliday: isWeekendOrHoliday(r.shift.date.toISOString().slice(0, 10)),
-        })
-      : null;
     const baseContract = pickContractForDate(contracts, r.shift.date);
     const baseWageVersion = baseContract ? resolveContractWageVersion(baseContract.wageVersions, r.shift.date) : null;
+    // 土曜・日曜・祝日の勤務は、土日祝の単価が設定されていればそちらを使う
+    // （雇用契約の基本給には土日祝の区別は無い）。「基本給と同じ」の単価は、その日の基本給を使う
+    const matchedWage = matchedRow
+      ? matchedRow.followsBaseWage
+        ? baseContract && baseWageVersion
+          ? { wageType: baseContract.template.wageType, amount: baseWageVersion.wageAmount, isHolidayRate: false }
+          : null
+        : resolveRateVersion(matchedRow.versions, r.shift.date, {
+            weekendOrHoliday: isWeekendOrHoliday(r.shift.date.toISOString().slice(0, 10)),
+          })
+      : null;
     if (!matchedWage && !baseWageVersion) continue;
     // 業務内容は指定されているのに、その業務内容専用のスタッフ単価が
     // 無くて基本給にフォールバックしたケースは、単価の設定漏れの可能性が
@@ -433,7 +446,9 @@ export async function computeApprovedWorkLines(params: {
     const isBaseContractTask = effectiveTaskName != null && effectiveTaskName === baseContract?.template.jobDescription;
     // 個別単価を「終了」にしている場合も、意図して基本給に戻したので警告しない
     const rateEnded = matchedRow ? isRateEndedAt(matchedRow.versions, r.shift.date) : false;
-    if (!matchedWage && baseWageVersion && effectiveTaskName && !isBaseContractTask && !rateEnded) {
+    // 依頼主の現場の勤務は、雇用契約の業務内容と同じ名前でも「基本給と同じでいいか」を必ず聞く
+    const asked = Boolean(r.shift.companyRelationshipId) || !isBaseContractTask;
+    if (!matchedWage && baseWageVersion && effectiveTaskName && asked && !rateEnded) {
       const firstFrom = matchedRow ? firstPricedEffectiveFrom(matchedRow.versions) : null;
       unresolved.push({
         shiftId: r.shiftId,
@@ -444,6 +459,9 @@ export async function computeApprovedWorkLines(params: {
         companyRelationshipId: r.shift.companyRelationshipId,
         rateId: matchedRow?.id ?? null,
         rateStartsFrom: firstFrom && firstFrom > r.shift.date ? firstFrom.toISOString().slice(0, 10) : null,
+        workplaceName: r.shift.companyRelationship
+          ? (r.shift.companyRelationship.clientCompany?.name ?? r.shift.companyRelationship.proxyName ?? "依頼主")
+          : "社内",
       });
     }
     const wage = matchedWage ?? {
@@ -610,24 +628,31 @@ export async function regenerateShiftLines(params: { companyId: string; staffUse
     });
   });
 
-  // 「基本給のままでいい」にした業務内容は、単価未設定の案内に出さない
-  const membership = await prisma.companyMembership.findFirst({
-    where: { companyId: params.companyId, userId: params.staffUserId },
-    select: { baseWageTaskNames: true },
-  });
-  const baseWageTaskNames = new Set(Array.isArray(membership?.baseWageTaskNames) ? (membership.baseWageTaskNames as string[]) : []);
-  return { slip, unresolved: unresolved.filter((u) => !baseWageTaskNames.has(u.taskName)), invoicedCount };
+  // 「基本給と同じ」にした勤務先×業務内容は単価の行があるので、ここには出てこない
+  return { slip, unresolved, invoicedCount };
 }
 
 // 単価未設定の案内の「基本給のままでいい（次から聞かない）」：このスタッフのこの業務内容は基本給で計算すると覚える
-export async function acknowledgeBaseWageTaskNames(companyId: string, staffUserId: string, taskNames: string[]) {
-  const membership = await prisma.companyMembership.findFirstOrThrow({
-    where: { companyId, userId: staffUserId },
-    select: { id: true, baseWageTaskNames: true },
-  });
-  const current = Array.isArray(membership.baseWageTaskNames) ? (membership.baseWageTaskNames as string[]) : [];
-  const next = [...new Set([...current, ...taskNames.map((t) => t.trim()).filter(Boolean)])];
-  await prisma.companyMembership.update({ where: { id: membership.id }, data: { baseWageTaskNames: next } });
+export async function setFollowsBaseWage(params: {
+  companyId: string;
+  staffUserId: string;
+  items: { taskName: string; companyRelationshipId: string | null }[];
+}) {
+  for (const it of params.items) {
+    const taskName = String(it.taskName ?? "").trim();
+    if (!taskName) continue;
+    const companyRelationshipId = it.companyRelationshipId || null;
+    const existing = await prisma.staffTaskRate.findFirst({
+      where: { companyId: params.companyId, staffUserId: params.staffUserId, taskName, companyRelationshipId },
+    });
+    if (existing) {
+      await prisma.staffTaskRate.update({ where: { id: existing.id }, data: { followsBaseWage: true } });
+    } else {
+      await prisma.staffTaskRate.create({
+        data: { companyId: params.companyId, staffUserId: params.staffUserId, taskName, companyRelationshipId, followsBaseWage: true },
+      });
+    }
+  }
 }
 
 // 業務委託のスタッフが請求書に入れた勤務（提出済み・承認済み。差し戻されたら外れる）。

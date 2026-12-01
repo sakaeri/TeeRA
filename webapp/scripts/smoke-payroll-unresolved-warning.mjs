@@ -112,25 +112,29 @@ try {
   await admin.goto(`http://localhost:3000/company/payroll?month=${thisMonth}&staff=${staffUserId}`);
   await admin.waitForTimeout(500);
   let body = await admin.textContent("body");
-  log("warning box shown for unresolved task rate", body.includes("業務内容の単価が決まらず、基本給で計算している勤務があります"));
-  log("理由（まだ登録されていない）と勤務日が出る", body.includes("「警告確認業務」の単価がまだ登録されていません") && body.includes(`${Number(shiftDate.slice(5, 7))}/${Number(shiftDate.slice(8, 10))}`));
-  log("その場で直す「単価を入れる」ボタンがある", (await admin.getByTestId("rate-fix-group").getByRole("button", { name: "単価を入れる" }).count()) === 1);
+  log("warning box shown for unresolved task rate", body.includes("単価が決まっていない勤務があります"));
+  log("理由（まだ登録されていない）と勤務日が出る", body.includes("「警告確認業務」は、基本給と同じでいいですか？") && body.includes(`${Number(shiftDate.slice(5, 7))}/${Number(shiftDate.slice(8, 10))}`));
+  log(
+    "その場で決める「基本給と同じにする」「単価を入れる」ボタンがある",
+    (await admin.getByTestId("rate-fix-group").getByRole("button", { name: "単価を入れる" }).count()) === 1 &&
+      (await admin.getByTestId("rate-fix-group").getByRole("button", { name: "基本給と同じにする" }).count()) === 1,
+  );
 
   const rateInputValue = await admin.locator("table input[type=number]").nth(1).inputValue();
   log("shift line still auto-generated at base wage (1000)", rateInputValue === "1000");
 
-  // 「基本給のままでいい（次から聞かない）」を押すと、この業務内容の案内は出なくなる
-  await admin.getByTestId("acknowledge-base-wage").click();
-  await admin.waitForTimeout(800);
+  // 「基本給と同じにする」を押すと、この勤務先×業務内容は「基本給と同じ」の単価になり、案内は出なくなる
+  await admin.getByTestId("rate-fix-group").getByRole("button", { name: "基本給と同じにする" }).click();
+  await admin.waitForTimeout(1200);
   await admin.reload();
   await admin.waitForTimeout(500);
-  log("「基本給のままでいい」で、この業務内容の案内が出なくなる", !(await admin.textContent("body")).includes("業務内容の単価が決まらず"));
+  log("「基本給と同じにする」で、この業務内容の案内が出なくなる", !(await admin.textContent("body")).includes("単価が決まっていない勤務があります"));
   log(
-    "スタッフごとに業務内容を覚える",
-    psql(`select "baseWageTaskNames"::text from "CompanyMembership" where "userId"='${staffUserId}';`).includes("警告確認業務"),
+    "スタッフの単価として「基本給と同じ」が登録される",
+    psql(`select "followsBaseWage"::text from "StaffTaskRate" where "staffUserId"='${staffUserId}' and "taskName"='警告確認業務';`) === "true",
   );
-  // 以降の確認（単価を登録すると案内が消える）のため、覚えたものを戻す
-  psql(`update "CompanyMembership" set "baseWageTaskNames"='[]' where "userId"='${staffUserId}';`);
+  // 以降の確認（単価を登録すると案内が消える）のため、元に戻す
+  psql(`update "StaffTaskRate" set "followsBaseWage"=false where "staffUserId"='${staffUserId}' and "taskName"='警告確認業務';`);
 
   // シフト作成時に業務内容名だけのスタブ行(StaffTaskRate)は自動生成されるが
   // （依頼主の単価タブと同じ設計）、単価バージョンはまだ0件のはず
@@ -148,8 +152,8 @@ try {
   await staffPanel.getByRole("button", { name: "業務内容単価", exact: true }).click();
   // 単価未設定のまま自動で登録された行があるので、その行の「単価を変更」から単価を入れる
   // （「＋業務内容を追加」には、このスタッフに既にある業務内容は出さない）
-  // （単価の入っていない行は「▼ 単価が入っていない業務内容」にたたまれているので、開いて「単価を入れる」）
-  await staffPanel.getByTestId("unpriced-rates").getByRole("button", { name: /単価が入っていない業務内容/ }).click();
+  // （単価の入っていない行は「▼ 単価が決まっていない業務内容」にたたまれているので、開いて「単価を入れる」）
+  await staffPanel.getByTestId("unpriced-rates").getByRole("button", { name: /単価が決まっていない業務内容/ }).click();
   await staffPanel.getByTestId("unpriced-rates").locator("div", { hasText: "警告確認業務" }).last().getByRole("button", { name: "単価を入れる" }).click();
   const amendModal = admin.locator("div.fixed.inset-0.z-40").last();
   await amendModal.locator('input[placeholder="金額"]').fill("1500");
@@ -166,7 +170,7 @@ try {
   await admin.goto(`http://localhost:3000/company/payroll?month=${thisMonth}&staff=${staffUserId}`);
   await admin.waitForTimeout(500);
   body = await admin.textContent("body");
-  log("warning is gone now that the task rate is set", !body.includes("業務内容の単価が決まらず"));
+  log("warning is gone now that the task rate is set", !body.includes("単価が決まっていない勤務があります"));
 
   const updatedRateInputValue = await admin.locator("table input[type=number]").nth(1).inputValue();
   log("shift line now recalculated at the new task rate (1500)", updatedRateInputValue === "1500");

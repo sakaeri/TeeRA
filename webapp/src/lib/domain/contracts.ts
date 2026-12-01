@@ -777,6 +777,8 @@ export async function addStaffTaskRateVersion(params: {
     taskName: params.taskName,
     companyRelationshipId: params.companyRelationshipId,
   });
+  // 単価を入れたら「基本給と同じ」はやめる（入れた単価で計算する）
+  if (rate.followsBaseWage) await prisma.staffTaskRate.update({ where: { id: rate.id }, data: { followsBaseWage: false } });
   return prisma.staffTaskRateVersion.create({
     data: {
       staffTaskRateId: rate.id,

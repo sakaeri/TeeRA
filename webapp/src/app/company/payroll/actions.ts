@@ -21,7 +21,7 @@ import {
   type DeductionItem,
   setSalarySlipGroupShiftLines,
   setSalarySlipShowWorkplace,
-  acknowledgeBaseWageTaskNames,
+  setFollowsBaseWage,
   restoreExcludedSalaryShift,
   deleteDraftSalarySlip,
   cancelSalarySlipRevision,
@@ -234,9 +234,20 @@ export async function hideSalarySlipIssueAction(salarySlipId: string, issueId: s
   revalidatePath("/company/payroll");
 }
 
-// 単価未設定の案内で「基本給のままでいい（次から聞かない）」
-export async function acknowledgeBaseWageTaskNamesAction(salarySlipId: string, taskNames: string[]) {
-  const { slip } = await assertAccess(salarySlipId);
-  await acknowledgeBaseWageTaskNames(slip.companyId, slip.staffUserId, Array.isArray(taskNames) ? taskNames.map(String) : []);
+// 「●●のA業務は基本給と同じでいいですか？」→［基本給と同じにする］：その勤務先×業務内容のスタッフの単価を「基本給と同じ」にする
+export async function setFollowsBaseWageAction(staffUserId: string, items: { taskName: string; companyRelationshipId: string | null }[]) {
+  const { membership } = await requireCompanyAdminOrEditor();
+  if (!canManageAny(membership, await getStaffTeamIds(staffUserId))) throw new Error("forbidden");
+  const staff = await prisma.companyMembership.findFirst({ where: { companyId: membership.companyId, userId: staffUserId } });
+  if (!staff) throw new Error("forbidden");
+  const list = (Array.isArray(items) ? items : []).map((i) => ({ taskName: String(i.taskName), companyRelationshipId: i.companyRelationshipId ? String(i.companyRelationshipId) : null }));
+  for (const it of list) {
+    if (it.companyRelationshipId) {
+      const rel = await prisma.companyRelationship.findFirst({ where: { id: it.companyRelationshipId, agencyCompanyId: membership.companyId } });
+      if (!rel) throw new Error("forbidden");
+    }
+  }
+  await setFollowsBaseWage({ companyId: membership.companyId, staffUserId, items: list });
   revalidatePath("/company/payroll");
+  revalidatePath("/company/roster");
 }

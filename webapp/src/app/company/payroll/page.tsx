@@ -109,6 +109,7 @@ export default async function PayrollPage({
       companyRelationshipId: string | null;
       rateId: string | null;
       rateStartsFrom: string | null;
+      workplaceName?: string;
     }[];
     invoicedShiftCount: number;
     excludedShifts: Awaited<ReturnType<typeof listExcludedSalaryShifts>>;
