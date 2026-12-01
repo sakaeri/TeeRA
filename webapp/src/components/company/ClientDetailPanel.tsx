@@ -6,6 +6,8 @@ import { StatNumber } from "@/components/company/StatNumber";
 import { CLOSING_DAY_OPTIONS, closingDayLabel } from "@/lib/closingPeriod";
 import { ROUNDING_MODE_LABEL, ROUNDING_UNIT_OPTIONS, roundingLabel, type TimeRoundingMode } from "@/lib/timeRounding";
 import { RateRoundingPicker, roundingValue } from "@/components/company/RateRoundingPicker";
+import { RateOvertimeEditor } from "@/components/company/RateOvertimeEditor";
+import type { OvertimeRule } from "@/lib/overtime";
 import { NoteAttachmentList, NoteAttachmentPicker } from "@/components/NoteAttachments";
 import type { NoteAttachmentInput, NoteAttachmentView } from "@/lib/noteAttachments";
 import { useEffect, useState, useTransition } from "react";
@@ -36,6 +38,7 @@ import {
   deletePlacementTaskNameAction,
   setPlacementCancelRuleAction,
   setPlacementRateRoundingAction,
+  setPlacementRateOvertimeAction,
   setClientCancelRuleAction,
   clearPlacementCancelRuleAction,
 } from "@/app/company/contracts/actions";
@@ -65,6 +68,8 @@ type PlacementRate = {
   currentWageType?: "HOURLY" | "DAILY" | "MONTHLY" | null;
   // 時給の時間の丸め（null＝依頼主の設定と同じ）
   rounding?: { minutes: number; mode: string } | null;
+  // 残業（null＝残業なし）
+  overtime?: OvertimeRule | null;
   versions: { id: string; label: string; effectiveFrom: string }[];
   // 業務内容ごとの例外（nullなら依頼主共通の規定に従う）
   cancelRule: CancelRule | null;
@@ -1475,6 +1480,15 @@ function PlacementRatesTab({
                 inheritLabel="依頼主の設定と同じ（設定タブ）"
                 onSave={async (v) => {
                   await setPlacementRateRoundingAction(r.id, v);
+                }}
+              />
+            ) : null}
+            {r.currentWageType === "HOURLY" || r.currentWageType === "DAILY" ? (
+              <RateOvertimeEditor
+                rule={r.overtime ?? null}
+                onSave={async (rule) => {
+                  await setPlacementRateOvertimeAction(r.id, rule);
+                  await onChanged();
                 }}
               />
             ) : null}

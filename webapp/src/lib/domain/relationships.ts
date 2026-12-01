@@ -1,5 +1,6 @@
 import "server-only";
 import { normalizeRounding } from "@/lib/timeRounding";
+import { overtimeRuleFrom } from "@/lib/overtime";
 import { normalizeClosingDay } from "@/lib/closingPeriod";
 import { deleteNoteAttachmentFiles, validateNoteAttachments } from "@/lib/domain/noteAttachments";
 import { noteAttachmentView, type NoteAttachmentInput } from "@/lib/noteAttachments";
@@ -590,6 +591,8 @@ export async function getClientMonthDetail(params: {
         currentWageType: current?.wageType ?? null,
         // 時給の時間の丸め（null＝依頼主の設定と同じ）
         rounding: r.roundingMinutes != null ? { minutes: r.roundingMinutes, mode: r.roundingMode ?? "DOWN" } : null,
+        // 残業（null＝残業なし）
+        overtime: overtimeRuleFrom(r),
         // 業務内容ごとの例外（falseなら依頼主共通の規定に従う）
         cancelRule: r.cancelRuleOverride ? serializeCancelRule(r) : null,
         // 最初に登録した単価も含めて全部出す

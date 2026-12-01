@@ -773,3 +773,41 @@ export async function setStaffTaskRateRoundingAction(staffTaskRateId: string, va
   revalidatePath("/company/roster");
   revalidatePath("/company/payroll");
 }
+
+function normalizeOvertime(rule: { afterMinutes: number; percent: number | null; hourly: number | null } | null) {
+  if (!rule) return { overtimeAfterMinutes: null, overtimePercent: null, overtimeHourly: null };
+  const after = Math.round(Number(rule.afterMinutes));
+  const percent = rule.percent != null ? Math.round(Number(rule.percent)) : null;
+  const hourly = rule.hourly != null ? Math.round(Number(rule.hourly)) : null;
+  if (!(after > 0 && after <= 1440) || (percent == null && hourly == null) || (percent != null && !(percent > 0 && percent <= 500)) || (hourly != null && !(hourly > 0))) {
+    throw new Error("invalid_overtime");
+  }
+  return { overtimeAfterMinutes: after, overtimePercent: hourly != null ? null : percent, overtimeHourly: hourly };
+}
+
+// 依頼主の業務内容の単価の残業（請求）。null＝残業なし
+export async function setPlacementRateOvertimeAction(
+  placementRateId: string,
+  rule: { afterMinutes: number; percent: number | null; hourly: number | null } | null,
+) {
+  const { membership } = await requireCompanyAdminOrEditor();
+  const rate = await prisma.companyPlacementRate.findFirstOrThrow({ where: { id: placementRateId, companyId: membership.companyId } });
+  const clientTeamIds = rate.companyRelationshipId ? await getClientTeamIds(rate.companyRelationshipId) : [];
+  if (!canManageAny(membership, clientTeamIds)) throw new Error("forbidden");
+  await prisma.companyPlacementRate.update({ where: { id: rate.id }, data: normalizeOvertime(rule) });
+  revalidatePath("/company/roster");
+  revalidatePath("/company/invoices");
+}
+
+// スタッフの業務内容の単価の残業（給料）。null＝残業なし
+export async function setStaffTaskRateOvertimeAction(
+  staffTaskRateId: string,
+  rule: { afterMinutes: number; percent: number | null; hourly: number | null } | null,
+) {
+  const { membership } = await requireCompanyAdminOrEditor();
+  const rate = await prisma.staffTaskRate.findFirstOrThrow({ where: { id: staffTaskRateId, companyId: membership.companyId } });
+  if (!canManageAny(membership, await getStaffTeamIds(rate.staffUserId))) throw new Error("forbidden");
+  await prisma.staffTaskRate.update({ where: { id: rate.id }, data: normalizeOvertime(rule) });
+  revalidatePath("/company/roster");
+  revalidatePath("/company/payroll");
+}

@@ -1,6 +1,7 @@
 import "server-only";
 import { normalizeRounding, roundWorkedMinutes, type TimeRounding } from "@/lib/timeRounding";
 import { clientTaskRounding } from "@/lib/domain/invoicing";
+import { overtimeHourlyRate, overtimeHours, overtimeRuleFrom } from "@/lib/overtime";
 import { closingPeriod } from "@/lib/closingPeriod";
 import { prisma } from "@/lib/prisma";
 import { postLedgerEntry } from "@/lib/domain/wallet";
@@ -131,7 +132,7 @@ export function buildSalarySlipPdfLines(
     .sort((a, b) => dateOf(a.description).localeCompare(dateOf(b.description)));
 
   for (const line of ordered) {
-    if (line.kind === "ALLOWANCE" || line.kind === "CANCEL_PAY") continue;
+    if (line.kind === "ALLOWANCE" || line.kind === "CANCEL_PAY" || line.kind === "OVERTIME") continue;
     if (line.kind !== "SHIFT" || !line.shiftId) {
       result.push({ description: line.description, hours: line.hours, rate: line.rate, amount: line.amount });
       continue;
@@ -155,6 +156,25 @@ export function buildSalarySlipPdfLines(
     } else {
       const fresh: SalarySlipPdfLine = { description: label, hours: line.hours, rate: line.rate, amount: line.amount, unit: isDaily ? "DAY" : "HOUR" };
       grouped.set(key, fresh);
+      result.push(fresh);
+    }
+  }
+  // 残業の行は「残業（業務内容）」×時給でまとめる（数量＝時間）
+  const groupedOvertime = new Map<string, SalarySlipPdfLine>();
+  for (const line of ordered.filter((l) => l.kind === "OVERTIME")) {
+    const name = line.description.replace(/^\d{4}-\d{2}-\d{2} /, "");
+    if (!groupShiftLines) {
+      result.push({ description: line.description, hours: line.hours, rate: line.rate, amount: line.amount, unit: "HOUR" });
+      continue;
+    }
+    const key = `${name}__${line.rate}`;
+    const existing = groupedOvertime.get(key);
+    if (existing) {
+      existing.hours = Math.round((existing.hours + line.hours) * 100) / 100;
+      existing.amount += line.amount;
+    } else {
+      const fresh: SalarySlipPdfLine = { description: name, hours: line.hours, rate: line.rate, amount: line.amount, unit: "HOUR" };
+      groupedOvertime.set(key, fresh);
       result.push(fresh);
     }
   }
@@ -224,7 +244,8 @@ export type UnresolvedSalaryShift = {
 
 // kind="ALLOWANCE"は勤務に付けた手当の行（description＝「YYYY-MM-DD 手当の名前」、hours＝1、rate＝金額）
 // kind="CANCEL_PAY"はキャンセルになった勤務のキャンセル補償（description＝「YYYY-MM-DD キャンセル補償（業務内容）」）
-export type ComputedWorkLine = { shiftId: string; description: string; hours: number; rate: number; amount: number; kind?: "ALLOWANCE" | "CANCEL_PAY" };
+// kind="OVERTIME"は残業の行（description＝「YYYY-MM-DD 残業（業務内容）」、hours＝残業の時間、rate＝残業の時給）
+export type ComputedWorkLine = { shiftId: string; description: string; hours: number; rate: number; amount: number; kind?: "ALLOWANCE" | "CANCEL_PAY" | "OVERTIME" };
 
 export function isAllowanceLine(l: { kind?: string }) {
   return l.kind === "ALLOWANCE";
@@ -232,6 +253,15 @@ export function isAllowanceLine(l: { kind?: string }) {
 
 export function isCancelPayLine(l: { kind?: string }) {
   return l.kind === "CANCEL_PAY";
+}
+
+export function isOvertimeLine(l: { kind?: string }) {
+  return l.kind === "OVERTIME";
+}
+
+// 勤務ごとに自動で作り直す行（手当・キャンセル補償・残業）
+function isAutoExtraLine(l: { kind?: string }) {
+  return l.kind === "ALLOWANCE" || l.kind === "CANCEL_PAY" || l.kind === "OVERTIME";
 }
 
 // 勤務の行（手当・キャンセル補償ではない行）
@@ -441,16 +471,33 @@ export async function computeApprovedWorkLines(params: {
         lineRounding = clientRoundingCache.get(key)!;
       }
     }
-    const lineHours = isHourly ? Math.round((roundWorkedMinutes(r.computedMinutes, lineRounding) / 60) * 100) / 100 : 1;
+    const roundedMinutes = roundWorkedMinutes(r.computedMinutes, lineRounding);
+    // 残業：スタッフの単価に「残業あり」があれば、超えた分を別の行にする（基本給のままの勤務には付けない）
+    const otRule = matchedWage && matchedRow ? overtimeRuleFrom(matchedRow) : null;
+    const otHours = otRule ? overtimeHours(otRule, roundedMinutes) : 0;
+    const baseMinutes = otHours > 0 && otRule ? otRule.afterMinutes : roundedMinutes;
+    const lineHours = isHourly ? Math.round((baseMinutes / 60) * 100) / 100 : 1;
     const rate = wage.amount;
     const taskLabel = `${effectiveTaskName ? `（${effectiveTaskName}）` : ""}${wage.isHolidayRate ? "（土日祝）" : ""}`;
+    const dateStr = r.shift.date.toISOString().slice(0, 10);
     lines.push({
       shiftId: r.shiftId,
-      description: `${r.shift.date.toISOString().slice(0, 10)} 勤務${taskLabel}${isHourly ? "" : "（日給）"}`,
+      description: `${dateStr} 勤務${taskLabel}${isHourly ? "" : "（日給）"}`,
       hours: lineHours,
       rate,
       amount: Math.round(lineHours * rate),
     });
+    if (otRule && otHours > 0) {
+      const otRate = overtimeHourlyRate(otRule, isHourly ? "HOURLY" : "DAILY", rate);
+      lines.push({
+        shiftId: r.shiftId,
+        kind: "OVERTIME",
+        description: `${dateStr} 残業${taskLabel}`,
+        hours: otHours,
+        rate: otRate,
+        amount: Math.round(otHours * otRate),
+      });
+    }
   }
   return { lines: [...lines, ...cancelPayLines], unresolved, hasContract: true };
 }
@@ -503,13 +550,13 @@ export async function regenerateShiftLines(params: { companyId: string; staffUse
   await prisma.$transaction(async (tx) => {
     // 雇用契約が無いスタッフは自動計上できない。
     if (!hasContract) {
-      await tx.salarySlipLine.deleteMany({ where: { salarySlipId: slip.id, kind: { in: ["SHIFT", "ALLOWANCE", "CANCEL_PAY"] } } });
+      await tx.salarySlipLine.deleteMany({ where: { salarySlipId: slip.id, kind: { in: ["SHIFT", "ALLOWANCE", "CANCEL_PAY", "OVERTIME"] } } });
       return;
     }
 
     // 手当・キャンセル補償の行は手で直せないので、毎回作り直す
-    await tx.salarySlipLine.deleteMany({ where: { salarySlipId: slip.id, kind: { in: ["ALLOWANCE", "CANCEL_PAY"] } } });
-    for (const line of lines.filter((l) => isAllowanceLine(l) || isCancelPayLine(l))) {
+    await tx.salarySlipLine.deleteMany({ where: { salarySlipId: slip.id, kind: { in: ["ALLOWANCE", "CANCEL_PAY", "OVERTIME"] } } });
+    for (const line of lines.filter(isAutoExtraLine)) {
       await tx.salarySlipLine.create({
         data: {
           salarySlipId: slip.id,
@@ -970,8 +1017,8 @@ export async function restoreExcludedSalaryShift(salarySlipId: string, shiftId: 
       });
     }
     // その勤務の手当・キャンセル補償も戻す
-    await tx.salarySlipLine.deleteMany({ where: { salarySlipId: slip.id, shiftId, kind: { in: ["ALLOWANCE", "CANCEL_PAY"] } } });
-    for (const a of lines.filter((l) => l.shiftId === shiftId && (isAllowanceLine(l) || isCancelPayLine(l)))) {
+    await tx.salarySlipLine.deleteMany({ where: { salarySlipId: slip.id, shiftId, kind: { in: ["ALLOWANCE", "CANCEL_PAY", "OVERTIME"] } } });
+    for (const a of lines.filter((l) => l.shiftId === shiftId && isAutoExtraLine(l))) {
       await tx.salarySlipLine.create({
         data: { salarySlipId: slip.id, shiftId, kind: a.kind!, description: a.description, hours: a.hours, rate: a.rate, amount: a.amount },
       });

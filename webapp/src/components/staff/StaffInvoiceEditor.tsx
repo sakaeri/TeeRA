@@ -11,7 +11,7 @@ type Invoice = {
   id: string | null;
   status: "DRAFT" | "SUBMITTED" | "RETURNED" | "APPROVED";
   editable: boolean;
-  workLines: { shiftId: string; description: string; hours: number; rate: number; amount: number; kind?: "ALLOWANCE" | "CANCEL_PAY" }[];
+  workLines: { shiftId: string; description: string; hours: number; rate: number; amount: number; kind?: "ALLOWANCE" | "CANCEL_PAY" | "OVERTIME" }[];
   expenses: StaffInvoiceExpense[];
   note: string;
   issuerName: string;
@@ -209,11 +209,11 @@ export function StaffInvoiceEditor({
                     <span className="min-w-0">
                     <span className="mr-2 text-muted">{v.date}</span>
                     {l.kind ? l.description.slice(11) : v.label}
-                    {l.kind ? null : (
+                    {!l.kind || l.kind === "OVERTIME" ? (
                       <span className="ml-2 text-xs text-muted">
-                        {v.isDaily ? "1日" : `${l.hours}時間`} × {yen(l.rate)}
+                        {v.isDaily && !l.kind ? "1日" : `${l.hours}時間`} × {yen(l.rate)}
                       </span>
-                    )}
+                    ) : null}
                     {allowances.map((a) => (
                       <span key={a.description} className="block text-xs text-muted" data-testid="staff-invoice-allowance">
                         ＋{a.description.slice(11)} {yen(a.amount)}

@@ -1,5 +1,6 @@
 import "server-only";
 import { normalizeRounding, roundWorkedMinutes, type TimeRounding } from "@/lib/timeRounding";
+import { overtimeHourlyRate, overtimeHours, overtimeRuleFrom } from "@/lib/overtime";
 import { prisma } from "@/lib/prisma";
 import { postLedgerEntry } from "@/lib/domain/wallet";
 import { resolveRateVersion, firstPricedEffectiveFrom } from "@/lib/domain/contracts";
@@ -246,6 +247,8 @@ async function regenerateLines(invoiceId: string) {
   ]);
   const ratesByTask = new Map(relationshipRates.map((r) => [r.taskName, r.versions]));
   const rateIdByTask = new Map(relationshipRates.map((r) => [r.taskName, r.id]));
+  // 業務内容ごとの残業（無ければ残業なし）
+  const overtimeByTask = new Map(relationshipRates.map((r) => [r.taskName, overtimeRuleFrom(r)] as const));
   // 業務内容ごとの時給の丸め（無ければ依頼主の設定→会社の設定）
   const roundingByTask = new Map(
     relationshipRates.filter((r) => r.roundingMinutes != null).map((r) => [r.taskName, normalizeRounding(r.roundingMinutes, r.roundingMode)]),
@@ -355,7 +358,12 @@ async function regenerateLines(invoiceId: string) {
         continue;
       }
       const isHourly = taskRate.wageType === "HOURLY";
-      const lineHours = isHourly ? Math.round((roundWorkedMinutes(report.computedMinutes, (effectiveTaskName ? roundingByTask.get(effectiveTaskName) : undefined) ?? rounding) / 60) * 100) / 100 : 1;
+      const roundedMinutes = roundWorkedMinutes(report.computedMinutes, (effectiveTaskName ? roundingByTask.get(effectiveTaskName) : undefined) ?? rounding);
+      // 残業：依頼主の業務内容の単価に「残業あり」があれば、超えた分を別の行で請求する
+      const otRule = effectiveTaskName ? (overtimeByTask.get(effectiveTaskName) ?? null) : null;
+      const otHours = otRule ? overtimeHours(otRule, roundedMinutes) : 0;
+      const baseMinutes = otRule && otHours > 0 ? otRule.afterMinutes : roundedMinutes;
+      const lineHours = isHourly ? Math.round((baseMinutes / 60) * 100) / 100 : 1;
       const rate = taskRate.amount;
       const taskLabel = `${effectiveTaskName ? `（${effectiveTaskName}）` : ""}${taskRate.isHolidayRate ? "（土日祝）" : ""}`;
 
@@ -383,6 +391,22 @@ async function regenerateLines(invoiceId: string) {
           taxRatePercent: 10,
         },
       });
+      if (otRule && otHours > 0) {
+        const otRate = overtimeHourlyRate(otRule, isHourly ? "HOURLY" : "DAILY", rate);
+        await tx.invoiceLine.create({
+          data: {
+            invoiceId: invoice.id,
+            shiftId: s.id,
+            staffName: s.staff.name,
+            description: `${s.date.toISOString().slice(0, 10)} 残業${taskLabel}`,
+            hours: otHours,
+            unit: "HOUR",
+            rate: otRate,
+            amount: Math.round(otHours * otRate),
+            taxRatePercent: 10,
+          },
+        });
+      }
       await createAllowanceLines(s);
     }
 
