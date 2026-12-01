@@ -17,6 +17,8 @@ function psql(sql) {
 const browser = await chromium.launch({ executablePath: "/opt/pw-browsers/chromium" });
 const adminCtx = await browser.newContext();
 const admin = await adminCtx.newPage();
+// 単価が未確認の勤務先×業務内容があると、発行の前に「基本給で発行しますか？」が出る（このテストでは発行してよい）
+admin.on("dialog", (d) => d.accept().catch(() => {}));
 const staffCtx = await browser.newContext();
 const staff = await staffCtx.newPage();
 
@@ -223,7 +225,6 @@ try {
   await history.waitFor();
   log("発行履歴は最新の1件と「過去の発行（1件）」", (await history.innerText()).includes("過去の発行（1件）"));
   await history.getByRole("button", { name: /過去の発行/ }).click();
-  admin.once("dialog", (d) => d.accept());
   await history.getByRole("button", { name: "削除" }).click();
   await admin.waitForTimeout(1000);
   const issueRows = psql(

@@ -519,6 +519,13 @@ export async function getStaffMonthDetail(params: {
       };
     }),
     taskRates: taskRates.map((r) => {
+      // 「基本給と同じ」の行に出す、今の基本給（今有効な雇用契約）
+      const activeContract = contracts.find((c) => c.status === "ACTIVE") ?? contracts[0];
+      const activeWage = activeContract ? resolveContractWageVersion(activeContract.wageVersions, today) : null;
+      const baseWageNow =
+        activeContract && activeContract.template.wageType !== "MONTHLY"
+          ? { wageType: activeContract.template.wageType, amount: activeWage?.wageAmount ?? activeContract.wageAmountSnapshot }
+          : null;
       const current = resolveRateVersion(r.versions, today);
       return {
         id: r.id,
@@ -528,13 +535,17 @@ export async function getStaffMonthDetail(params: {
           ? (r.companyRelationship?.clientCompany?.name ?? r.companyRelationship?.proxyName ?? "取引先")
           : "社内",
         // 単価が一度も入っていない行（シフトから自動で作られた名前だけの行）
-        unpriced: !r.versions.some((v) => v.wageType !== null && v.amount !== null),
+        unpriced: !r.followsBaseWage && !r.versions.some((v) => v.wageType !== null && v.amount !== null),
+        // 基本給と同じ（雇用契約の基本給で計算する）
+        followsBaseWage: r.followsBaseWage,
         // 取引先の業務内容に無い名前の時、そろえる先（似た名前が1つだけある時）
         alignTo:
           r.companyRelationshipId && !(clientTaskNamesByRel.get(r.companyRelationshipId) ?? []).includes(r.taskName)
             ? suggestClientTaskName(r.taskName, clientTaskNamesByRel.get(r.companyRelationshipId) ?? [])
             : null,
-        currentLabel: current
+        currentLabel: r.followsBaseWage
+          ? `基本給と同じ${baseWageNow ? `（${WAGE_TYPE_LABEL[baseWageNow.wageType]}${baseWageNow.amount}円）` : ""}`
+          : current
           ? `${WAGE_TYPE_LABEL[current.wageType]}${current.amount}円${current.holidayAmount != null ? `／土日祝${current.holidayAmount}円` : ""}`
           : isRateEndedAt(r.versions, today)
             ? "終了（基本給で計算）"
@@ -542,7 +553,7 @@ export async function getStaffMonthDetail(params: {
         // 今日時点で終了している、または終了日を先に入れてある（＝もう終了の操作は要らない）
         ended: r.versions.length > 0 && r.versions[0].wageType === null,
         // 今の単価の種類（「単価を変更」を開いた時に最初から選んでおく）
-        currentWageType: current?.wageType ?? null,
+        currentWageType: r.followsBaseWage ? (baseWageNow?.wageType ?? null) : (current?.wageType ?? null),
         // 時給の時間の丸め（COMPANY＝会社の基本設定と同じ／CLIENT＝依頼主の同じ業務内容と同じ／CUSTOM）
         rounding: { source: r.roundingSource, minutes: r.roundingMinutes, mode: r.roundingMode },
         // 残業（null＝残業なし）

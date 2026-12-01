@@ -15,7 +15,6 @@ import {
   setSalarySlipNoteAction,
   setSalarySlipGroupShiftLinesAction,
   setSalarySlipShowWorkplaceAction,
-  acknowledgeBaseWageTaskNamesAction,
   issueSalarySlipAction,
   reopenSalarySlipAction,
   renameUnresolvedTaskNamesAction,
@@ -46,6 +45,7 @@ type UnresolvedShift = {
   companyRelationshipId: string | null;
   rateId: string | null;
   rateStartsFrom: string | null;
+  workplaceName?: string;
 };
 
 export function SalarySlipEditor({
@@ -97,6 +97,11 @@ export function SalarySlipEditor({
   // Teeを実際に課金する時だけ確認ダイアログを出す（無料なのに確認を
   // 挟まれるのは煩わしいという指摘への対応）。
   function issueOrConfirm() {
+    // 単価が決まっていない勤務先×業務内容があれば、基本給で発行していいか確かめる（発行は止めない）
+    if (slip.unresolved.length > 0) {
+      const names = [...new Set(slip.unresolved.map((u) => `${u.workplaceName ? `${u.workplaceName}の` : ""}${u.taskName}`))].join("・");
+      if (!confirm(`${names}の単価が未確認です。基本給で計算したまま発行しますか？`)) return;
+    }
     if (slip.issues.length > 0 || willUseFreeQuota) {
       startTransition(() => issueSalarySlipAction(slip.id));
     } else {
@@ -505,23 +510,9 @@ function UnresolvedWarning({
 
   return (
     <section className="rounded-2xl border border-amber-300 bg-amber-50 p-4 text-sm text-amber-900">
-      <p className="mb-2 font-semibold">業務内容の単価が決まらず、基本給で計算している勤務があります</p>
+      <p className="mb-2 font-semibold">勤務先×業務内容の単価が決まっていない勤務があります（今は基本給で仮に計算しています）</p>
       <RateFixList kind="staff" items={unresolved} staffUserId={staffUserId} />
-      {/* 基本給で正しい場合は、次から聞かないようにできる（業務内容ごと） */}
-      <button
-        type="button"
-        disabled={pending}
-        onClick={() =>
-          startTransition(async () => {
-            await acknowledgeBaseWageTaskNamesAction(salarySlipId, [...new Set(unresolved.map((u) => u.taskName))]);
-          })
-        }
-        className="mt-3 rounded-lg border border-amber-500 bg-white px-3 py-1.5 text-xs font-semibold text-amber-900 disabled:opacity-60"
-        data-testid="acknowledge-base-wage"
-      >
-        基本給のままでいい（{[...new Set(unresolved.map((u) => u.taskName))].join("・")}は次から聞かない）
-      </button>
-      <button type="button" onClick={() => setShowRename((v) => !v)} className="ml-3 mt-3 text-xs text-amber-900 underline">
+      <button type="button" onClick={() => setShowRename((v) => !v)} className="mt-3 text-xs text-amber-900 underline">
         {showRename ? "業務内容名を直す欄を閉じる" : "業務内容名の表記ゆれを直す"}
       </button>
       {showRename ? (

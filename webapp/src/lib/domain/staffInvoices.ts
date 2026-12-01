@@ -552,13 +552,8 @@ export async function checkStaffInvoiceRates(invoice: { companyId: string; staff
   const changed = submitted
     .map((l) => ({ shiftId: keyOf(l), date: l.description.slice(0, 10), before: l.amount, after: currentByKey.get(keyOf(l))?.amount ?? null }))
     .filter((c) => c.after !== null && c.after !== c.before) as { shiftId: string; date: string; before: number; after: number }[];
-  const membership = await prisma.companyMembership.findFirst({
-    where: { companyId: invoice.companyId, userId: invoice.staffUserId },
-    select: { baseWageTaskNames: true },
-  });
-  const acknowledged = new Set(Array.isArray(membership?.baseWageTaskNames) ? (membership.baseWageTaskNames as string[]) : []);
   return {
     changed,
-    unresolved: unresolved.filter((u) => shiftIds.has(u.shiftId) && !acknowledged.has(u.taskName)),
+    unresolved: unresolved.filter((u) => shiftIds.has(u.shiftId)),
   };
 }

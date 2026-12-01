@@ -1,6 +1,7 @@
 "use client";
 
 import { RateRoundingPicker, roundingValue } from "@/components/company/RateRoundingPicker";
+import { setFollowsBaseWageAction } from "@/app/company/payroll/actions";
 import { RateOvertimeEditor } from "@/components/company/RateOvertimeEditor";
 import type { OvertimeRule } from "@/lib/overtime";
 
@@ -2228,11 +2229,11 @@ function StaffTaskRatesTab({
         {rates.some((r) => r.unpriced) ? (
           <li className="text-xs" data-testid="unpriced-rates">
             <button type="button" onClick={() => setUnpricedOpen((v) => !v)} className="text-muted underline">
-              {unpricedOpen ? "▲ 単価が入っていない業務内容を閉じる" : `▼ 単価が入っていない業務内容（${rates.filter((r) => r.unpriced).length}件）`}
+              {unpricedOpen ? "▲ 単価が決まっていない業務内容を閉じる" : `▼ 単価が決まっていない業務内容（${rates.filter((r) => r.unpriced).length}件）`}
             </button>
             {unpricedOpen ? (
               <div className="mt-1.5 flex flex-col gap-1">
-                <p className="text-muted">計算には使われていません（基本給で計算しています）。消しても金額は変わりません。</p>
+                <p className="text-muted">単価が決まっていない業務内容です（今は基本給で仮に計算しています）。「基本給と同じにする」か「単価を入れる」で決めてください。</p>
                 {groupRatesByWorkplace(rates.filter((r) => r.unpriced))
                   .flatMap((g) => g.rates)
                   .map((r) => (
@@ -2241,6 +2242,19 @@ function StaffTaskRatesTab({
                         {r.workplaceLabel}・{r.taskName}
                       </span>
                       <span className="flex shrink-0 items-center gap-3">
+                        <button
+                          type="button"
+                          disabled={pending}
+                          onClick={() =>
+                            startTransition(async () => {
+                              await setFollowsBaseWageAction(userId, [{ taskName: r.taskName, companyRelationshipId: r.companyRelationshipId }]);
+                              await onChanged();
+                            })
+                          }
+                          className="text-primary underline"
+                        >
+                          基本給と同じにする
+                        </button>
                         <button type="button" onClick={() => startAmend(r)} className="text-primary underline">
                           単価を入れる
                         </button>

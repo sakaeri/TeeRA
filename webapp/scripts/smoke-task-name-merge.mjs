@@ -169,7 +169,7 @@ try {
   );
   log("12,000円の行が「キャディ業務」になり、単価未設定の「キャディ業務」の行は消える", staffRates === "キャディ業務:12000");
 
-  // スタッフ詳細：単価が入っていない業務内容はたたんで、まとめて削除できる
+  // スタッフ詳細：単価が決まっていない業務内容はたたんで、まとめて削除できる
   psql(
     `insert into "StaffTaskRate" (id, "companyId", "staffUserId", "taskName", "companyRelationshipId", "createdAt") values (gen_random_uuid()::text, '${companyId}', '${staffId}', '古い名前', '${otherRelId}', now());`,
   );
@@ -179,8 +179,8 @@ try {
   await panel.getByRole("button", { name: "業務内容単価", exact: true }).click();
   const unpriced = panel.getByTestId("unpriced-rates");
   await unpriced.waitFor({ timeout: 15000 });
-  log("単価が入っていない業務内容は「▼ 単価が入っていない業務内容（1件）」にたたまれる", (await unpriced.innerText()).includes("単価が入っていない業務内容（1件）"));
-  await unpriced.getByRole("button", { name: /単価が入っていない業務内容/ }).click();
+  log("単価が決まっていない業務内容は「▼ 単価が決まっていない業務内容（1件）」にたたまれる", (await unpriced.innerText()).includes("単価が決まっていない業務内容（1件）"));
+  await unpriced.getByRole("button", { name: /単価が決まっていない業務内容/ }).click();
   page.once("dialog", (d) => d.accept());
   await unpriced.getByTestId("delete-all-unpriced").click();
   await unpriced.waitFor({ state: "detached", timeout: 15000 });

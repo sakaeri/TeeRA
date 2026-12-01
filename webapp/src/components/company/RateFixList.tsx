@@ -8,6 +8,7 @@ import {
   movePlacementRateStartAction,
   moveStaffTaskRateStartAction,
 } from "@/app/company/contracts/actions";
+import { setFollowsBaseWageAction } from "@/app/company/payroll/actions";
 
 export type RateFixItem = {
   date: string;
@@ -15,6 +16,8 @@ export type RateFixItem = {
   rateId: string | null;
   rateStartsFrom: string | null;
   companyRelationshipId?: string | null;
+  // 勤務先の名前（スタッフの単価：「●●のA業務は基本給と同じでいいですか？」）
+  workplaceName?: string;
 };
 
 const md = (d: string) => `${Number(d.slice(5, 7))}/${Number(d.slice(8, 10))}`;
@@ -86,6 +89,11 @@ export function RateFixList({
               <p>
                 「{task}」の単価は{md(item.rateStartsFrom)}からです。{range}の勤務（{sorted.length}件）は単価の開始日より前のため、{fallback}。
               </p>
+            ) : kind === "staff" ? (
+              <p data-testid="base-wage-question">
+                <span className="font-semibold">{item.workplaceName ? `${item.workplaceName}の` : ""}「{task}」は、基本給と同じでいいですか？</span>
+                （{range}・{sorted.length}件。決まるまでは基本給で仮に計算しています）
+              </p>
             ) : (
               <p>
                 「{task}」の単価がまだ登録されていません（{range}・{sorted.length}件。{fallback}）。
@@ -114,9 +122,31 @@ export function RateFixList({
                     </button>
                   </>
                 ) : (
-                  <button type="button" onClick={openForm} className="rounded-md bg-primary px-2.5 py-1 font-semibold text-primary-foreground">
-                    単価を入れる
-                  </button>
+                  <>
+                    {kind === "staff" && staffUserId ? (
+                      <button
+                        type="button"
+                        disabled={pending}
+                        onClick={() =>
+                          run(() => setFollowsBaseWageAction(staffUserId, [{ taskName: task, companyRelationshipId: item.companyRelationshipId ?? null }]))
+                        }
+                        className="rounded-md bg-primary px-2.5 py-1 font-semibold text-primary-foreground disabled:opacity-60"
+                      >
+                        基本給と同じにする
+                      </button>
+                    ) : null}
+                    <button
+                      type="button"
+                      onClick={openForm}
+                      className={
+                        kind === "staff"
+                          ? "rounded-md border border-primary/40 bg-white px-2.5 py-1 font-semibold text-primary"
+                          : "rounded-md bg-primary px-2.5 py-1 font-semibold text-primary-foreground"
+                      }
+                    >
+                      単価を入れる
+                    </button>
+                  </>
                 )}
               </div>
             ) : null}
