@@ -30,6 +30,8 @@ import {
   setSalarySlipShowWorkplace,
   setFollowsBaseWage,
   restoreExcludedSalaryShift,
+  setSalarySlipLineOrder,
+  skipPayrollCancellation,
   deleteDraftSalarySlip,
   cancelSalarySlipRevision,
 } from "@/lib/domain/payroll";
@@ -69,6 +71,20 @@ export async function restoreExcludedSalaryShiftAction(salarySlipId: string, shi
   await assertAccess(salarySlipId);
   await restoreExcludedSalaryShift(salarySlipId, String(shiftId));
   revalidatePath("/company/payroll");
+}
+
+// 「この月のキャンセル」を✕で外す（キャンセル補償を払わない）
+export async function skipPayrollCancellationAction(salarySlipId: string, shiftId: string) {
+  await assertAccess(salarySlipId);
+  await skipPayrollCancellation(salarySlipId, String(shiftId));
+  revalidatePath("/company/payroll");
+}
+
+// PDFの行の並び順（▲▼）
+export async function setSalarySlipLineOrderAction(salarySlipId: string, lineOrder: string[]) {
+  await assertAccess(salarySlipId);
+  if (!Array.isArray(lineOrder)) throw new Error("invalid");
+  await setSalarySlipLineOrder(salarySlipId, lineOrder);
 }
 
 export async function updateDeductionsAction(salarySlipId: string, deductions: DeductionItem[]) {

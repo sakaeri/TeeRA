@@ -2,7 +2,7 @@ import { requireCompanyAdminOrEditor } from "@/lib/auth/session";
 import { closingDayLabel } from "@/lib/closingPeriod";
 import { canManageAny, isCompanyScopeAdmin, isLeaderOnly } from "@/lib/auth/permissions";
 import { listStaff } from "@/lib/domain/roster";
-import { payrollPeriod, getOrCreateSalarySlip, listExcludedSalaryShifts, listPayrollCancellations, getTotals, listSalarySlipsForCompany, resolveWorkplaceNamesByShiftId, workLineLabel } from "@/lib/domain/payroll";
+import { payrollPeriod, getOrCreateSalarySlip, listExcludedSalaryShifts, listPayrollCancellations, getTotals, listSalarySlipsForCompany, resolveWorkplaceNamesByShiftId, workLineLabel, buildSalarySlipPdfLines, salarySlipPdfLineKey } from "@/lib/domain/payroll";
 import { pdfQuotaRemaining } from "@/lib/domain/plans";
 import { prisma } from "@/lib/prisma";
 import { SalarySlipEditor } from "@/components/company/SalarySlipEditor";
@@ -93,6 +93,8 @@ export default async function PayrollPage({
     paymentDay: string | null;
     groupShiftLines: boolean;
     showWorkplace: boolean;
+    pdfRows: { orderKey: string; description: string; amount: number }[];
+    lineOrder: string[];
     note: string | null;
     paidLeaveDaysUsed: number;
     paidLeaveDailyRate: number;
@@ -178,6 +180,12 @@ export default async function PayrollPage({
       paymentDay: slip.paymentDay,
       groupShiftLines: slip.groupShiftLines,
       showWorkplace: slip.showWorkplace,
+      // PDFに載る行（▲▼で並べ替える。並び順は lineOrder）
+      pdfRows: buildSalarySlipPdfLines(slip.lines, await resolveWorkplaceNamesByShiftId(slip.lines.map((l) => l.shiftId).filter((id): id is string => Boolean(id))), {
+        groupShiftLines: slip.groupShiftLines,
+        showWorkplace: slip.showWorkplace,
+      }).map((r) => ({ orderKey: salarySlipPdfLineKey(r), description: r.description, amount: r.amount })),
+      lineOrder: Array.isArray(slip.lineOrder) ? slip.lineOrder.filter((k): k is string => typeof k === "string") : [],
       note: slip.note,
       paidLeaveDaysUsed: slip.paidLeaveDaysUsed,
       paidLeaveDailyRate: slip.paidLeaveDailyRate,
@@ -192,7 +200,7 @@ export default async function PayrollPage({
       excludedShifts: slip.status === "DRAFT" ? await listExcludedSalaryShifts(slip.id) : [],
       // この月のキャンセル（まだキャンセル補償を明細に入れていないもの）
       monthCancellations:
-        slip.status === "DRAFT" ? await listPayrollCancellations({ companyId: slip.companyId, staffUserId: slip.staffUserId, targetMonth: slip.targetMonth }) : [],
+        slip.status === "DRAFT" ? await listPayrollCancellations({ companyId: slip.companyId, staffUserId: slip.staffUserId, targetMonth: slip.targetMonth, excludedShiftIds: slip.excludedShiftIds }) : [],
     };
   }
 
