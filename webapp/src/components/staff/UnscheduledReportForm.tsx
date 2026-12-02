@@ -47,7 +47,7 @@ export function UnscheduledReportButton({
         }}
         className="w-full rounded-2xl border border-dashed border-primary/50 bg-white/60 px-4 py-3 text-sm font-semibold text-primary"
       >
-        ＋シフト外の業務報告
+        ＋シフト外の業務報告を出す
       </button>
       {done ? <p className="text-center text-sm text-muted">シフト外の業務報告を出しました。承認されるまでお待ちください。</p> : null}
       {open ? (
