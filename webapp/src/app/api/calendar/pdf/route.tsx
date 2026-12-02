@@ -6,7 +6,7 @@ import { prisma } from "@/lib/prisma";
 import { todayJst, todayJstParts } from "@/lib/date";
 import { CalendarPdfDocument, type CalendarPdfData } from "@/lib/pdf/calendar";
 import { reportDisplay } from "@/lib/workReportDisplay";
-import { isBillableWorkRecord, workRecordRow, workRecordShiftInclude } from "@/lib/domain/workRecord";
+import { isBillableWorkRecord, workRecordRows, workRecordShiftInclude } from "@/lib/domain/workRecord";
 
 export async function GET(request: Request) {
   const { membership } = await requireCompanyAdminOrEditor();
@@ -109,7 +109,7 @@ export async function GET(request: Request) {
     });
     data.title = "実績表";
     data.note = "※承認済みの業務報告と、キャンセル料が発生した取消のみを載せています。";
-    data.shifts = actualShifts.filter(isBillableWorkRecord).map(workRecordRow);
+    data.shifts = await workRecordRows(actualShifts.filter(isBillableWorkRecord));
   }
 
   const buffer = await renderToBuffer(<CalendarPdfDocument data={data} />);

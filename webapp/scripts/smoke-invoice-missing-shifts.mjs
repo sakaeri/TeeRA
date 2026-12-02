@@ -93,8 +93,8 @@ try {
   await page.goto(url);
   const missing = page.getByTestId("missing-shifts");
   await missing.waitFor({ timeout: 15000 });
-  log("「この期間に承認済みで、明細に入っていない勤務（3件）」が出る", (await missing.innerText()).includes("明細に入っていない勤務（3件）"));
-  await missing.getByRole("button", { name: /明細に入っていない勤務/ }).click();
+  log("「この期間の、請求から外れた勤務・キャンセル（3件）」が出る", (await missing.innerText()).includes("請求から外れた勤務・キャンセル（3件）"));
+  await missing.getByRole("button", { name: /請求から外れた勤務/ }).click();
   const text = await missing.innerText();
   log("理由が出る（明細から外した・請求済みにした・請求なしの業務内容）", text.includes("明細から外した") && text.includes("請求済みにした") && text.includes("請求なしの業務内容"));
   await missing.getByTestId("missing-shift-row").filter({ hasText: "明細から外した" }).getByRole("button", { name: "明細に戻す" }).click();

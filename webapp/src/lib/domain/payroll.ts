@@ -245,7 +245,7 @@ export type UnresolvedSalaryShift = {
 };
 
 // kind="ALLOWANCE"は勤務に付けた手当の行（description＝「YYYY-MM-DD 手当の名前」、hours＝1、rate＝金額）
-// kind="CANCEL_PAY"はキャンセルになった勤務のキャンセル補償（description＝「YYYY-MM-DD キャンセル補償（業務内容）」）
+// kind="CANCEL_PAY"はキャンセルになった勤務のキャンセル補償（description＝「YYYY-MM-DD キャンセル補償」）
 // kind="OVERTIME"は残業の行（description＝「YYYY-MM-DD 残業（業務内容）」、hours＝残業の時間、rate＝残業の時給）
 export type ComputedWorkLine = { shiftId: string; description: string; hours: number; rate: number; amount: number; kind?: "ALLOWANCE" | "CANCEL_PAY" | "OVERTIME" };
 
@@ -293,11 +293,10 @@ async function computeCancelPayLines(params: {
     .filter((s) => !params.excludedShiftIds?.has(s.id))
     .map((s) => {
       const amount = s.cancellation!.staffPayAmount!;
-      const taskName = s.workReport?.taskName ?? s.taskName;
       return {
         shiftId: s.id,
         kind: "CANCEL_PAY" as const,
-        description: `${s.date.toISOString().slice(0, 10)} キャンセル補償${taskName ? `（${taskName}）` : ""}`,
+        description: `${s.date.toISOString().slice(0, 10)} キャンセル補償`,
         hours: 1,
         rate: amount,
         amount,

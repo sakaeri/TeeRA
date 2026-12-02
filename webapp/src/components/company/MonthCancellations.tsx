@@ -4,6 +4,7 @@ import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { CancellationNote } from "@/components/company/CancellationNote";
 import { billCancellationFeeAction, payCancellationToStaffAction } from "@/app/company/cancellations/actions";
+import { skipInvoiceCancellationAction } from "@/app/company/invoices/actions";
 
 export type MonthCancellation = {
   shiftId: string;
@@ -19,7 +20,7 @@ export type MonthCancellation = {
 };
 
 // 請求書・給料明細を作る画面の「この月のキャンセル」。メモを見て、金額を入れて「入れる」を押した分だけ入る
-export function MonthCancellations({ kind, items }: { kind: "invoice" | "payroll"; items: MonthCancellation[] }) {
+export function MonthCancellations({ kind, invoiceId, items }: { kind: "invoice" | "payroll"; invoiceId?: string; items: MonthCancellation[] }) {
   const [open, setOpen] = useState(true);
   return (
     <section className="rounded-2xl border border-orange-200 bg-orange-50/60 p-4 text-sm" data-testid="month-cancellations">
@@ -31,12 +32,12 @@ export function MonthCancellations({ kind, items }: { kind: "invoice" | "payroll
         <>
           <p className="mt-1 text-xs text-orange-900/80">
             {kind === "invoice"
-              ? "キャンセル料を請求する分だけ、金額を入れて「請求書に入れる」を押してください。入れなければ請求書には載りません。"
+              ? "キャンセル料を請求する分だけ、金額を入れて「請求書に入れる」を押してください。請求しないものは✕で外せます（「請求から外れた勤務・キャンセル」から戻せます）。"
               : "キャンセル補償を払う分だけ、金額を入れて「明細に入れる」を押してください。入れなければ給料明細には載りません。"}
           </p>
           <ul className="mt-2 flex flex-col gap-2">
             {items.map((m) => (
-              <CancellationRow key={m.shiftId} kind={kind} item={m} />
+              <CancellationRow key={m.shiftId} kind={kind} invoiceId={invoiceId} item={m} />
             ))}
           </ul>
         </>
@@ -45,7 +46,7 @@ export function MonthCancellations({ kind, items }: { kind: "invoice" | "payroll
   );
 }
 
-function CancellationRow({ kind, item: m }: { kind: "invoice" | "payroll"; item: MonthCancellation }) {
+function CancellationRow({ kind, invoiceId, item: m }: { kind: "invoice" | "payroll"; invoiceId?: string; item: MonthCancellation }) {
   const router = useRouter();
   const [amount, setAmount] = useState(m.suggestedAmount ? String(m.suggestedAmount) : "");
   const [error, setError] = useState<string | null>(null);
@@ -62,14 +63,40 @@ function CancellationRow({ kind, item: m }: { kind: "invoice" | "payroll"; item:
       }
     });
   }
+  function skip() {
+    if (!invoiceId) return;
+    setError(null);
+    startTransition(async () => {
+      try {
+        await skipInvoiceCancellationAction(invoiceId, m.shiftId);
+        router.refresh();
+      } catch {
+        setError("外せませんでした。");
+      }
+    });
+  }
   return (
     <li className="flex flex-col gap-1.5 rounded-xl border border-orange-200 bg-white px-3 py-2" data-testid="month-cancellation-row">
       <div className="flex flex-wrap items-baseline justify-between gap-x-2">
         <span className="font-semibold">
           {Number(m.date.slice(5, 7))}/{Number(m.date.slice(8, 10))}　{m.who}
-          {m.taskName ? `（${m.taskName}）` : ""}
         </span>
-        <span className="text-xs text-muted">{m.reasonLabel}</span>
+        <span className="flex items-baseline gap-2">
+          <span className="text-xs text-muted">{m.reasonLabel}</span>
+          {kind === "invoice" && invoiceId ? (
+            <button
+              type="button"
+              disabled={pending}
+              onClick={skip}
+              aria-label="請求しない（外す）"
+              title="請求しない（外す）"
+              className="rounded-full px-1.5 text-base leading-none text-muted hover:bg-orange-100 hover:text-foreground disabled:opacity-50"
+              data-testid="month-cancellation-skip"
+            >
+              ✕
+            </button>
+          ) : null}
+        </span>
       </div>
       {m.hintLabel ? <p className="text-xs text-muted">{m.hintLabel}</p> : null}
       <CancellationNote shiftId={m.shiftId} initial={m.note} compact />
