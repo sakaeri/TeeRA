@@ -238,7 +238,7 @@ async function regenerateLines(invoiceId: string) {
         staff: true,
         workReport: true,
         cancellation: true,
-        allowances: { include: { allowance: { select: { name: true } } }, orderBy: { createdAt: "asc" } },
+        allowances: { include: { allowance: { select: { name: true, isDeduction: true } } }, orderBy: { createdAt: "asc" } },
       },
     }),
     prisma.companyPlacementRate.findMany({
@@ -272,10 +272,12 @@ async function regenerateLines(invoiceId: string) {
     const autoShiftIds = new Set(existingLines.filter((l) => !l.isManuallyEdited).map((l) => l.shiftId));
     const validShiftIds = new Set<string>();
 
-    // 「依頼主にも請求する」にした手当（チップなど）の行
+    // 「依頼主にも請求する」にした手当（チップなど）の行。
+    // 「依頼主の請求書からも引く」にした控除（食堂の利用など）は、マイナスの行にする
     async function createAllowanceLines(s: (typeof shifts)[number]) {
       for (const a of s.allowances) {
         if (a.clientAmount == null || a.clientAmount <= 0) continue;
+        const amount = a.allowance.isDeduction ? -a.clientAmount : a.clientAmount;
         await tx.invoiceLine.create({
           data: {
             invoiceId: invoice.id,
@@ -284,14 +286,15 @@ async function regenerateLines(invoiceId: string) {
             description: `${s.date.toISOString().slice(0, 10)} ${a.allowance.name}`,
             hours: 1,
             unit: "COUNT",
-            rate: a.clientAmount,
-            amount: a.clientAmount,
+            rate: amount,
+            amount,
             taxRatePercent: 10,
           },
         });
       }
     }
-    const hasBilledAllowance = (s: (typeof shifts)[number]) => s.allowances.some((a) => (a.clientAmount ?? 0) > 0);
+    // 単価が決まらない勤務でも載せる手当（引くものだけなら、勤務の行が載るまで待つ）
+    const hasBilledAllowance = (s: (typeof shifts)[number]) => s.allowances.some((a) => !a.allowance.isDeduction && (a.clientAmount ?? 0) > 0);
 
     for (const s of shifts) {
       if (excluded.has(s.id) || manuallyExcludedShiftIds.has(s.id)) continue;

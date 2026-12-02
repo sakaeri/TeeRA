@@ -82,8 +82,8 @@ function validate(input: AllowanceInput) {
   if (amountType === "FIXED" && (!Number.isFinite(staffAmount) || staffAmount! <= 0)) {
     throw new AllowanceError("金額を入れてください");
   }
-  // 引くもの（食堂の利用など）は依頼主には請求しない
-  const billToClient = !isDeduction && Boolean(input.billToClient);
+  // 引くもの（食堂の利用など）でbillToClientなら、依頼主の請求書からも引く（clientAmountは正の数で持ち、請求書でマイナスにする）
+  const billToClient = Boolean(input.billToClient);
   const clientAmount =
     amountType === "FIXED" && billToClient && input.clientAmount != null && Number(input.clientAmount) > 0
       ? Math.round(Number(input.clientAmount))
@@ -150,6 +150,8 @@ export type ShiftAllowanceView = {
   name: string;
   amount: number;
   clientAmount: number | null;
+  // 給料から引くもの（食堂の利用など）
+  isDeduction: boolean;
 };
 
 export async function listShiftAllowances(shiftIds: string[]) {
@@ -157,13 +159,13 @@ export async function listShiftAllowances(shiftIds: string[]) {
   if (shiftIds.length === 0) return map;
   const rows = await prisma.shiftAllowance.findMany({
     where: { shiftId: { in: shiftIds } },
-    include: { allowance: { select: { name: true } } },
+    include: { allowance: { select: { name: true, isDeduction: true } } },
     orderBy: { createdAt: "asc" },
   });
   for (const r of rows) {
     map.set(r.shiftId, [
       ...(map.get(r.shiftId) ?? []),
-      { allowanceId: r.allowanceId, name: r.allowance.name, amount: r.amount, clientAmount: r.clientAmount },
+      { allowanceId: r.allowanceId, name: r.allowance.name, amount: r.amount, clientAmount: r.clientAmount, isDeduction: r.allowance.isDeduction },
     ]);
   }
   return map;
