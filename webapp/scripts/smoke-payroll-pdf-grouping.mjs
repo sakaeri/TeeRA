@@ -1,6 +1,7 @@
 import { chromium } from "playwright-core";
 import { execSync } from "node:child_process";
 import { extractMagicLinkFromLog } from "./_lib/magicLinkAuth.mjs";
+import { expandSalaryGroups } from "./_lib/salarySlip.mjs";
 
 // 給与明細PDFの「勤務内訳」グループ化を検証する:
 // - 時給制のシフトは「勤務先（業務内容）」でまとめて1行に合算される
@@ -158,6 +159,7 @@ try {
 
   // regenerateShiftLinesを走らせる（給与計算ページを開くとトリガーされる）
   await admin.goto(`http://localhost:3000/company/payroll?month=${thisMonth}&staff=${payrollStaffUserId}`);
+  await expandSalaryGroups(admin);
   await admin.waitForTimeout(600);
 
   const editorRowCount = await admin.locator("table input[type=number]").count();
@@ -236,6 +238,7 @@ try {
   const [ty, tm] = thisMonth.split("-").map(Number);
   const nextMonth = `${tm === 12 ? ty + 1 : ty}-${String(tm === 12 ? 1 : tm + 1).padStart(2, "0")}`;
   await admin.goto(`http://localhost:3000/company/payroll?month=${nextMonth}&staff=${payrollStaffUserId}`);
+  await expandSalaryGroups(admin);
   await admin.waitForTimeout(800);
   log(
     "翌月の明細は前の月の載せ方（1件ずつ）で始まる",
@@ -276,6 +279,7 @@ try {
       );
     }
     await admin.goto(`http://localhost:3000/company/payroll?month=${thisMonth}&staff=${contractorId}`);
+    await expandSalaryGroups(admin);
     await admin.waitForTimeout(1000);
     const deductionLabels = psql(
       `select string_agg(d->>'label', ',') from "SalarySlip" s, jsonb_array_elements(s.deductions) d where s."staffUserId"='${contractorId}';`,
@@ -285,7 +289,7 @@ try {
     const ctext = await pdfText(`http://localhost:3000/api/salary-slips/${contractorSlipId}/pdf`);
     log(
       "日給の勤務も「勤務先（業務）（日給）」で1行にまとまる（2日・22,000円）",
-      ctext.includes("社内（キャディ業務）（日給）") && ctext.includes("11,000円") && ctext.includes("22,000円") && !ctext.includes(`${thisMonth}-02`),
+      ctext.includes("社内（キャディ業務）（日給）") && ctext.includes("11,000円") && ctext.includes("22,000円") && !ctext.replace(/発行日: \S+/, "").includes(`${thisMonth}-02`),
     );
     log("業務委託のPDFは「支払明細書」で、内訳の見出しは「業務内訳」", ctext.includes("支払明細書") && ctext.includes("業務内訳") && !ctext.includes("勤務内訳"));
   }

@@ -1,6 +1,7 @@
 import { chromium } from "playwright-core";
 import { execSync } from "node:child_process";
 import { extractMagicLinkFromLog } from "./_lib/magicLinkAuth.mjs";
+import { expandSalaryGroups } from "./_lib/salarySlip.mjs";
 
 // 残業（単価ごと）：
 // ・依頼主の単価・スタッフの単価に「残業：なし／あり（◯時間を超えた分を◯%増し・時給◯円）」を設定できる
@@ -118,6 +119,7 @@ try {
 
   // --- 給料明細 ---
   await admin.goto(`http://localhost:3000/company/payroll?month=${month}&staff=${staffId}`);
+  await expandSalaryGroups(admin);
   await admin.locator("tr[data-kind=OVERTIME]").first().waitFor({ timeout: 15000 });
   const slip = psql(
     `select string_agg(l.kind||':'||l.hours||'x'||l.rate||'='||l.amount, ',' order by l.description) from "SalarySlipLine" l join "SalarySlip" s on s.id=l."salarySlipId" where s."staffUserId"='${staffId}' and s."targetMonth"='${month}';`,

@@ -1,6 +1,7 @@
 import { chromium } from "playwright-core";
 import { execSync } from "node:child_process";
 import { extractMagicLinkFromLog } from "./_lib/magicLinkAuth.mjs";
+import { expandSalaryGroups } from "./_lib/salarySlip.mjs";
 
 function log(label, ok) {
   console.log(`${ok ? "OK  " : "FAIL"} ${label}`);
@@ -110,6 +111,7 @@ try {
 
   // 給与計算画面: 単価未設定の警告が出るはず（基本給1000円で計上はされる）
   await admin.goto(`http://localhost:3000/company/payroll?month=${thisMonth}&staff=${staffUserId}`);
+  await expandSalaryGroups(admin);
   await admin.waitForTimeout(500);
   let body = await admin.textContent("body");
   log("warning box shown for unresolved task rate", body.includes("単価が決まっていない勤務があります"));
@@ -127,6 +129,7 @@ try {
   await admin.getByTestId("rate-fix-group").getByRole("button", { name: "基本給と同じにする" }).click();
   await admin.waitForTimeout(1200);
   await admin.reload();
+  await expandSalaryGroups(admin, { timeout: 5000 });
   await admin.waitForTimeout(500);
   log("「基本給と同じにする」で、この業務内容の案内が出なくなる", !(await admin.textContent("body")).includes("単価が決まっていない勤務があります"));
   log(
@@ -168,6 +171,7 @@ try {
 
   // 給与計算画面を再度開く: 警告が消え、単価1500が反映されているはず
   await admin.goto(`http://localhost:3000/company/payroll?month=${thisMonth}&staff=${staffUserId}`);
+  await expandSalaryGroups(admin);
   await admin.waitForTimeout(500);
   body = await admin.textContent("body");
   log("warning is gone now that the task rate is set", !body.includes("単価が決まっていない勤務があります"));
@@ -180,6 +184,7 @@ try {
     `update "StaffTaskRateVersion" set "effectiveFrom" = '${shiftDate}'::date + 3 where "staffTaskRateId" in (select id from "StaffTaskRate" where "staffUserId"='${staffUserId}' and "taskName"='警告確認業務') and amount is not null;`,
   );
   await admin.goto(`http://localhost:3000/company/payroll?month=${thisMonth}&staff=${staffUserId}`);
+  await expandSalaryGroups(admin);
   const lateGroup = admin.getByTestId("rate-fix-group").first();
   await lateGroup.waitFor({ timeout: 15000 });
   log("開始日が勤務日より後の時は「単価は◯/◯からです…開始日より前」と出る", /単価は\d+\/\d+からです.*開始日より前/.test(await lateGroup.innerText()));

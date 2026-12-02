@@ -1,6 +1,7 @@
 import { chromium } from "playwright-core";
 import { execSync } from "node:child_process";
 import { extractMagicLinkFromLog } from "./_lib/magicLinkAuth.mjs";
+import { expandSalaryGroups } from "./_lib/salarySlip.mjs";
 
 function log(label, ok) {
   console.log(`${ok ? "OK  " : "FAIL"} ${label}`);
@@ -125,8 +126,10 @@ try {
 
   // payroll: open, check auto line + rate 1300, add deduction, finalize, issue
   await admin.goto(`http://localhost:3000/company/payroll?month=${thisMonth}`);
+  await expandSalaryGroups(admin);
   const staffUserId = psql(`select id from "User" where email='${staffEmail}';`);
   await admin.goto(`http://localhost:3000/company/payroll?month=${thisMonth}&staff=${staffUserId}`);
+  await expandSalaryGroups(admin);
   let body = await admin.textContent("body");
   const rateInputValue = await admin.locator("table input[type=number]").nth(1).inputValue();
   log("auto-generated shift line with rate 1300", rateInputValue === "1300");
@@ -160,6 +163,7 @@ try {
   await paidLeaveSection.getByRole("button", { name: "保存" }).click();
   await admin.waitForTimeout(500);
   await admin.reload();
+  await expandSalaryGroups(admin, { timeout: 5000 });
   const daysUsedAfterReload = await paidLeaveSection.locator("input[type=number]").first().inputValue();
   log("使用日数の変更が保存される", daysUsedAfterReload === "1");
 
@@ -178,6 +182,7 @@ try {
   await admin.waitForTimeout(200);
 
   await admin.goto(`http://localhost:3000/company/payroll?month=${thisMonth}&staff=${staffUserId}`);
+  await expandSalaryGroups(admin);
   await admin.getByRole("button", { name: "PDFで明細を発行する", exact: true }).click();
   await admin.getByRole("button", { name: "発行する", exact: true }).click();
   await admin.waitForTimeout(1000);
@@ -221,6 +226,7 @@ try {
 
   // 発行履歴：最新の1件だけ出し、過去の発行はたたんで削除できる（記録は残す）
   await admin.reload();
+  await expandSalaryGroups(admin, { timeout: 5000 });
   const history = admin.getByTestId("slip-issue-history");
   await history.waitFor();
   log("発行履歴は最新の1件と「過去の発行（1件）」", (await history.innerText()).includes("過去の発行（1件）"));

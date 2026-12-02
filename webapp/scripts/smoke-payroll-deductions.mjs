@@ -1,6 +1,7 @@
 import { chromium } from "playwright-core";
 import { execSync } from "node:child_process";
 import { extractMagicLinkFromLog } from "./_lib/magicLinkAuth.mjs";
+import { expandSalaryGroups } from "./_lib/salarySlip.mjs";
 
 // 控除欄の修正を検証する:
 // ①先頭の0が消えずに残り続けるバグ（value制御+number inputの既知の癖）
@@ -119,6 +120,7 @@ try {
 
   const payrollUrl = `http://localhost:3000/company/payroll?month=${thisMonth}&staff=${payrollStaffUserId}`;
   await admin.goto(payrollUrl);
+  await expandSalaryGroups(admin);
   await admin.waitForTimeout(500);
   // 支給合計は 10h × 1300円 = 13000円 のはず
   let body = await admin.locator("body").innerText();
@@ -156,6 +158,7 @@ try {
 
   // ページを開き直しても率が再表示される
   await admin.goto(payrollUrl);
+  await expandSalaryGroups(admin);
   await admin.waitForTimeout(500);
   const insuranceRowAfterReload = admin.locator("div", { hasText: "雇用保険料" }).last();
   const rateInputAfterReload = insuranceRowAfterReload.locator('input[placeholder="率"]');
@@ -168,9 +171,9 @@ try {
   const lineAmountInputs = admin.locator('section:has(h2:has-text("勤務内訳")) input[type=number]');
   await lineAmountInputs.nth(1).fill("2600"); // 単価を2倍（1300→2600）にする
   await lineAmountInputs.nth(1).blur();
-  await admin.waitForTimeout(800);
+  await admin.waitForFunction(() => /支給合計 26,?000円/.test(document.body.innerText) && /（＝156円）/.test(document.body.innerText), null, { timeout: 8000 }).catch(() => {});
   let bodyAfterGrossChange = await admin.locator("body").innerText();
-  log("支給合計が26000円に再計算される", bodyAfterGrossChange.includes("支給合計 26000円"));
+  log("支給合計が26000円に再計算される", /支給合計 26,?000円/.test(bodyAfterGrossChange));
   log("雇用保険料も自動で156円（26000×0.6%）に再計算される（バグ修正確認）", bodyAfterGrossChange.includes("％（＝156円）") || bodyAfterGrossChange.includes("%（＝156円）"));
   // 元の単価に戻しておく（以降のassertionは13000円ベースの想定のため）
   await lineAmountInputs.nth(1).fill("1300");
@@ -183,6 +186,7 @@ try {
   await rateInputToClear.blur();
   await admin.waitForTimeout(500);
   await admin.goto(payrollUrl);
+  await expandSalaryGroups(admin);
   await admin.waitForTimeout(500);
   const insuranceRowAfterClear = admin.locator("div", { hasText: "雇用保険料" }).last();
   const rateValueAfterClear = await insuranceRowAfterClear.locator('input[placeholder="率"]').inputValue();
@@ -196,6 +200,7 @@ try {
   await insuranceAmountInputAfterClear.blur();
   await admin.waitForTimeout(500);
   await admin.goto(payrollUrl);
+  await expandSalaryGroups(admin);
   await admin.waitForTimeout(500);
   const insuranceRowAfterOverride = admin.locator("div", { hasText: "雇用保険料" }).last();
   const amountValueAfterOverride = await insuranceRowAfterOverride.locator('input[type=number]').last().inputValue();

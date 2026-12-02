@@ -1,6 +1,7 @@
 import { chromium } from "playwright-core";
 import { execSync } from "node:child_process";
 import { extractMagicLinkFromLog } from "./_lib/magicLinkAuth.mjs";
+import { expandSalaryGroups } from "./_lib/salarySlip.mjs";
 
 // スタッフの単価の履歴（吉元さんの請求書の件）：
 // ・最初に登録した単価も履歴に出る。履歴は1件ずつ「開始日を直す」「消す」ができ、計算し直される
@@ -132,6 +133,7 @@ try {
     `insert into "StaffInvoice" (id, "companyId", "staffUserId", "targetMonth", status, "workLines", "workSubtotal", total, "submittedAt", "openedAt", "chargeSettledAt", "updatedAt") values (gen_random_uuid()::text, '${companyId}', '${staffId}', '${month}', 'SUBMITTED', '${workLines}'::jsonb, 89000, 89000, now(), now(), now(), now()) returning id;`,
   );
   await admin.goto(`http://localhost:3000/company/payroll?month=${month}&staffInvoice=${invoiceId}`);
+  await expandSalaryGroups(admin);
   await admin.getByTestId("received-staff-invoice").waitFor();
   log("届いた請求書：単価が変わっていなければ、金額が変わる勤務の案内は出ない", (await admin.getByTestId("received-invoice-rate-changed").count()) === 0);
   log("届いた請求書：基本給で計算した勤務と、開始日の直し方を出す", (await admin.getByTestId("received-invoice-unresolved").count()) === 1);
@@ -202,6 +204,7 @@ try {
 
   // 7) 単価を直した後、届いた請求書の「基本給で計算した勤務」は消え、金額が変わる勤務に出る
   await admin.goto(`http://localhost:3000/company/payroll?month=${month}&staffInvoice=${invoiceId}`);
+  await expandSalaryGroups(admin);
   await admin.getByTestId("received-staff-invoice").waitFor();
   const changedAfter = (await admin.getByTestId("received-invoice-rate-changed").textContent().catch(() => "")) ?? "";
   log(
@@ -213,6 +216,7 @@ try {
   // 8) 給料明細：×で外した勤務を「明細に戻す」で戻せる
   const slipMonth = addDays(today, -15).slice(0, 7);
   await admin.goto(`http://localhost:3000/company/payroll?month=${slipMonth}&staff=${staffId}`);
+  await expandSalaryGroups(admin);
   const trainingRow = admin.locator("tr").filter({ hasText: "研修" });
   await trainingRow.first().waitFor();
   await trainingRow.first().getByRole("button", { name: "✕" }).click();
@@ -220,11 +224,13 @@ try {
   const slipId = psql(`select id from "SalarySlip" where "staffUserId"='${staffId}' and "targetMonth"='${slipMonth}';`);
   log("×で外すと、明細の下に「×で外した勤務」が出る", psql(`select count(*) from "SalarySlipLine" where "salarySlipId"='${slipId}' and "shiftId"='${trainingShift}';`) === "0");
   await admin.reload();
+  await expandSalaryGroups(admin, { timeout: 5000 });
   await admin.getByTestId("excluded-salary-shifts").getByRole("button").first().click();
   await admin.getByTestId("excluded-salary-shift-row").filter({ hasText: "研修" }).getByRole("button", { name: "明細に戻す" }).click();
   await admin.waitForTimeout(1000);
   log("「明細に戻す」で明細に戻る", psql(`select count(*) from "SalarySlipLine" where "salarySlipId"='${slipId}' and "shiftId"='${trainingShift}';`) === "1");
   await admin.reload();
+  await expandSalaryGroups(admin, { timeout: 5000 });
   log("戻した後は、外した勤務の一覧から消える", (await admin.getByTestId("excluded-salary-shifts").count()) === 0);
 
   console.log(process.exitCode ? "STAFF RATE HISTORY SMOKE TEST HAD FAILURES" : "STAFF RATE HISTORY SMOKE TEST PASSED");

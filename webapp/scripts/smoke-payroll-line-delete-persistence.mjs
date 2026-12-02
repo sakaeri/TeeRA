@@ -1,6 +1,7 @@
 import { chromium } from "playwright-core";
 import { execSync } from "node:child_process";
 import { extractMagicLinkFromLog } from "./_lib/magicLinkAuth.mjs";
+import { expandSalaryGroups } from "./_lib/salarySlip.mjs";
 
 // 給与明細のSHIFT由来の行を削除しても、ページを開き直すたび
 // （getOrCreateSalarySlip→regenerateShiftLinesが毎月承認済み実績から
@@ -116,6 +117,7 @@ try {
 
   const payrollUrl = `http://localhost:3000/company/payroll?month=${thisMonth}&staff=${payrollStaffUserId}`;
   await admin.goto(payrollUrl);
+  await expandSalaryGroups(admin);
   await admin.waitForTimeout(400);
   const rateInputValue = await admin.locator("table input[type=number]").nth(1).inputValue();
   log("auto-generated shift line with rate 1300 before delete", rateInputValue === "1300");
@@ -132,6 +134,7 @@ try {
   log("削除したshiftIdがexcludedShiftIdsに記録される", excludedShiftIds.includes(shiftId));
 
   await admin.goto(payrollUrl);
+  await expandSalaryGroups(admin);
   await admin.waitForTimeout(400);
   body = await admin.locator("body").innerText();
   log("ページを開き直しても削除した行は復活しない", !body.includes("レジ業務") && !/1,?300円/.test(body));

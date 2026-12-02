@@ -2,6 +2,7 @@ import { chromium } from "playwright-core";
 import { execSync } from "node:child_process";
 import { extractMagicLinkFromLog } from "./_lib/magicLinkAuth.mjs";
 import { addStaffRateViaForm } from "./_lib/staffRateForm.mjs";
+import { expandSalaryGroups } from "./_lib/salarySlip.mjs";
 
 function log(label, ok) {
   console.log(`${ok ? "OK  " : "FAIL"} ${label}`);
@@ -118,6 +119,7 @@ try {
 
   // 給与計算画面: 「キャディ」≠「キャディ業務」なので警告が出て基本給(1000)のまま
   await admin.goto(`http://localhost:3000/company/payroll?month=${thisMonth}&staff=${staffUserId}`);
+  await expandSalaryGroups(admin);
   await admin.waitForTimeout(500);
   let body = await admin.textContent("body");
   log("表記ゆれにより警告が出る（キャディ）", body.includes("業務内容専用の単価が未設定") && body.includes("キャディ"));
