@@ -470,6 +470,18 @@ export async function reviewStaffInvoice(params: {
   });
 }
 
+// 会社が承認を取り消す（間違えて承認した時）。「確認待ち」に戻すだけで、スタッフには知らせない。
+// 開いた時の課金は済んでいるのでもう一度はかからない。勤務は確認待ちでも請求済みのまま（二重請求・二重払いを防ぐ）
+export async function unapproveStaffInvoice(params: { invoiceId: string; companyId: string }) {
+  const invoice = await prisma.staffInvoice.findUniqueOrThrow({ where: { id: params.invoiceId } });
+  if (invoice.companyId !== params.companyId) throw new Error("forbidden");
+  if (invoice.status !== "APPROVED") throw new StaffInvoiceError("この請求書は承認済みではありません。");
+  return prisma.staffInvoice.update({
+    where: { id: invoice.id },
+    data: { status: "SUBMITTED", reviewedAt: null, reviewedByUserId: null },
+  });
+}
+
 // 会社がスタッフごとの扱い（源泉徴収・消費税）を変える。確認待ちの請求書があれば、その金額も今の設定で計算し直す
 // （スタッフが入れた内容は変わらず、会社が決める源泉・消費税だけが変わる）。
 export async function updateContractorSettings(params: {

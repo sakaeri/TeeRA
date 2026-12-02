@@ -1,7 +1,14 @@
 "use server";
 
 import { notifyStaffPayslipIssued, notifyStaffInvoiceReviewed } from "@/lib/domain/emailNotifications";
-import { openStaffInvoice, reviewStaffInvoice, updateContractorSettings, updateContractorShowWorkplace, StaffInvoiceError } from "@/lib/domain/staffInvoices";
+import {
+  openStaffInvoice,
+  reviewStaffInvoice,
+  unapproveStaffInvoice,
+  updateContractorSettings,
+  updateContractorShowWorkplace,
+  StaffInvoiceError,
+} from "@/lib/domain/staffInvoices";
 import { revalidatePath } from "next/cache";
 import { requireCompanyAdminOrEditor } from "@/lib/auth/session";
 import { canManageAny } from "@/lib/auth/permissions";
@@ -197,9 +204,23 @@ export async function reviewStaffInvoiceAction(
   return { ok: true };
 }
 
-// スタッフごとの扱い（源泉徴収・消費税）を変える
+// 承認を取り消して「確認待ち」に戻す（会社側だけ。スタッフには知らせない）
+export async function unapproveStaffInvoiceAction(invoiceId: string): Promise<{ ok: true } | { ok: false; message: string }> {
+  const { membership } = await assertStaffInvoiceAccess(invoiceId);
+  try {
+    await unapproveStaffInvoice({ invoiceId, companyId: membership.companyId });
+  } catch (e) {
+    if (e instanceof StaffInvoiceError) return { ok: false, message: e.message };
+    throw e;
+  }
+  revalidatePath("/company/payroll");
+  return { ok: true };
+}
+
+// スタッフごとの扱い（源泉徴収・消費税）を変える（承認済みの請求書からは変えられない。承認を取り消してから）
 export async function updateContractorSettingsAction(invoiceId: string, withholding: boolean, taxExclusive: boolean) {
   const { membership, invoice } = await assertStaffInvoiceAccess(invoiceId);
+  if (invoice.status === "APPROVED") throw new Error("approved");
   await updateContractorSettings({
     companyId: membership.companyId,
     staffUserId: invoice.staffUserId,
@@ -212,6 +233,7 @@ export async function updateContractorSettingsAction(invoiceId: string, withhold
 // 請求書の明細に勤務先を載せるか（会社が決める）
 export async function updateContractorShowWorkplaceAction(invoiceId: string, showWorkplace: boolean) {
   const { membership, invoice } = await assertStaffInvoiceAccess(invoiceId);
+  if (invoice.status === "APPROVED") throw new Error("approved");
   await updateContractorShowWorkplace({
     companyId: membership.companyId,
     staffUserId: invoice.staffUserId,
