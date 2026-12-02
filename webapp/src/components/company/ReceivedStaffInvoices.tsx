@@ -473,7 +473,7 @@ export function ReceivedStaffInvoiceView({ invoice }: { invoice: ReceivedInvoice
           type="button"
           disabled={pending}
           onClick={unapprove}
-          className="self-start rounded-lg border border-border px-4 py-2 text-sm text-muted hover:border-primary hover:text-primary disabled:opacity-60"
+          className="self-start rounded-lg border border-primary bg-white px-4 py-2 text-sm font-semibold text-primary hover:bg-primary/10 disabled:opacity-60"
         >
           承認を取り消す
         </button>
