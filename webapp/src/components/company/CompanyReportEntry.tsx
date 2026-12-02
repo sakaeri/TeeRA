@@ -196,7 +196,7 @@ export function CompanyReportEntryForm({ shiftId, staffIsProxy, onDone }: { shif
           {opts.allowanceOptions.length > 0 ? (
             <div className="flex flex-col gap-1 text-xs">
               <span className="text-muted">手当（あれば）</span>
-              <AllowancePicker options={opts.allowanceOptions} value={allowanceSelection} onChange={setAllowanceSelection} />
+              <AllowancePicker options={opts.allowanceOptions} value={allowanceSelection} onChange={setAllowanceSelection} context={opts.allowanceContext} />
             </div>
           ) : null}
         </>
@@ -421,7 +421,7 @@ export function PastWorkModal({ staffUserId, onClose, onDone }: { staffUserId: s
             {opts.allowanceOptions.length > 0 ? (
               <div className="flex flex-col gap-1 text-xs">
                 <span className="text-muted">手当（あれば）</span>
-                <AllowancePicker options={opts.allowanceOptions} value={allowanceSelection} onChange={setAllowanceSelection} />
+                <AllowancePicker options={opts.allowanceOptions} value={allowanceSelection} onChange={setAllowanceSelection} context={{ companyRelationshipId: workplace || null, staffUserId }} />
               </div>
             ) : null}
             {message ? <p className={`text-xs ${message.ok ? "text-emerald-700" : "text-red-600"}`} data-testid="past-work-message">{message.text}</p> : null}

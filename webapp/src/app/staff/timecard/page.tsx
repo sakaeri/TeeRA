@@ -51,7 +51,7 @@ export default async function StaffTimecardPage({ searchParams }: PageProps<"/st
     listTaskNamesByWorkplace(companyIds, userId),
   ]);
   // 業務報告で選べる手当と、付いている手当
-  const allowanceCtx = await staffAllowanceContext(companyIds, shifts.map((s) => s.id));
+  const allowanceCtx = await staffAllowanceContext(companyIds, shifts.map((s) => s.id), userId);
   const recentTaskNamesByCompany = new Map<string, string[]>();
   for (const r of recentReports) {
     const list = recentTaskNamesByCompany.get(r.shift.companyId) ?? [];
@@ -102,7 +102,7 @@ export default async function StaffTimecardPage({ searchParams }: PageProps<"/st
           computedMinutes: s.workReport?.computedMinutes ?? 0,
           submittedAt: s.workReport?.submittedAt?.toISOString() ?? null,
           allowances: allowanceCtx.byShift.get(s.id) ?? [],
-          allowanceOptions: allowanceCtx.optionsByCompany.get(s.companyId) ?? [],
+          allowanceOptions: allowanceCtx.optionsFor(s.companyId, s.companyRelationshipId),
         }))}
       />
     </main>

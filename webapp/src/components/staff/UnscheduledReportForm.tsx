@@ -4,6 +4,7 @@ import { useState, useTransition } from "react";
 import { submitUnscheduledWorkReportAction } from "@/app/staff/actions";
 import { todayJst } from "@/lib/date";
 import { taskNamesForWorkplace } from "@/lib/workplaceTaskNames";
+import { allowanceAppliesTo } from "@/lib/allowanceScope";
 import { AllowancePicker, missingAmounts, selectionToItems, type AllowanceOption, type AllowanceSelection } from "@/components/AllowancePicker";
 
 export type UnscheduledCompanyOption = {
@@ -102,7 +103,9 @@ function UnscheduledReportModal({
   const suggestions = [...new Set([...recent, ...workplaceTaskNames])].slice(0, 8);
 
   const [allowanceSelection, setAllowanceSelection] = useState<AllowanceSelection>({});
-  const allowanceOptions = company.allowanceOptions ?? [];
+  // 選んだ勤務先で使える手当だけ（勤務先を選ぶまでは出さない）
+  const allowanceOptions =
+    relationshipId === null ? [] : (company.allowanceOptions ?? []).filter((o) => allowanceAppliesTo(o, { companyRelationshipId: relationshipId || null }));
   const allowanceMissing = missingAmounts(allowanceSelection, allowanceOptions);
 
   function submit() {

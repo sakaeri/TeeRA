@@ -1833,6 +1833,10 @@ model Allowance {
   clientAmount   Int?
   // スタッフが業務報告で自分で付けられるか
   staffCanReport Boolean   @default(true)
+  // 使う勤務先（依頼主の取引先IDか、自社は"INHOUSE"）。空＝すべての勤務先
+  workplaceKeys  Json      @default("[]")
+  // 対象のスタッフ（ユーザーID）。空＝すべてのスタッフ
+  staffUserIds   Json      @default("[]")
   // しまった手当（選ぶ候補に出さない。付けた勤務の分は残る）
   archivedAt     DateTime?
   createdAt      DateTime  @default(now())

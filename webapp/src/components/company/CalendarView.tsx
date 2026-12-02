@@ -4351,7 +4351,7 @@ function AssignShiftModal({
         {allowanceOptions.length > 0 && !agencyRelationshipId ? (
           <div className="flex flex-col gap-1.5 rounded-xl border border-border px-4 py-3 text-sm" data-testid="assign-allowances">
             <span className="text-xs text-muted">手当（あれば。作るシフト全部に付きます）</span>
-            <AllowancePicker options={allowanceOptions} value={allowanceSelection} onChange={setAllowanceSelection} />
+            <AllowancePicker options={allowanceOptions} value={allowanceSelection} onChange={setAllowanceSelection} context={{ companyRelationshipId: companyRelationshipId || null }} />
             {allowanceMissing.length > 0 ? <span className="text-xs text-amber-700">「{allowanceMissing.join("」「")}」の金額を入れてください。</span> : null}
           </div>
         ) : null}

@@ -152,6 +152,7 @@ export async function getCompanyEntryOptionsAction(shiftId: string) {
     taskName: shift.taskName,
     taskOptions: taskNamesForWorkplace(map, shift.companyId, shift.companyRelationshipId),
     allowanceOptions,
+    allowanceContext: { companyRelationshipId: shift.companyRelationshipId, staffUserId: shift.staffUserId },
     allowances: allowancesByShift.get(shift.id) ?? [],
   };
 }

@@ -1,6 +1,6 @@
 "use client";
 
-import { AllowancesSettings, type AllowanceRow } from "@/components/company/AllowancesSettings";
+import { AllowancesSettings, type AllowanceRow, type AllowanceTargets } from "@/components/company/AllowancesSettings";
 import { CLOSING_DAY_OPTIONS, closingDayLabel } from "@/lib/closingPeriod";
 import { ROUNDING_MODE_LABEL, ROUNDING_UNIT_OPTIONS, roundingLabel, type TimeRounding, type TimeRoundingMode } from "@/lib/timeRounding";
 import { useEffect, useState, useTransition } from "react";
@@ -131,6 +131,7 @@ export function SettingsView({
   contractClients,
   workReports,
   allowances,
+  allowanceTargets,
   canDeleteCompany = false,
 }: {
   initialTab: string;
@@ -157,6 +158,7 @@ export function SettingsView({
   contractClients: ContractClientOption[];
   workReports: WorkReportRow[];
   allowances: AllowanceRow[];
+  allowanceTargets?: AllowanceTargets;
   // まだ何も使っていない会社（間違えて作った会社）なら、作った本人が消せる
   canDeleteCompany?: boolean;
 }) {
@@ -240,7 +242,7 @@ export function SettingsView({
         />
       ) : null}
 
-      {tab === "allowances" ? <AllowancesSettings allowances={allowances} /> : null}
+      {tab === "allowances" ? <AllowancesSettings allowances={allowances} targets={allowanceTargets ?? { workplaces: [], staff: [] }} /> : null}
 
       {tab === "workreports" ? <WorkReportsQueue reports={workReports} workplaceOptions={contractClients} /> : null}
 
