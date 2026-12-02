@@ -573,7 +573,7 @@ function AllowanceSection({
   onSaved,
 }: {
   shiftId: string;
-  allowances: { allowanceId: string; name: string; amount: number; clientAmount: number | null }[];
+  allowances: { allowanceId: string; name: string; amount: number; clientAmount: number | null; isDeduction?: boolean }[];
   options: { id: string; name: string; amountType: "FIXED" | "VARIABLE"; staffAmount: number | null; workplaceKeys?: string[]; staffUserIds?: string[] }[];
   context?: { companyRelationshipId: string | null; staffUserId: string | null };
   onSaved: () => void;
@@ -632,8 +632,13 @@ function AllowanceSection({
               <li key={a.allowanceId} className="flex justify-between gap-2" data-testid="report-allowance-row">
                 <span>{a.name}</span>
                 <span>
+                  {a.isDeduction ? "−" : ""}
                   {a.amount.toLocaleString()}円
-                  {a.clientAmount != null ? <span className="ml-1 text-muted">（依頼主に{a.clientAmount.toLocaleString()}円）</span> : null}
+                  {a.clientAmount != null ? (
+                    <span className="ml-1 text-muted">
+                      {a.isDeduction ? `（依頼主の請求からも−${a.clientAmount.toLocaleString()}円）` : `（依頼主に${a.clientAmount.toLocaleString()}円）`}
+                    </span>
+                  ) : null}
                 </span>
               </li>
             ))}
