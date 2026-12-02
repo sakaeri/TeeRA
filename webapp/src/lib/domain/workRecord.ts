@@ -2,8 +2,11 @@ import "server-only";
 import { prisma } from "@/lib/prisma";
 import { reportDisplay } from "@/lib/workReportDisplay";
 import type { CalendarPdfShift } from "@/lib/pdf/calendar";
+import { resolveRateVersion } from "@/lib/domain/contracts";
 
 type WorkRecordShift = {
+  companyId: string;
+  companyRelationshipId: string | null;
   date: Date;
   startTime: string | null;
   endTime: string | null;
@@ -28,8 +31,8 @@ function isCancelled(s: WorkRecordShift) {
   return Boolean(s.cancellation) || s.status === "CANCELLED" || s.status === "ON_HOLD";
 }
 
-// 実績表の1行（キャンセル料のかかった取消は「取消（キャンセル料あり）」、出勤は報告の時間）
-export function workRecordRow(s: WorkRecordShift): CalendarPdfShift {
+// 実績表の1行（キャンセル料のかかった取消は「キャンセル」、出勤は報告の時間。日給で請求する勤務は時刻も実働も出さない）
+export function workRecordRow(s: WorkRecordShift, opts: { daily?: boolean } = {}): CalendarPdfShift {
   const base: CalendarPdfShift = {
     date: s.date.toISOString().slice(0, 10),
     staffName: s.staff.name,
@@ -40,15 +43,46 @@ export function workRecordRow(s: WorkRecordShift): CalendarPdfShift {
     clientName: s.companyRelationship?.clientCompany?.name ?? s.companyRelationship?.proxyName ?? null,
     taskName: s.taskName,
   };
-  if (isCancelled(s)) return { ...base, timeOverride: "取消（キャンセル料あり）" };
+  if (isCancelled(s)) return { ...base, taskName: null, cancelled: true, timeOverride: "キャンセル" };
   const shown = reportDisplay(s.workReport);
+  const taskName = shown.reportedTaskName ?? s.taskName;
+  if (opts.daily) return { ...base, taskName, outcome: shown.outcome, daily: true, timeOverride: "出勤", workedMinutes: 0 };
   return {
     ...base,
-    taskName: shown.reportedTaskName ?? s.taskName,
+    taskName,
     outcome: shown.outcome,
     reportedTimeLabel: shown.reportedTimeLabel,
     workedMinutes: s.workReport?.outcome === "WORKED" ? (s.workReport.computedMinutes ?? 0) : 0,
   };
+}
+
+// 依頼主への請求が日給（時給以外）の勤務か。依頼主の単価（勤務先×業務内容）をその日の版で見る
+async function dailyBilledShiftIndexes(shifts: WorkRecordShift[]) {
+  const pairs = new Map<string, { companyId: string; companyRelationshipId: string }>();
+  for (const s of shifts) {
+    if (s.companyRelationshipId) pairs.set(`${s.companyId}:${s.companyRelationshipId}`, { companyId: s.companyId, companyRelationshipId: s.companyRelationshipId });
+  }
+  if (pairs.size === 0) return new Set<number>();
+  const rates = await prisma.companyPlacementRate.findMany({
+    where: { OR: Array.from(pairs.values()) },
+    include: { versions: true },
+  });
+  const byKey = new Map(rates.map((r) => [`${r.companyId}:${r.companyRelationshipId}:${r.taskName}`, r.versions]));
+  const daily = new Set<number>();
+  shifts.forEach((s, i) => {
+    if (!s.companyRelationshipId || isCancelled(s)) return;
+    const taskName = reportDisplay(s.workReport).reportedTaskName ?? s.taskName;
+    const versions = taskName ? byKey.get(`${s.companyId}:${s.companyRelationshipId}:${taskName}`) : undefined;
+    const rate = versions ? resolveRateVersion(versions, s.date) : null;
+    if (rate && rate.wageType !== "HOURLY") daily.add(i);
+  });
+  return daily;
+}
+
+// 実績表の行（日給で請求する勤務を見分けてから作る）
+export async function workRecordRows(shifts: WorkRecordShift[]) {
+  const daily = await dailyBilledShiftIndexes(shifts);
+  return shifts.map((s, i) => workRecordRow(s, { daily: daily.has(i) }));
 }
 
 // 請求の対象になる実績（承認済みの出勤と、キャンセル料が発生した取消）だけを残す
@@ -65,5 +99,5 @@ export async function workRecordRowsForShiftIds(shiftIds: string[]) {
     include: workRecordShiftInclude,
     orderBy: [{ date: "asc" }, { startTime: "asc" }],
   });
-  return shifts.map(workRecordRow);
+  return workRecordRows(shifts);
 }

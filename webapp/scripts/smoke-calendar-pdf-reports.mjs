@@ -101,7 +101,7 @@ try {
   const actual = (await pdfText(await actualRes.body())).replace(/\s+/g, " ");
   log("実績表のタイトルは「実績表」", actual.includes("実績表"));
   log("実績表に承認済みの出勤が実際の時間で載る", actual.includes("出勤太郎") && actual.includes("08:05〜15:20"));
-  log("実績表にキャンセル料のある取消が載る", actual.includes("料金五郎") && actual.includes("取消（キャンセル料あり）"));
+  log("実績表にキャンセル料のある取消が載る", actual.includes("料金五郎") && actual.includes("キャンセル") && !actual.includes("取消（キャンセル料あり）"));
   log(
     "実績表に欠勤・料金なしの取消・未報告は載らない",
     !actual.includes("欠勤花子") && !actual.includes("取消次郎") && !actual.includes("未報告三郎") && !actual.includes("未報告未定子"),
@@ -109,7 +109,7 @@ try {
   log("実績表に「承認済みの業務報告…のみ」の注記", actual.includes("承認済みの業務報告"));
   log(
     "実績表の上に合計（件数・人数・出勤・実働・キャンセル料ありの取消）が出る",
-    /合計 ?2件・2人（出勤 ?1件・実働 ?6時間40分／取消（キャンセル料あり）1件）/.test(actual),
+    /合計 ?2件・2人（出勤 ?1件・実働 ?6時間40分／キャンセル ?1件）/.test(actual),
   );
 
   const [ny, nm] = nextMonth.split("-").map(Number);

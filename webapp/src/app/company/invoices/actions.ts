@@ -25,6 +25,7 @@ import {
   markEarlierShiftsBilled,
   unmarkShiftBilled,
   restoreExcludedShift,
+  skipInvoiceCancellation,
   setInvoiceLineOrder,
 } from "@/lib/domain/invoicing";
 
@@ -198,6 +199,19 @@ export async function restoreExcludedShiftAction(invoiceId: string, shiftId: str
   const { invoice } = await assertAccess(invoiceId);
   if (invoice.status !== "DRAFT") throw new Error("not_draft");
   await restoreExcludedShift(invoiceId, shiftId);
+  revalidatePath("/company/invoices");
+}
+
+// 「この月のキャンセル」の✕：このキャンセルは請求しない（「請求から外れた勤務」に移る）
+export async function skipInvoiceCancellationAction(invoiceId: string, shiftId: string) {
+  const { invoice } = await assertAccess(invoiceId);
+  if (invoice.status !== "DRAFT") throw new Error("not_draft");
+  const shift = await prisma.shift.findFirst({
+    where: { id: shiftId, companyId: invoice.issuingCompanyId, companyRelationshipId: invoice.companyRelationshipId },
+    select: { id: true },
+  });
+  if (!shift) throw new Error("not_found");
+  await skipInvoiceCancellation(invoiceId, shiftId);
   revalidatePath("/company/invoices");
 }
 

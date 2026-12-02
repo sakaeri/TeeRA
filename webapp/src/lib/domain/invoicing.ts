@@ -10,6 +10,7 @@ import { workRecordRowsForShiftIds } from "@/lib/domain/workRecord";
 import { closingPeriod } from "@/lib/closingPeriod";
 import type { QuantityUnit } from "@/lib/quantityUnit";
 import { invoiceRecipientName } from "@/lib/invoiceRecipient";
+import { evaluateCancellation, findCancelRule } from "@/lib/domain/cancellation";
 
 // 依頼主ごとの締め日（invoiceClosingDay）で「◯月分」の対象期間を決める（末日締めならその月の1日〜末日）
 // 依頼主への請求書の時給の時間の丸め（依頼主ごとの設定が無ければ会社の給与と同じ）
@@ -311,7 +312,7 @@ async function regenerateLines(invoiceId: string) {
             invoiceId: invoice.id,
             shiftId: s.id,
             staffName: s.staff.name,
-            description: `${s.date.toISOString().slice(0, 10)} キャンセル料${s.taskName ? `（${s.taskName}）` : ""}`,
+            description: `${s.date.toISOString().slice(0, 10)} キャンセル料`,
             hours: 1,
             unit: "COUNT",
             rate: fee,
@@ -832,6 +833,8 @@ export type MissingInvoiceShift = {
   taskName: string | null;
   reason: "excluded" | "billed_manually" | "other_invoice" | "no_charge" | "cancelled_no_fee";
   otherPeriodLabel?: string | null;
+  // 取り消し（キャンセル）になった勤務。戻すと「この月のキャンセル」に出る
+  cancelled?: boolean;
 };
 
 export async function listMissingInvoiceShifts(invoiceId: string): Promise<MissingInvoiceShift[]> {
@@ -873,10 +876,12 @@ export async function listMissingInvoiceShifts(invoiceId: string): Promise<Missi
     const cancelledLike = Boolean(s.cancellation) || s.status === "CANCELLED" || s.status === "ON_HOLD";
     const r = s.workReport;
     const worked = Boolean(r && r.outcome === "WORKED" && r.approvalStatus === "APPROVED" && r.computedMinutes > 0);
-    // 承認済みの勤務か、キャンセル料のかかった取り消しだけを見る（未承認・欠勤などはもともと載らない）
-    if (!worked && !(cancelledLike && (s.cancellation?.feeAmount ?? 0) > 0)) continue;
+    // 承認済みの勤務か、キャンセル料のかかった取り消しだけを見る（未承認・欠勤などはもともと載らない）。
+    // 「この月のキャンセル」で✕を押して外したキャンセルは、キャンセル料が無くてもここに出す（戻せるように）
+    const skippedCancellation = cancelledLike && excluded.has(s.id);
+    if (!worked && !skippedCancellation && !(cancelledLike && (s.cancellation?.feeAmount ?? 0) > 0)) continue;
     const taskName = r?.taskName ?? s.taskName;
-    const base = { shiftId: s.id, date: s.date.toISOString().slice(0, 10), staffName: s.staff.name, taskName };
+    const base = { shiftId: s.id, date: s.date.toISOString().slice(0, 10), staffName: s.staff.name, taskName, cancelled: cancelledLike && !worked };
     if (excluded.has(s.id)) result.push({ ...base, reason: "excluded" });
     else if (s.clientBilledManuallyAt) result.push({ ...base, reason: "billed_manually" });
     else if (otherBy.has(s.id)) result.push({ ...base, reason: "other_invoice", otherPeriodLabel: otherBy.get(s.id) });
@@ -906,28 +911,60 @@ export function cancellationReasonLabel(c: { source: string; transferredByStaff:
   return "自社都合";
 }
 
-// この請求書の期間の、まだ請求書に入れていないキャンセル（自社都合を除く）。金額を入れて「請求書に入れる」で入る
+// この請求書の期間の、まだ請求書に入れていないキャンセル（自社都合を除く）。金額を入れて「請求書に入れる」で入る。
+// ✕で外したもの（excludedShiftIds）は出さない（「請求から外れた勤務」に出る）
 export async function listInvoiceCancellations(invoiceId: string) {
   const invoice = await prisma.invoice.findUniqueOrThrow({ where: { id: invoiceId } });
   const { start, end } = await invoicePeriod(invoice.companyRelationshipId, invoice.periodLabel);
+  const excluded = new Set((invoice.excludedShiftIds as string[]) ?? []);
   const rows = await prisma.shiftCancellation.findMany({
     where: {
       source: { not: "AGENCY_OWN" },
       OR: [{ feeReviewPending: true }, { feeAmount: { lte: 0 } }],
       shift: { companyId: invoice.issuingCompanyId, companyRelationshipId: invoice.companyRelationshipId, date: { gte: start, lt: end } },
     },
-    include: { shift: { select: { id: true, date: true, taskName: true, staff: { select: { name: true } } } } },
+    include: {
+      shift: { select: { id: true, date: true, taskName: true, companyId: true, companyRelationshipId: true, staff: { select: { name: true } } } },
+    },
   });
-  return rows
-    .map((r) => ({
+  const result = [];
+  for (const r of rows) {
+    if (excluded.has(r.shift.id)) continue;
+    // 金額の目安：記録した時のキャンセル料、無ければ今のキャンセル規定の金額（あとから規定を入れた・締切前だった時も入れておく）
+    let suggestedAmount: number | null = r.feeAmount > 0 ? r.feeAmount : null;
+    let hintLabel: string | null = r.feeAmount > 0 ? `規定のキャンセル料：${r.feeAmount.toLocaleString()}円` : null;
+    if (suggestedAmount === null) {
+      const rule = await findCancelRule(prisma, r.shift);
+      const ruleAmount = rule?.cancelFeeAmount ?? 0;
+      if (rule && ruleAmount > 0) {
+        suggestedAmount = ruleAmount;
+        const evaluation = evaluateCancellation(r.shift.date, rule, r.createdAt);
+        hintLabel =
+          evaluation.kind === "free"
+            ? `規定のキャンセル料：${ruleAmount.toLocaleString()}円（締切前のキャンセルです。規定ではキャンセル料なし）`
+            : `規定のキャンセル料：${ruleAmount.toLocaleString()}円`;
+      }
+    }
+    if (!hintLabel && r.ruleBlocked) hintLabel = "規定ではキャンセル不可の日でした";
+    result.push({
       shiftId: r.shift.id,
       date: r.shift.date.toISOString().slice(0, 10),
       who: r.shift.staff.name,
       taskName: r.shift.taskName,
       reasonLabel: cancellationReasonLabel(r),
-      hintLabel: r.feeAmount > 0 ? `規定のキャンセル料：${r.feeAmount.toLocaleString()}円` : r.ruleBlocked ? "規定ではキャンセル不可の日でした" : null,
-      suggestedAmount: r.feeAmount > 0 ? r.feeAmount : null,
+      hintLabel,
+      suggestedAmount,
       note: r.note ?? "",
-    }))
-    .sort((a, b) => a.date.localeCompare(b.date));
+    });
+  }
+  return result.sort((a, b) => a.date.localeCompare(b.date));
+}
+
+// 「この月のキャンセル」の✕：このキャンセルは請求しない（「請求から外れた勤務」に出て、「明細に戻す」でまた出せる）
+export async function skipInvoiceCancellation(invoiceId: string, shiftId: string) {
+  const invoice = await prisma.invoice.findUniqueOrThrow({ where: { id: invoiceId } });
+  if (invoice.status !== "DRAFT") throw new Error("not_draft");
+  const excluded = new Set((invoice.excludedShiftIds as string[]) ?? []);
+  excluded.add(shiftId);
+  await prisma.invoice.update({ where: { id: invoiceId }, data: { excludedShiftIds: Array.from(excluded) } });
 }

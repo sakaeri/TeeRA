@@ -71,7 +71,7 @@ type MissingShift = {
   staffName: string;
   taskName: string | null;
   reason: "excluded" | "billed_manually" | "other_invoice" | "no_charge" | "cancelled_no_fee";
-  otherPeriodLabel?: string | null;
+  otherPeriodLabel?: string | null;  cancelled?: boolean;
 };
 
 const MISSING_REASON_LABEL: Record<MissingShift["reason"], string> = {
@@ -90,7 +90,7 @@ function MissingShiftsSection({ invoiceId, items }: { invoiceId: string; items: 
   return (
     <section className="rounded-2xl border border-border bg-white/60 p-4 text-sm" data-testid="missing-shifts">
       <button type="button" onClick={() => setOpen((v) => !v)} className="text-left text-xs font-semibold text-foreground/80 underline">
-        {open ? "▲ 閉じる" : `▼ この期間に承認済みで、明細に入っていない勤務（${items.length}件）`}
+        {open ? "▲ 閉じる" : `▼ この期間の、請求から外れた勤務・キャンセル（${items.length}件）`}
       </button>
       {open ? (
         <ul className="mt-2 flex flex-col divide-y divide-border/60 text-xs">
@@ -98,11 +98,13 @@ function MissingShiftsSection({ invoiceId, items }: { invoiceId: string; items: 
             <li key={m.shiftId} className="flex flex-wrap items-center justify-between gap-2 py-1.5" data-testid="missing-shift-row">
               <span className="min-w-0">
                 {m.date.slice(5).replace("-", "/")}　{m.staffName}
-                {m.taskName ? `（${m.taskName}）` : ""}
+                {m.cancelled ? "（キャンセル）" : m.taskName ? `（${m.taskName}）` : ""}
                 <span className="ml-2 text-muted">
                   {m.reason === "other_invoice" && m.otherPeriodLabel
                     ? `${Number(m.otherPeriodLabel.slice(5, 7))}月の請求書に入っている`
-                    : MISSING_REASON_LABEL[m.reason]}
+                    : m.cancelled && m.reason === "excluded"
+                      ? "請求しないことにした"
+                      : MISSING_REASON_LABEL[m.reason]}
                 </span>
               </span>
               {m.reason === "excluded" || m.reason === "billed_manually" ? (
@@ -118,7 +120,7 @@ function MissingShiftsSection({ invoiceId, items }: { invoiceId: string; items: 
                   }
                   className="shrink-0 rounded-md border border-primary/40 px-2 py-0.5 font-semibold text-primary disabled:opacity-60"
                 >
-                  明細に戻す
+                  {m.cancelled && m.reason === "excluded" ? "戻す" : "明細に戻す"}
                 </button>
               ) : null}
             </li>
@@ -301,7 +303,7 @@ export function InvoiceEditor({
       ) : null}
 
       {invoice.status === "DRAFT" && (invoice.monthCancellations?.length ?? 0) > 0 ? (
-        <MonthCancellations kind="invoice" items={invoice.monthCancellations!} />
+        <MonthCancellations kind="invoice" invoiceId={invoice.id} items={invoice.monthCancellations!} />
       ) : null}
       {invoice.status === "DRAFT" && (invoice.missingShifts?.length ?? 0) > 0 ? (
         <MissingShiftsSection invoiceId={invoice.id} items={invoice.missingShifts!} />

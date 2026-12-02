@@ -63,6 +63,9 @@ export type CalendarPdfShift = {
   timeOverride?: string | null;
   // 実績表の実働（分）。合計の実働時間に使う
   workedMinutes?: number | null;
+  // 実績表：キャンセル料のかかったキャンセルの行／日給で請求する出勤の行（実働に数えない）
+  cancelled?: boolean;
+  daily?: boolean;
 };
 
 export type CalendarPdfData = {
@@ -96,10 +99,12 @@ function summaryLabel(data: CalendarPdfData) {
   const people = new Set(data.shifts.map((s) => s.staffName)).size;
   const base = `合計 ${count}件・${people}人`;
   if (data.title !== "実績表") return base;
-  const cancelled = data.shifts.filter((s) => s.timeOverride).length;
-  const minutes = data.shifts.reduce((sum, s) => sum + (s.workedMinutes ?? 0), 0);
+  const cancelled = data.shifts.filter((s) => s.cancelled).length;
+  // 日給の出勤は実働に数えない（時給の出勤が無ければ実働は出さない）
+  const hourly = data.shifts.filter((s) => !s.cancelled && !s.daily);
+  const minutes = hourly.reduce((sum, s) => sum + (s.workedMinutes ?? 0), 0);
   const hours = `${Math.floor(minutes / 60)}時間${minutes % 60 ? `${minutes % 60}分` : ""}`;
-  return `${base}（出勤 ${count - cancelled}件・実働 ${hours}${cancelled ? `／取消（キャンセル料あり）${cancelled}件` : ""}）`;
+  return `${base}（出勤 ${count - cancelled}件${hourly.length > 0 ? `・実働 ${hours}` : ""}${cancelled ? `／キャンセル ${cancelled}件` : ""}）`;
 }
 
 export function CalendarPdfDocument({ data }: { data: CalendarPdfData }) {
@@ -156,7 +161,7 @@ export function CalendarPdfDocument({ data }: { data: CalendarPdfData }) {
                   <Text style={styles.colStaff}>{s.staffName}</Text>
                   <Text style={styles.colTime}>{timeLabel(s, data.issuedAt)}</Text>
                   <Text style={styles.colSource}>
-                    {data.thirdColumn === "task" ? (s.taskName ?? "―") : (s.clientName ?? "自社")}
+                    {s.cancelled && data.thirdColumn === "task" ? "" : data.thirdColumn === "task" ? (s.taskName ?? "―") : (s.clientName ?? "自社")}
                   </Text>
                 </View>
               ))}

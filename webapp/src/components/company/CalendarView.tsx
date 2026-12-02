@@ -767,14 +767,16 @@ export function CalendarView({
           const dayClientOrders = clientRecruitments.filter((r) => r.date === c.dateStr && r.filled < r.maxEntries);
           const isToday = c.dateStr === todayStr;
           const isSelected = c.dateStr === selectedDate;
+          // 過ぎた日の埋まらなかった募集・オーダーは、もう手を打てないので月の表には出さない（日を開けば見られる）
+          const isPast = c.dateStr < todayStr;
 
           const recruitTag: TagEntry | null =
-            recruitingCount > 0
+            !isPast && recruitingCount > 0
               ? { kind: "solid", id: "recruit", label: `募集${recruitingCount}件`, className: "bg-amber-100 text-amber-900" }
               : null;
           const orderCount = dayClientOrders.length + proxyOrderCount;
           const orderTag: TagEntry | null =
-            orderCount > 0
+            !isPast && orderCount > 0
               ? { kind: "solid", id: "client-order", label: `オーダー${orderCount}`, className: "bg-sky-100 text-sky-900" }
               : null;
 
