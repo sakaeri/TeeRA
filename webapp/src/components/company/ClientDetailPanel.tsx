@@ -1086,7 +1086,7 @@ export function ClientDetailPanel({
                             スタッフに共有中
                           </span>
                         ) : null}
-                        {n.content ? <p className="whitespace-pre-wrap">{n.content}</p> : null}
+                        {n.content ? <p className="whitespace-pre-wrap wrap-anywhere">{n.content}</p> : null}
                         <NoteAttachmentList attachments={n.attachments} />
                         <div className="mt-2 flex items-center justify-between text-xs text-muted">
                           <span>

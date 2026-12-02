@@ -503,7 +503,7 @@ export function StaffContractsView({
                     <ul className="mb-3 flex flex-col gap-2">
                       {workplace.notes.map((n) => (
                         <li key={n.id} className="rounded-lg border border-border/60 p-3 text-sm">
-                          {n.content ? <p className="whitespace-pre-wrap">{n.content}</p> : null}
+                          {n.content ? <p className="whitespace-pre-wrap wrap-anywhere">{n.content}</p> : null}
                           <NoteAttachmentList attachments={n.attachments} />
                           <p className="mt-1 text-xs text-muted">{n.createdAt}</p>
                         </li>

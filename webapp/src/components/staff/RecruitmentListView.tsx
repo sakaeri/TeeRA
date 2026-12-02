@@ -303,7 +303,7 @@ function RecruitmentCards({
                   </p>
                 ))}
                 {r.note ? (
-                  <p className="whitespace-pre-wrap">
+                  <p className="whitespace-pre-wrap wrap-anywhere">
                     <span className="mr-1 text-xs text-muted">備考</span>
                     {r.note}
                   </p>
@@ -312,7 +312,7 @@ function RecruitmentCards({
                   <div className="rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-900">
                     <p className="mb-1 font-semibold">追加のお知らせ</p>
                     {r.announcements.map((body, i) => (
-                      <p key={i} className="whitespace-pre-wrap">
+                      <p key={i} className="whitespace-pre-wrap wrap-anywhere">
                         {body}
                       </p>
                     ))}
