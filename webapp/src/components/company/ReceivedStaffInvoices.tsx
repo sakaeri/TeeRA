@@ -5,7 +5,13 @@ import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { PdfLink } from "@/components/PdfLink";
 import { RateFixList, type RateFixItem } from "@/components/company/RateFixList";
-import { openStaffInvoiceAction, reviewStaffInvoiceAction, updateContractorSettingsAction, updateContractorShowWorkplaceAction } from "@/app/company/payroll/actions";
+import {
+  openStaffInvoiceAction,
+  reviewStaffInvoiceAction,
+  unapproveStaffInvoiceAction,
+  updateContractorSettingsAction,
+  updateContractorShowWorkplaceAction,
+} from "@/app/company/payroll/actions";
 
 const STATUS_LABEL: Record<string, { text: string; className: string }> = {
   SUBMITTED: { text: "確認待ち", className: "bg-amber-100 text-amber-800" },
@@ -209,6 +215,20 @@ export function ReceivedStaffInvoiceView({ invoice }: { invoice: ReceivedInvoice
     });
   }
 
+  function unapprove() {
+    setMessage(null);
+    if (!confirm(`${invoice.staffName}さんの${m}月分の請求書の承認を取り消して、「確認待ち」に戻します。スタッフには知らせません。よろしいですか？`)) return;
+    startTransition(async () => {
+      const result = await unapproveStaffInvoiceAction(invoice.id);
+      if (!result.ok) {
+        setMessage({ ok: false, text: result.message });
+        return;
+      }
+      setMessage({ ok: true, text: "承認を取り消しました。もう一度承認するか、差し戻してください。" });
+      router.refresh();
+    });
+  }
+
   function changeSettings(next: { withholding: boolean; taxExclusive: boolean }) {
     startTransition(async () => {
       await updateContractorSettingsAction(invoice.id, next.withholding, next.taxExclusive);
@@ -332,59 +352,71 @@ export function ReceivedStaffInvoiceView({ invoice }: { invoice: ReceivedInvoice
         ) : null}
       </section>
 
-      <section className="rounded-2xl border border-border bg-white/60 p-4 text-sm">
-        <h3 className="mb-2 font-semibold text-primary">この人の請求書の扱い（会社が決めます）</h3>
-        <label className="mb-1.5 flex items-center gap-2">
-          <input
-            type="checkbox"
-            checked={invoice.withholding}
-            disabled={pending || invoice.status === "APPROVED"}
-            onChange={(e) => changeSettings({ withholding: e.target.checked, taxExclusive: invoice.taxExclusive })}
-          />
-          源泉徴収する（報酬の10.21%、100万円を超える部分は20.42%）
-        </label>
-        <label className="flex items-center gap-2">
-          <input
-            type="checkbox"
-            checked={invoice.taxExclusive}
-            disabled={pending || invoice.status === "APPROVED"}
-            onChange={(e) => changeSettings({ withholding: invoice.withholding, taxExclusive: e.target.checked })}
-          />
-          報酬に消費税（10%）を上乗せする（外すと、報酬は税込とみなします）
-        </label>
-        <p className="mb-1 mt-3 text-xs text-muted">明細の書き方（画面とPDF）</p>
-        <div role="radiogroup" aria-label="明細の書き方" className="flex gap-2">
-          {[
-            { value: true, label: "勤務先と業務内容" },
-            { value: false, label: "業務内容だけ" },
-          ].map((o) => {
-            const selected = invoice.showWorkplace === o.value;
-            return (
-              <button
-                key={o.label}
-                type="button"
-                role="radio"
-                aria-checked={selected}
-                disabled={pending}
-                onClick={() =>
-                  startTransition(async () => {
-                    await updateContractorShowWorkplaceAction(invoice.id, o.value);
-                    router.refresh();
-                  })
-                }
-                className={`flex-1 rounded-lg border px-3 py-2 text-sm font-semibold disabled:opacity-60 ${
-                  selected ? "border-primary bg-primary text-primary-foreground" : "border-border bg-white text-foreground"
-                }`}
-              >
-                {o.label}
-              </button>
-            );
-          })}
-        </div>
-        <p className="mt-2 text-xs text-muted">
-          変えると、確認待ちの請求書の金額も計算し直し、次からの請求書にも使います。「その他の項目」（交通費など）は実費の精算として、消費税・源泉徴収をかけずに計算しています。どの報酬が源泉徴収の対象になるかは、税理士などに確認してください。
-        </p>
-      </section>
+      {invoice.status === "APPROVED" ? (
+        <section className="rounded-2xl border border-border bg-white/60 p-4 text-sm" data-testid="received-invoice-settings-readonly">
+          <h3 className="mb-2 font-semibold text-primary">この請求書の扱い</h3>
+          <ul className="flex flex-col gap-1 text-sm">
+            <li>源泉徴収：{invoice.withholding ? "する" : "しない"}</li>
+            <li>消費税：{invoice.taxExclusive ? "報酬に10%を上乗せ" : "報酬は税込"}</li>
+            <li>明細の書き方：{invoice.showWorkplace ? "勤務先と業務内容" : "業務内容だけ"}</li>
+          </ul>
+          <p className="mt-2 text-xs text-muted">承認済みなので変えられません。変える時は、下の「承認を取り消す」で確認待ちに戻してください。</p>
+        </section>
+      ) : (
+        <section className="rounded-2xl border border-border bg-white/60 p-4 text-sm">
+          <h3 className="mb-2 font-semibold text-primary">この人の請求書の扱い（会社が決めます）</h3>
+          <label className="mb-1.5 flex items-center gap-2">
+            <input
+              type="checkbox"
+              checked={invoice.withholding}
+              disabled={pending}
+              onChange={(e) => changeSettings({ withholding: e.target.checked, taxExclusive: invoice.taxExclusive })}
+            />
+            源泉徴収する（報酬の10.21%、100万円を超える部分は20.42%）
+          </label>
+          <label className="flex items-center gap-2">
+            <input
+              type="checkbox"
+              checked={invoice.taxExclusive}
+              disabled={pending}
+              onChange={(e) => changeSettings({ withholding: invoice.withholding, taxExclusive: e.target.checked })}
+            />
+            報酬に消費税（10%）を上乗せする（外すと、報酬は税込とみなします）
+          </label>
+          <p className="mb-1 mt-3 text-xs text-muted">明細の書き方（画面とPDF）</p>
+          <div role="radiogroup" aria-label="明細の書き方" className="flex gap-2">
+            {[
+              { value: true, label: "勤務先と業務内容" },
+              { value: false, label: "業務内容だけ" },
+            ].map((o) => {
+              const selected = invoice.showWorkplace === o.value;
+              return (
+                <button
+                  key={o.label}
+                  type="button"
+                  role="radio"
+                  aria-checked={selected}
+                  disabled={pending}
+                  onClick={() =>
+                    startTransition(async () => {
+                      await updateContractorShowWorkplaceAction(invoice.id, o.value);
+                      router.refresh();
+                    })
+                  }
+                  className={`flex-1 rounded-lg border px-3 py-2 text-sm font-semibold disabled:opacity-60 ${
+                    selected ? "border-primary bg-primary text-primary-foreground" : "border-border bg-white text-foreground"
+                  }`}
+                >
+                  {o.label}
+                </button>
+              );
+            })}
+          </div>
+          <p className="mt-2 text-xs text-muted">
+            変えると、確認待ちの請求書の金額も計算し直し、次からの請求書にも使います。「その他の項目」（交通費など）は実費の精算として、消費税・源泉徴収をかけずに計算しています。どの報酬が源泉徴収の対象になるかは、税理士などに確認してください。
+          </p>
+        </section>
+      )}
 
       {message ? (
         <p className={`rounded-lg px-3 py-2 text-sm ${message.ok ? "bg-emerald-50 text-emerald-900" : "bg-red-50 text-red-800"}`}>{message.text}</p>
@@ -434,6 +466,17 @@ export function ReceivedStaffInvoiceView({ invoice }: { invoice: ReceivedInvoice
             </button>
           </div>
         )
+      ) : null}
+
+      {invoice.status === "APPROVED" ? (
+        <button
+          type="button"
+          disabled={pending}
+          onClick={unapprove}
+          className="self-start rounded-lg border border-border px-4 py-2 text-sm text-muted hover:border-primary hover:text-primary disabled:opacity-60"
+        >
+          承認を取り消す
+        </button>
       ) : null}
 
       <PdfLink href={`/api/staff-invoices/${invoice.id}/pdf`} className="text-sm font-semibold text-primary underline">

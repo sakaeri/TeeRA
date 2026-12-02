@@ -267,6 +267,28 @@ try {
   const staffPdf = await staff.request.get(`http://localhost:3000/api/staff-invoices/${invoiceId}/pdf`);
   log("スタッフ本人もPDFを見られる", staffPdf.status() === 200);
 
+  // --- 承認後：扱いの選択は出ず、会社側だけで承認を取り消して確認待ちに戻せる ---
+  await admin.goto(`http://localhost:3000/company/payroll?month=${month}&staffInvoice=${invoiceId}`);
+  const approvedView = admin.getByTestId("received-staff-invoice");
+  await approvedView.waitFor();
+  log("承認済みの請求書には扱いの選択（チェック・明細の書き方）が出ない", (await approvedView.locator("input[type=checkbox]").count()) === 0 && (await approvedView.getByRole("radio").count()) === 0);
+  log("承認済みの請求書には扱いが文字だけで出る", (await admin.getByTestId("received-invoice-settings-readonly").count()) === 1);
+  const noticesBefore = psql(`select count(*) from "StaffNotice" where "staffUserId"='${staffId}';`);
+  const teeBefore = psql(`select "teeBalance" from "Company" where id='${companyId}';`);
+  admin.once("dialog", (d) => d.accept());
+  await approvedView.getByRole("button", { name: "承認を取り消す" }).click();
+  await admin.getByText("承認を取り消しました").waitFor();
+  log("承認を取り消すと確認待ちに戻る", psql(`select status from "StaffInvoice" where id='${invoiceId}';`) === "SUBMITTED");
+  log("承認を取り消してもスタッフには知らせない", psql(`select count(*) from "StaffNotice" where "staffUserId"='${staffId}';`) === noticesBefore);
+  log("承認を取り消してもTeeは減らない", psql(`select "teeBalance" from "Company" where id='${companyId}';`) === teeBefore);
+  await admin.goto(`http://localhost:3000/company/payroll?month=${month}&staffInvoice=${invoiceId}`);
+  await approvedView.waitFor();
+  log("確認待ちに戻ると扱いの選択と［承認する］が出る", (await approvedView.locator("input[type=checkbox]").count()) === 2 && (await approvedView.getByRole("button", { name: "承認する" }).count()) === 1);
+  admin.once("dialog", (d) => d.accept());
+  await approvedView.getByRole("button", { name: "承認する" }).click();
+  await admin.getByText("承認しました").waitFor();
+  log("もう一度承認できる", psql(`select status from "StaffInvoice" where id='${invoiceId}';`) === "APPROVED");
+
   // --- 支払明細を発行済みのスタッフの請求書は無料で開ける ---
   const staff2 = psql(
     `with ins as (insert into "User" (id, email, name, "updatedAt") values (gen_random_uuid()::text, 'sinv-staff2-${suffix}@example.com', '委託次郎', now()) returning id) select id from ins;`,
