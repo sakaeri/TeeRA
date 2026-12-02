@@ -183,6 +183,7 @@ model Company {
   allowances           Allowance[]
 
   @@index([name])
+  shiftDeletionLogs ShiftDeletionLog[]
 }
 
 model Team {
@@ -1859,3 +1860,25 @@ model ShiftAllowance {
 
   @@unique([shiftId, allowanceId])
 }
+
+// 間違えて作ったシフト（テスト・二重登録）を［削除する］で消した記録。シフトそのものは消えるので、
+// 「誰が・いつ・どのシフトを消したか」だけをここに残し、カレンダーの変更履歴に出す
+model ShiftDeletionLog {
+  id              String   @id @default(cuid())
+  companyId       String
+  shiftDate       DateTime @db.Date
+  staffUserId     String?
+  staffName       String
+  // 勤務先・業務内容・時間など（消した時点の内容）
+  summary         String
+  // 業務報告もあった（一緒に消えた）
+  hadReport       Boolean  @default(false)
+  deletedByUserId String?
+  deletedByName   String?
+  createdAt       DateTime @default(now())
+
+  company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+
+  @@index([companyId, shiftDate])
+}
+

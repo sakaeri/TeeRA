@@ -26,6 +26,8 @@ import {
   deleteRecruitmentAnnouncement,
 } from "@/lib/domain/recruitment";
 import { previewShiftCancellation } from "@/lib/domain/cancellation";
+import { deleteShiftCompletely, issuedDocumentsForShift, ShiftDeleteBlockedError } from "@/lib/domain/workReports";
+import { todayJst } from "@/lib/date";
 import {
   notifyAgencyOfClientCancellation,
   notifyStaffShiftReleased,
@@ -774,3 +776,38 @@ export async function dismissShiftRequestAction(requestId: string, date: string)
   });
   revalidatePath("/company/calendar");
 }
+
+// ［削除する］の前の確認：消せない理由になる書類（発行済みの給料明細・請求書、届いたスタッフの請求書）
+async function assertCanDeleteShift(shiftId: string) {
+  const { userId, membership } = await requireCompanyAdminOrEditor();
+  const shift = await prisma.shift.findUniqueOrThrow({ where: { id: shiftId } });
+  if (shift.companyId !== membership.companyId || !canManageShifts(membership, shift.teamId)) throw new Error("forbidden");
+  return { userId, membership, shift };
+}
+
+export async function previewDeleteShiftAction(shiftId: string) {
+  await assertCanDeleteShift(shiftId);
+  return { blockingDocs: await issuedDocumentsForShift(shiftId) };
+}
+
+// 間違えて作ったシフト（テスト・二重登録）を、業務報告ごと消す。今日以降のシフトならスタッフに知らせる
+export async function deleteShiftAction(shiftId: string): Promise<{ status: "ok" } | { status: "error"; reason: string; docs?: string[] }> {
+  const { userId, membership } = await assertCanDeleteShift(shiftId);
+  try {
+    const deleted = await deleteShiftCompletely({ shiftId, companyId: membership.companyId, userId });
+    if (deleted.date.toISOString().slice(0, 10) >= todayJst()) {
+      await notifyStaffShiftReleased({ staffUserId: deleted.staffUserId, date: deleted.date, workplaceName: deleted.workplaceName }).catch((err) =>
+        console.error("[notify] shift deleted failed", err),
+      );
+    }
+  } catch (error) {
+    if (error instanceof ShiftDeleteBlockedError) {
+      return { status: "error", reason: "お金の書類に入っている勤務なので削除できません。", docs: error.docs };
+    }
+    throw error;
+  }
+  revalidatePath("/company/calendar");
+  revalidatePath("/company");
+  return { status: "ok" };
+}
+

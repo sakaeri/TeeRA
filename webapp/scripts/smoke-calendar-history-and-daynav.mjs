@@ -36,7 +36,8 @@ function ymd(dateStr) {
 }
 
 const browser = await chromium.launch({ executablePath: "/opt/pw-browsers/chromium" });
-const ctx = await browser.newContext();
+// カレンダーのキャンセル済み・変更履歴はふだん隠れているので、「キャンセル済みも表示」をONにした状態で見る
+const ctx = await browser.newContext().then(async (c) => { await c.addInitScript(() => { try { localStorage.setItem("teera:calendar:showCancelled", "1"); } catch {} }); return c; });
 const page = await ctx.newPage();
 
 const suffix = Date.now();

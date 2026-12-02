@@ -37,6 +37,7 @@ import {
 import { registerPlacementTaskNameAction } from "@/app/company/contracts/actions";
 import { WorkReportDetailModal } from "@/components/company/WorkReportDetailModal";
 import { listAllowanceOptionsAction } from "@/app/company/allowanceActions";
+import { useShowCancelled } from "@/components/calendar/useShowCancelled";
 import { AllowancePicker, missingAmounts, selectionToItems, type AllowanceOption, type AllowanceSelection } from "@/components/AllowancePicker";
 
 type ShiftRow = {
@@ -89,6 +90,7 @@ const SHIFT_HISTORY_LABEL: Record<string, string> = {
   SUPERSEDED: "別の枠に変更",
   CANCELLED: "キャンセル済み",
   ON_HOLD: "調整中",
+  DELETED: "削除",
 };
 
 const APPROVAL_PILL: Record<string, string> = {
@@ -304,14 +306,14 @@ export function CalendarView({
   year: dataYear,
   month: dataMonth,
   selectedTeamId,
-  shifts,
-  shiftHistory,
+  shifts: allShifts,
+  shiftHistory: allShiftHistory,
   staffOptions,
   teams,
   shiftRequests,
   recruitments,
   clientRecruitments,
-  deletedOrders = [],
+  deletedOrders: allDeletedOrders = [],
   teeBalance,
   affordableMaxEntries,
   clients,
@@ -356,6 +358,15 @@ export function CalendarView({
   historyCutoff?: { year: number; month: number } | null;
 }) {
   const router = useRouter();
+  // キャンセル済み・取消・変更前のシフトと削除した募集は、ふだんは出さない（切り替えで出す）。
+  // 承認済みの「勤務先キャンセル」の報告も同じ扱い（承認前の報告はやることがあるので出す）
+  const [showCancelled, toggleShowCancelled] = useShowCancelled();
+  const shifts = useMemo(
+    () => (showCancelled ? allShifts : allShifts.filter((s) => !(s.outcome === "CANCELLED_BY_EMPLOYER" && s.approvalStatus === "APPROVED"))),
+    [allShifts, showCancelled],
+  );
+  const shiftHistory = showCancelled ? allShiftHistory : [];
+  const deletedOrders = showCancelled ? allDeletedOrders : [];
   const [selectedDate, setSelectedDate] = useState<string | null>(initialSelectedDate ?? null);
   // 月をまたぐ日付ジャンプ（navigateToDate参照）は?date=付きでページ遷移
   // させるが、同じCalendarViewインスタンスが再利用され続ける限りuseStateの
@@ -587,6 +598,24 @@ export function CalendarView({
           </button>
         </div>
         <div className="flex shrink-0 items-center gap-2">
+          <button
+            type="button"
+            onClick={toggleShowCancelled}
+            aria-pressed={showCancelled}
+            aria-label={showCancelled ? "キャンセル済みを隠す" : "キャンセル済みも表示"}
+            title={showCancelled ? "キャンセル済みを隠す" : "キャンセル済みも表示"}
+            data-testid="toggle-show-cancelled"
+            className={`flex h-9 w-9 shrink-0 items-center justify-center gap-1.5 rounded-lg lg:w-auto lg:px-3 ${
+              showCancelled ? "bg-gray-600 text-white" : "bg-gray-100 text-gray-600 hover:bg-gray-200"
+            }`}
+          >
+            <svg viewBox="0 0 24 24" fill="none" className="h-4 w-4 shrink-0">
+              <rect x="4" y="5" width="16" height="15" rx="2" stroke="currentColor" strokeWidth="1.8" />
+              <path d="M4 9.5h16" stroke="currentColor" strokeWidth="1.8" />
+              <path d="M9 13.5l6 4M15 13.5l-6 4" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
+            </svg>
+            <span className="hidden text-sm font-semibold lg:inline">{showCancelled ? "キャンセル済みを隠す" : "キャンセル済みも表示"}</span>
+          </button>
           <button
             type="button"
             onClick={() => setShowFilterSheet(true)}

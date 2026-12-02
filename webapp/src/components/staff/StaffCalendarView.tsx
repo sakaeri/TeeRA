@@ -147,7 +147,10 @@ export function StaffCalendarView({
     style: swipeStyle,
   } = useMonthSwipe({ year: dataYear, month: dataMonth, hrefFor: (y, m) => `?y=${y}&m=${m}` });
 
-  const filteredShifts = companyFilter ? shifts.filter((s) => s.companyId === companyFilter) : shifts;
+  // 承認済みの「勤務先キャンセル」はカレンダーには出さない（業務報告の一覧では見られる）
+  const filteredShifts = shifts.filter(
+    (s) => (!companyFilter || s.companyId === companyFilter) && !(s.outcome === "CANCELLED_BY_EMPLOYER" && s.approvalStatus === "APPROVED"),
+  );
   const filteredRequests = companyFilter
     ? pendingRequests.filter((r) => r.companyId === companyFilter)
     : pendingRequests;
