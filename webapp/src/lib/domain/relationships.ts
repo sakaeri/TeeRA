@@ -588,6 +588,8 @@ export async function getClientMonthDetail(params: {
             : `${WAGE_TYPE_LABEL[current.wageType]}${current.amount}円${current.holidayAmount != null ? `／土日祝${current.holidayAmount}円` : ""}`
           : "単価未設定",
         unpriced: !current,
+        // 今の単価が「請求なし」（研修など）。時間の丸め・残業は関係ないので出さない
+        noCharge: current?.amount === 0,
         currentWageType: current?.wageType ?? null,
         // 時給の時間の丸め（null＝依頼主の設定と同じ）
         rounding: r.roundingMinutes != null ? { minutes: r.roundingMinutes, mode: r.roundingMode ?? "DOWN" } : null,

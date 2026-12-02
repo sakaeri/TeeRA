@@ -86,6 +86,11 @@ try {
   await admin.waitForTimeout(800);
   log("研修は0円（請求なし）で保存される", psql(`select v.amount from "CompanyPlacementRateVersion" v join "CompanyPlacementRate" r on r.id=v."placementRateId" where r."companyRelationshipId"='${companyRelationshipId}' and r."taskName"='研修' order by v."createdAt" desc limit 1;`) === "0");
   log("単価の一覧に「請求なし」と出る", (await clientPanel.innerText()).includes("請求なし"));
+  const trainingCard = clientPanel.getByTestId("client-rate-card").filter({ hasText: "研修" });
+  log(
+    "請求なしの業務内容には「時間の丸め」「残業」を出さない",
+    !(await trainingCard.innerText()).includes("時間の丸め") && (await trainingCard.getByTestId("rate-overtime").count()) === 0,
+  );
   await admin.screenshot({ path: "/tmp/nocharge-list.png" });
 
   // 今月の承認済みシフト：接客と研修

@@ -64,6 +64,8 @@ type PlacementRate = {
   unpriced: boolean;
   // 今の単価の種類（「単価を変更」を開いた時に最初から選んでおく）
   currentWageType?: "HOURLY" | "DAILY" | "MONTHLY" | null;
+  // 今の単価が「請求なし」（時間の丸め・残業は出さない）
+  noCharge?: boolean;
   // 時給の時間の丸め（null＝依頼主の設定と同じ）
   rounding?: { minutes: number; mode: string } | null;
   // 残業（null＝残業なし）
@@ -1472,7 +1474,7 @@ function PlacementRatesTab({
                 単価を変更
               </button>
             </div>
-            {r.currentWageType === "HOURLY" ? (
+            {r.currentWageType === "HOURLY" && !r.noCharge ? (
               <RateRoundingPicker
                 value={r.rounding ? roundingValue("custom", r.rounding.minutes, r.rounding.mode) : "inherit"}
                 inheritLabel="依頼主の設定と同じ（設定タブ）"
@@ -1481,7 +1483,7 @@ function PlacementRatesTab({
                 }}
               />
             ) : null}
-            {r.currentWageType === "HOURLY" || r.currentWageType === "DAILY" ? (
+            {(r.currentWageType === "HOURLY" || r.currentWageType === "DAILY") && !r.noCharge ? (
               <RateOvertimeEditor
                 rule={r.overtime ?? null}
                 onSave={async (rule) => {
