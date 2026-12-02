@@ -14,8 +14,8 @@ export type CancelRule = {
   cancelStaffHandling: CancelStaffHandling;
 };
 
-// その依頼主×業務内容に効くキャンセル規定。業務内容ごとの例外があればそれを、
-// 無ければ依頼主共通の規定を使う。どちらも無ければnull（キャンセル自由・調整中）。
+// その依頼主×業務内容に効くキャンセル規定。キャンセル規定は業務内容ごとに決める（単価の画面）。
+// 業務内容の規定が無ければ（単価に無い業務内容のシフトなど）、以前の依頼主共通の規定を使う。どちらも無ければnull（キャンセル自由・調整中）。
 export async function findCancelRule(
   client: Tx | typeof prisma,
   params: { companyId: string; companyRelationshipId: string | null; taskName: string | null },

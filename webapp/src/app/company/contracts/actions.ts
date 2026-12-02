@@ -177,59 +177,22 @@ function normalizeCancelRule(input: CancelRuleInput) {
   };
 }
 
-// 依頼主共通のキャンセル規定（依頼主がオーダーを取り消した時の扱い）。
-export async function setClientCancelRuleAction(input: CancelRuleInput & { companyRelationshipId: string }) {
+// 業務内容ごとのキャンセル規定を、まとめて同じ内容にする（業務内容の追加・「◯◯と同じ」・同じ規定の業務をまとめて変える）。
+// 「規定なし」はcancelPolicy=FREEで保存する（依頼主共通の規定には戻さない）
+export async function setTaskCancelRulesAction(input: { companyRelationshipId: string; taskNames: string[]; rule: CancelRuleInput }) {
   const { membership } = await requireCompanyAdminOrEditor();
   const relationship = await prisma.companyRelationship.findFirstOrThrow({
     where: { id: input.companyRelationshipId, agencyCompanyId: membership.companyId },
   });
   const clientTeamIds = await getClientTeamIds(relationship.id);
   if (!canManageAny(membership, clientTeamIds)) throw new Error("forbidden");
+  const taskNames = Array.from(new Set(input.taskNames.map((t) => t.trim()).filter(Boolean)));
+  if (taskNames.length === 0) return;
 
-  const data = normalizeCancelRule(input);
-  await prisma.clientCancelRule.upsert({
-    where: { companyId_companyRelationshipId: { companyId: membership.companyId, companyRelationshipId: relationship.id } },
-    create: { companyId: membership.companyId, companyRelationshipId: relationship.id, ...data },
-    update: data,
-  });
-  revalidatePath("/company/roster");
-}
-
-// 業務内容ごとのキャンセル規定（依頼主共通と違う場合だけの例外）。
-export async function setPlacementCancelRuleAction(input: CancelRuleInput & { placementRateId: string }) {
-  const { membership } = await requireCompanyAdminOrEditor();
-  const rate = await prisma.companyPlacementRate.findFirstOrThrow({
-    where: { id: input.placementRateId, companyId: membership.companyId },
-  });
-  const clientTeamIds = rate.companyRelationshipId ? await getClientTeamIds(rate.companyRelationshipId) : [];
-  if (!canManageAny(membership, clientTeamIds)) throw new Error("forbidden");
-
-  await prisma.companyPlacementRate.update({
-    where: { id: rate.id },
-    data: { cancelRuleOverride: true, ...normalizeCancelRule(input) },
-  });
-  revalidatePath("/company/roster");
-}
-
-// 業務内容ごとの例外をやめて、依頼主共通の規定に戻す。
-export async function clearPlacementCancelRuleAction(placementRateId: string) {
-  const { membership } = await requireCompanyAdminOrEditor();
-  const rate = await prisma.companyPlacementRate.findFirstOrThrow({
-    where: { id: placementRateId, companyId: membership.companyId },
-  });
-  const clientTeamIds = rate.companyRelationshipId ? await getClientTeamIds(rate.companyRelationshipId) : [];
-  if (!canManageAny(membership, clientTeamIds)) throw new Error("forbidden");
-
-  await prisma.companyPlacementRate.update({
-    where: { id: rate.id },
-    data: {
-      cancelRuleOverride: false,
-      cancelPolicy: "FREE",
-      cancelDeadlineDaysBefore: null,
-      cancelDeadlineTime: null,
-      cancelFeeAmount: null,
-      cancelStaffHandling: "HOLD",
-    },
+  const data = normalizeCancelRule(input.rule);
+  await prisma.companyPlacementRate.updateMany({
+    where: { companyId: membership.companyId, companyRelationshipId: relationship.id, taskName: { in: taskNames } },
+    data: { cancelRuleOverride: true, ...data },
   });
   revalidatePath("/company/roster");
 }
