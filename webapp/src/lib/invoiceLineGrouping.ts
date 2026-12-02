@@ -67,14 +67,15 @@ function groupInvoiceLinesWithMembers<T extends GroupableInvoiceLine>(lines: T[]
   type Group = { row: InvoiceLayoutRow; members: T[]; grouped: boolean };
   const result: Group[] = [];
   const byKey = new Map<string, Group>();
-  // 手で追加した行は「内容」で見分ける（翌月に引き継いだ行も同じ目印になる）。同じ内容が何行もあれば何番目か
+  // 手で追加した行は「スタッフ名＋内容」で見分ける（翌月に引き継いだ行も同じ目印になる）。同じものが何行もあれば何番目か
   const customSeen = new Map<string, number>();
   for (const l of lines) {
     if (!l.shiftId) {
-      const n = customSeen.get(l.description) ?? 0;
-      customSeen.set(l.description, n + 1);
+      const seenKey = `${l.staffName}\u0000${l.description}`;
+      const n = customSeen.get(seenKey) ?? 0;
+      customSeen.set(seenKey, n + 1);
       const row: InvoiceLayoutRow = {
-        orderKey: JSON.stringify(["custom", l.description, n]),
+        orderKey: JSON.stringify(["custom", l.staffName, l.description, n]),
         shiftId: null,
         staffName: l.staffName,
         description: l.description,

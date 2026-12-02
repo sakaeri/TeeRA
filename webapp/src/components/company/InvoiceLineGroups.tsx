@@ -102,7 +102,8 @@ export function InvoiceLineGroups({
               ) : null}
               {custom ? (
                 <div className="min-w-0 flex-1 px-2 py-2">
-                  <LineFields line={members[0]} editable={editable} label={`${row.staffName ? `${row.staffName} / ` : ""}${row.description}`} />
+                  {/* 入力欄は明細の行ごと（id）に作る。並びが変わっても、別の人の数字が残らないように */}
+                  <LineFields key={members[0].id} line={members[0]} editable={editable} label={`${row.staffName ? `${row.staffName} / ` : ""}${row.description}`} />
                   {empty ? <p className="mt-1 text-xs text-muted">数量・金額が0なので、PDFには載りません</p> : null}
                 </div>
               ) : (

@@ -445,7 +445,7 @@ async function carryOverCustomLines(params: {
       companyRelationshipId: params.companyRelationshipId,
       periodLabel: previousPeriodLabel(params.periodLabel),
     },
-    include: { lines: { where: { shiftId: null }, orderBy: { sortOrder: "asc" } } },
+    include: { lines: { where: { shiftId: null }, orderBy: [{ sortOrder: "asc" }, { id: "asc" }] } },
   });
   if (!prevInvoice || prevInvoice.lines.length === 0) return;
 
@@ -543,7 +543,7 @@ export async function getOrCreateInvoice(params: {
   const { unresolved } = await regenerateLines(invoice.id);
   const full = await prisma.invoice.findUniqueOrThrow({
     where: { id: invoice.id },
-    include: { lines: { orderBy: { sortOrder: "asc" } } },
+    include: { lines: { orderBy: [{ sortOrder: "asc" }, { id: "asc" }] } },
   });
   return { ...full, unresolved };
 }
@@ -739,7 +739,7 @@ export async function reopenInvoiceForEdit(invoiceId: string) {
 export async function issueInvoice(params: { invoiceId: string; issuedByUserId: string }) {
   const invoice = await prisma.invoice.findUniqueOrThrow({
     where: { id: params.invoiceId },
-    include: { lines: { orderBy: { sortOrder: "asc" } }, companyRelationship: { include: { clientCompany: true } }, issues: true },
+    include: { lines: { orderBy: [{ sortOrder: "asc" }, { id: "asc" }] }, companyRelationship: { include: { clientCompany: true } }, issues: true },
   });
   if (!invoice.dueDate) throw new Error("due_date_required");
 

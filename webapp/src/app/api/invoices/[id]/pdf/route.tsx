@@ -21,7 +21,7 @@ export async function GET(request: Request, { params }: RouteContext<"/api/invoi
   const invoice = await prisma.invoice.findUnique({
     where: { id },
     include: {
-      lines: { orderBy: { sortOrder: "asc" } },
+      lines: { orderBy: [{ sortOrder: "asc" }, { id: "asc" }] },
       issuingCompany: true,
       companyRelationship: { include: { clientCompany: true } },
     },
