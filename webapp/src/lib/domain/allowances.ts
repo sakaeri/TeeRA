@@ -11,6 +11,8 @@ export type AllowanceInput = {
   name: string;
   amountType: "FIXED" | "VARIABLE";
   staffAmount: number | null;
+  // 給料から引くもの（食堂の利用など）
+  isDeduction?: boolean;
   billToClient: boolean;
   clientAmount: number | null;
   staffCanReport: boolean;
@@ -24,6 +26,7 @@ export type AllowanceView = {
   name: string;
   amountType: "FIXED" | "VARIABLE";
   staffAmount: number | null;
+  isDeduction: boolean;
   billToClient: boolean;
   clientAmount: number | null;
   staffCanReport: boolean;
@@ -39,6 +42,7 @@ function toView(a: {
   name: string;
   amountType: string;
   staffAmount: number | null;
+  isDeduction: boolean;
   billToClient: boolean;
   clientAmount: number | null;
   staffCanReport: boolean;
@@ -51,6 +55,7 @@ function toView(a: {
     name: a.name,
     amountType: a.amountType === "VARIABLE" ? "VARIABLE" : "FIXED",
     staffAmount: a.staffAmount,
+    isDeduction: a.isDeduction,
     billToClient: a.billToClient,
     clientAmount: a.clientAmount,
     staffCanReport: a.staffCanReport,
@@ -70,21 +75,25 @@ export async function listAllowances(companyId: string, opts: { includeArchived?
 
 function validate(input: AllowanceInput) {
   const name = input.name.trim().slice(0, 40);
-  if (!name) throw new AllowanceError("手当の名前を入れてください");
+  const isDeduction = Boolean(input.isDeduction);
+  if (!name) throw new AllowanceError(isDeduction ? "名前を入れてください" : "手当の名前を入れてください");
   const amountType = input.amountType === "VARIABLE" ? "VARIABLE" : "FIXED";
   const staffAmount = amountType === "FIXED" ? Math.round(Number(input.staffAmount)) : null;
   if (amountType === "FIXED" && (!Number.isFinite(staffAmount) || staffAmount! <= 0)) {
     throw new AllowanceError("金額を入れてください");
   }
+  // 引くもの（食堂の利用など）は依頼主には請求しない
+  const billToClient = !isDeduction && Boolean(input.billToClient);
   const clientAmount =
-    amountType === "FIXED" && input.billToClient && input.clientAmount != null && Number(input.clientAmount) > 0
+    amountType === "FIXED" && billToClient && input.clientAmount != null && Number(input.clientAmount) > 0
       ? Math.round(Number(input.clientAmount))
       : null;
   return {
     name,
     amountType,
     staffAmount,
-    billToClient: Boolean(input.billToClient),
+    isDeduction,
+    billToClient,
     clientAmount,
     staffCanReport: Boolean(input.staffCanReport),
   };
@@ -111,7 +120,7 @@ async function validScope(companyId: string, input: AllowanceInput) {
 export async function createAllowance(companyId: string, input: AllowanceInput) {
   const data = { ...validate(input), ...(await validScope(companyId, input)) };
   const dup = await prisma.allowance.findFirst({ where: { companyId, name: data.name, archivedAt: null }, select: { id: true } });
-  if (dup) throw new AllowanceError("同じ名前の手当があります");
+  if (dup) throw new AllowanceError("同じ名前のものがあります");
   return toView(await prisma.allowance.create({ data: { companyId, ...data } }));
 }
 
@@ -122,7 +131,7 @@ export async function updateAllowance(companyId: string, allowanceId: string, in
     where: { companyId, name: data.name, archivedAt: null, id: { not: allowanceId } },
     select: { id: true },
   });
-  if (dup) throw new AllowanceError("同じ名前の手当があります");
+  if (dup) throw new AllowanceError("同じ名前のものがあります");
   const existing = await prisma.allowance.findFirstOrThrow({ where: { id: allowanceId, companyId } });
   return toView(await prisma.allowance.update({ where: { id: existing.id }, data }));
 }
@@ -257,6 +266,7 @@ export type StaffAllowanceOption = {
   name: string;
   amountType: "FIXED" | "VARIABLE";
   staffAmount: number | null;
+  isDeduction: boolean;
   workplaceKeys: string[];
 };
 
@@ -279,6 +289,7 @@ export async function staffAllowanceContext(companyIds: string[], shiftIds: stri
         name: o.name,
         amountType: o.amountType === "VARIABLE" ? "VARIABLE" : "FIXED",
         staffAmount: o.staffAmount,
+        isDeduction: o.isDeduction,
         workplaceKeys: scope.workplaceKeys,
       },
     ]);

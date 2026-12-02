@@ -2,7 +2,7 @@ import { renderToBuffer } from "@react-pdf/renderer";
 import { isMonthHiddenByFreePlan, freePlanHiddenResponse } from "@/lib/domain/plans";
 import { verifySession, getActiveMembership } from "@/lib/auth/session";
 import { prisma } from "@/lib/prisma";
-import { getTotals, getEmploymentType, payrollPeriod, buildSalarySlipPdfLines, resolveWorkplaceNamesByShiftId } from "@/lib/domain/payroll";
+import { getTotals, getEmploymentType, payrollPeriod, buildSalarySlipPdfLines, orderSalarySlipPdfLines, resolveWorkplaceNamesByShiftId } from "@/lib/domain/payroll";
 import { todayJst } from "@/lib/date";
 import { SalarySlipDocument, type SalarySlipPdfData } from "@/lib/pdf/salarySlip";
 
@@ -59,10 +59,13 @@ export async function GET(request: Request, { params }: RouteContext<"/api/salar
       paymentDay: (snap.paymentDay as string | null) ?? null,
       note: (snap.note as string | null) ?? null,
       isContractor: employmentType === "CONTRACTOR",
-      lines: buildSalarySlipPdfLines(snapLines, snapWorkplaceMap, {
-        groupShiftLines: (snap.groupShiftLines as boolean | undefined) ?? true,
-        showWorkplace: (snap.showWorkplace as boolean | undefined) ?? true,
-      }),
+      lines: orderSalarySlipPdfLines(
+        buildSalarySlipPdfLines(snapLines, snapWorkplaceMap, {
+          groupShiftLines: (snap.groupShiftLines as boolean | undefined) ?? true,
+          showWorkplace: (snap.showWorkplace as boolean | undefined) ?? true,
+        }),
+        snap.lineOrder,
+      ),
       deductions: snap.deductions as SalarySlipPdfData["deductions"],
       paidLeaveDaysUsed: snap.paidLeaveDaysUsed as number,
       paidLeaveDailyRate: snap.paidLeaveDailyRate as number,
@@ -95,7 +98,10 @@ export async function GET(request: Request, { params }: RouteContext<"/api/salar
       paymentDay: slip.paymentDay,
       note: slip.note,
       isContractor: employmentType === "CONTRACTOR",
-      lines: buildSalarySlipPdfLines(slip.lines, liveWorkplaceMap, { groupShiftLines: slip.groupShiftLines, showWorkplace: slip.showWorkplace }),
+      lines: orderSalarySlipPdfLines(
+        buildSalarySlipPdfLines(slip.lines, liveWorkplaceMap, { groupShiftLines: slip.groupShiftLines, showWorkplace: slip.showWorkplace }),
+        slip.lineOrder,
+      ),
       deductions: slip.deductions as SalarySlipPdfData["deductions"],
       paidLeaveDaysUsed: slip.paidLeaveDaysUsed,
       paidLeaveDailyRate: slip.paidLeaveDailyRate,

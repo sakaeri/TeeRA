@@ -5,7 +5,7 @@ import { PDFDocument } from "pdf-lib";
 import { verifySession, getActiveMembership } from "@/lib/auth/session";
 import { isCompanyScopeAdmin } from "@/lib/auth/permissions";
 import { listStaff } from "@/lib/domain/roster";
-import { listSalarySlipsForCompany, getEmploymentType, buildSalarySlipPdfLines, resolveWorkplaceNamesByShiftId } from "@/lib/domain/payroll";
+import { listSalarySlipsForCompany, getEmploymentType, buildSalarySlipPdfLines, orderSalarySlipPdfLines, resolveWorkplaceNamesByShiftId } from "@/lib/domain/payroll";
 import { prisma } from "@/lib/prisma";
 import { SalarySlipDocument, type SalarySlipPdfData } from "@/lib/pdf/salarySlip";
 
@@ -61,10 +61,13 @@ export async function GET(request: Request) {
       paymentDay: (snap.paymentDay as string | null) ?? null,
       note: (snap.note as string | null) ?? null,
       isContractor: employmentType === "CONTRACTOR",
-      lines: buildSalarySlipPdfLines(snapLines, snapWorkplaceMap, {
-        groupShiftLines: (snap.groupShiftLines as boolean | undefined) ?? true,
-        showWorkplace: (snap.showWorkplace as boolean | undefined) ?? true,
-      }),
+      lines: orderSalarySlipPdfLines(
+        buildSalarySlipPdfLines(snapLines, snapWorkplaceMap, {
+          groupShiftLines: (snap.groupShiftLines as boolean | undefined) ?? true,
+          showWorkplace: (snap.showWorkplace as boolean | undefined) ?? true,
+        }),
+        snap.lineOrder,
+      ),
       deductions: snap.deductions as SalarySlipPdfData["deductions"],
       paidLeaveDaysUsed: snap.paidLeaveDaysUsed as number,
       paidLeaveDailyRate: snap.paidLeaveDailyRate as number,

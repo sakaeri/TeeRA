@@ -9,6 +9,8 @@ export type AllowanceRow = {
   name: string;
   amountType: "FIXED" | "VARIABLE";
   staffAmount: number | null;
+  // 給料から引くもの（食堂の利用など）
+  isDeduction?: boolean;
   billToClient: boolean;
   clientAmount: number | null;
   staffCanReport: boolean;
@@ -29,6 +31,7 @@ const yen = (n: number) => `${n.toLocaleString()}円`;
 
 export function allowanceSummary(a: AllowanceRow) {
   const amount = a.amountType === "VARIABLE" ? "金額は毎回入れる" : yen(a.staffAmount ?? 0);
+  if (a.isDeduction) return `給料から引く・1回${amount}・${a.staffCanReport ? "スタッフも報告で選べる" : "会社だけが付ける"}`;
   const bill = a.billToClient
     ? a.amountType === "FIXED" && a.clientAmount != null && a.clientAmount !== a.staffAmount
       ? `依頼主に${yen(a.clientAmount)}を請求`
@@ -52,6 +55,7 @@ function allowanceScopeSummary(a: AllowanceRow, targets: AllowanceTargets) {
 }
 
 type FormState = {
+  isDeduction: boolean;
   name: string;
   amountType: "FIXED" | "VARIABLE";
   staffAmount: string;
@@ -66,6 +70,7 @@ type FormState = {
 };
 
 const EMPTY: FormState = {
+  isDeduction: false,
   name: "",
   amountType: "FIXED",
   staffAmount: "",
@@ -95,6 +100,7 @@ export function AllowancesSettings({ allowances, targets }: { allowances: Allowa
     setForm(
       a
         ? {
+            isDeduction: Boolean(a.isDeduction),
             name: a.name,
             amountType: a.amountType,
             staffAmount: a.staffAmount != null ? String(a.staffAmount) : "",
@@ -113,11 +119,12 @@ export function AllowancesSettings({ allowances, targets }: { allowances: Allowa
   function save() {
     setError(null);
     const input = {
+      isDeduction: form.isDeduction,
       name: form.name,
       amountType: form.amountType,
       staffAmount: form.amountType === "FIXED" ? Number(form.staffAmount) : null,
-      billToClient: form.billToClient,
-      clientAmount: form.amountType === "FIXED" && form.billToClient && form.clientAmount ? Number(form.clientAmount) : null,
+      billToClient: !form.isDeduction && form.billToClient,
+      clientAmount: !form.isDeduction && form.amountType === "FIXED" && form.billToClient && form.clientAmount ? Number(form.clientAmount) : null,
       staffCanReport: form.staffCanReport,
       workplaceKeys: form.workplaceAll ? [] : form.workplaceKeys,
       staffUserIds: form.staffAll ? [] : form.staffUserIds,
@@ -152,23 +159,28 @@ export function AllowancesSettings({ allowances, targets }: { allowances: Allowa
     <section className="flex flex-col gap-3" data-testid="allowances-settings">
       <div className="flex items-center justify-between gap-2">
         <div>
-          <h2 className="font-serif-jp text-lg font-bold text-primary">手当</h2>
-          <p className="text-xs text-muted">帯同手当・チップなど、勤務に上乗せするもの。給料明細・スタッフの請求書に入ります。</p>
+          <h2 className="font-serif-jp text-lg font-bold text-primary">手当・給料から引くもの</h2>
+          <p className="text-xs text-muted">
+            帯同手当・チップなど勤務に上乗せするもの（給料明細・スタッフの請求書に入ります）と、従業員食堂の利用など給料から引くもの（給料明細の控除に「回数×金額」で入ります）。どちらも勤務ごとに付けます。
+          </p>
         </div>
         <button
           type="button"
           onClick={() => open(null)}
           className="shrink-0 rounded-lg bg-primary px-3 py-1.5 text-xs font-semibold text-primary-foreground"
         >
-          ＋手当を追加
+          ＋追加
         </button>
       </div>
-      {active.length === 0 ? <p className="py-6 text-center text-sm text-muted">手当はまだありません。</p> : null}
+      {active.length === 0 ? <p className="py-6 text-center text-sm text-muted">まだありません。</p> : null}
       <ul className="flex flex-col gap-2">
         {active.map((a) => (
           <li key={a.id} className="flex items-center justify-between gap-2 rounded-lg border border-border bg-white p-3 text-sm" data-testid="allowance-row">
             <span className="min-w-0">
-              <span className="block font-semibold">{a.name}</span>
+              <span className="block font-semibold">
+                {a.name}
+                {a.isDeduction ? <span className="ml-1 rounded bg-rose-50 px-1 text-[10px] font-normal text-rose-700">給料から引く</span> : null}
+              </span>
               <span className="block text-xs text-muted">{allowanceSummary(a)}</span>
               {allowanceScopeSummary(a, targets) ? (
                 <span className="block text-xs text-primary" data-testid="allowance-scope">
@@ -216,19 +228,44 @@ export function AllowancesSettings({ allowances, targets }: { allowances: Allowa
             onClick={(e) => e.stopPropagation()}
           >
             <div className="mb-3 flex items-center justify-between">
-              <h4 className="font-serif-jp text-base font-bold text-primary">{editing === "new" ? "手当を追加" : "手当を変更"}</h4>
+              <h4 className="font-serif-jp text-base font-bold text-primary">
+                {editing === "new" ? "追加" : form.isDeduction ? "給料から引くものを変更" : "手当を変更"}
+              </h4>
               <button type="button" onClick={() => setEditing(null)} aria-label="閉じる" className="text-muted hover:text-primary">
                 ✕
               </button>
             </div>
             <div className="flex flex-col gap-3 text-sm">
+              <div className="flex flex-col gap-1 text-xs">
+                <span className="text-muted">種類</span>
+                <div role="radiogroup" aria-label="種類" className="grid grid-cols-2 gap-1.5">
+                  {[
+                    { value: false, label: "手当（給料に足す）" },
+                    { value: true, label: "給料から引く" },
+                  ].map((o) => (
+                    <button
+                      key={String(o.value)}
+                      type="button"
+                      role="radio"
+                      aria-checked={form.isDeduction === o.value}
+                      onClick={() => setForm({ ...form, isDeduction: o.value, billToClient: o.value ? false : form.billToClient })}
+                      className={`rounded-lg border px-2 py-2 font-semibold ${
+                        form.isDeduction === o.value ? "border-primary bg-primary text-primary-foreground" : "border-border bg-white"
+                      }`}
+                    >
+                      {o.label}
+                    </button>
+                  ))}
+                </div>
+                {form.isDeduction ? <span className="text-muted">勤務に付けた回数だけ、給料明細の控除に入ります（依頼主には請求しません）。</span> : null}
+              </div>
               <label className="flex flex-col gap-1 text-xs">
                 <span className="text-muted">名前</span>
                 <input
                   type="text"
                   value={form.name}
                   onChange={(e) => setForm({ ...form, name: e.target.value })}
-                  placeholder="例：帯同手当、チップ"
+                  placeholder={form.isDeduction ? "例：食堂利用" : "例：帯同手当、チップ"}
                   className="rounded-lg border border-border px-3 py-2 text-sm"
                   aria-label="手当の名前"
                 />
@@ -266,6 +303,7 @@ export function AllowancesSettings({ allowances, targets }: { allowances: Allowa
                   <span className="mt-1 text-muted">付ける時に、その日の金額を入れます（チップなど）。</span>
                 )}
               </div>
+              {!form.isDeduction ? (
               <label className="flex items-start gap-2 text-xs">
                 <input
                   type="checkbox"
@@ -278,7 +316,8 @@ export function AllowancesSettings({ allowances, targets }: { allowances: Allowa
                   <span className="block text-muted">依頼主への請求書に、勤務ごとの行で入ります。</span>
                 </span>
               </label>
-              {form.billToClient && form.amountType === "FIXED" ? (
+              ) : null}
+              {!form.isDeduction && form.billToClient && form.amountType === "FIXED" ? (
                 <label className="flex flex-col gap-1 text-xs">
                   <span className="text-muted">依頼主に請求する金額（空欄ならスタッフに払う金額と同じ）</span>
                   <input

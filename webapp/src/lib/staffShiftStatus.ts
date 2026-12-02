@@ -32,7 +32,7 @@ export type ShiftRow = {
   companyRelationshipId?: string | null;
   // 付いている手当と、スタッフが業務報告で選べる手当（帯同手当・チップなど）
   allowances?: { allowanceId: string; name: string; amount: number }[];
-  allowanceOptions?: { id: string; name: string; amountType: "FIXED" | "VARIABLE"; staffAmount: number | null }[];
+  allowanceOptions?: { id: string; name: string; amountType: "FIXED" | "VARIABLE"; staffAmount: number | null; isDeduction?: boolean }[];
 };
 
 // 「済み」＝欠勤/キャンセルとして報告済み、または業務報告を提出して

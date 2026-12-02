@@ -4,6 +4,7 @@ import { MonthCancellations, type MonthCancellation } from "@/components/company
 
 import { RateFixList } from "@/components/company/RateFixList";
 import { PdfLink } from "@/components/PdfLink";
+import { applyLineOrder } from "@/lib/invoiceLineGrouping";
 import { useEffect, useState, useTransition } from "react";
 import {
   addCustomLineAction,
@@ -19,6 +20,7 @@ import {
   reopenSalarySlipAction,
   renameUnresolvedTaskNamesAction,
   restoreExcludedSalaryShiftAction,
+  setSalarySlipLineOrderAction,
 } from "@/app/company/payroll/actions";
 
 // rawMinutes：時給の行の、丸める前の実働（分）。丸めで時間が変わった時に出す
@@ -34,7 +36,7 @@ function hm(minutes: number) {
 // quantity/unitPriceは、追加した控除項目を数量×単価で管理したい場合の
 // 表示用の値（例：弁当代 3回×300円）。どちらも無ければ金額を直接入力する
 // 従来通りの扱いになる。
-type Deduction = { id: string; label: string; amount: number; ratePercent?: number; quantity?: number; unitPrice?: number };
+type Deduction = { id: string; label: string; amount: number; ratePercent?: number; quantity?: number; unitPrice?: number; auto?: boolean };
 type Totals = { grossFromShifts: number; paidLeaveAmount: number; gross: number; totalDeductions: number; net: number };
 type UnresolvedShift = {
   shiftId: string;
@@ -75,7 +77,10 @@ export function SalarySlipEditor({
     // スタッフの請求書で受け取った（ので載せていない）勤務の数
     invoicedShiftCount?: number;
     // ×で外した勤務（「明細に戻す」で戻せる）
-    excludedShifts?: { shiftId: string; date: string; taskName: string | null; workplace: string | null }[];
+    excludedShifts?: { shiftId: string; date: string; taskName: string | null; workplace: string | null; cancelled?: boolean }[];
+    // PDFに載る行と、その並び順（▲▼で変える）
+    pdfRows?: { orderKey: string; description: string; amount: number }[];
+    lineOrder?: string[];
     // この月のキャンセル（金額を入れて「明細に入れる」でキャンセル補償の行が入る）
     monthCancellations?: MonthCancellation[];
     issues: { id: string }[];
@@ -211,7 +216,7 @@ export function SalarySlipEditor({
 
         {isEditable && (slip.monthCancellations?.length ?? 0) > 0 ? (
           <div className="mt-3">
-            <MonthCancellations kind="payroll" items={slip.monthCancellations!} />
+            <MonthCancellations kind="payroll" salarySlipId={slip.id} items={slip.monthCancellations!} />
           </div>
         ) : null}
 
@@ -310,6 +315,9 @@ export function SalarySlipEditor({
           {showWorkplace ? "" : "勤務先が違っても、同じ業務内容・単価ならまとめます。"}
           翌月の明細も、ここで選んだ載せ方で始まります。
         </p>
+        {slip.pdfRows && slip.pdfRows.length > 1 ? (
+          <PdfLineOrder salarySlipId={slip.id} rows={slip.pdfRows} initialOrder={slip.lineOrder ?? []} editable={isEditable} />
+        ) : null}
         {isEditable ? (
           <PdfLink sample href={`/api/salary-slips/${slip.id}/pdf`} className="mt-3 inline-block text-sm font-semibold text-primary underline">
             見本のPDFを見る
@@ -702,7 +710,13 @@ function DeductionsSection({
         {deductions.map((d, i) => (
           <div key={d.id} className="flex flex-wrap items-center gap-2 text-sm">
             <span className="w-32">{d.label}</span>
-            {d.label === "雇用保険料" ? (
+            {d.auto ? (
+              // 勤務に付けた「給料から引くもの」（食堂の利用など）から自動で入る。直す時は勤務（業務報告の詳細）で付け外しする
+              <span className="flex items-center gap-1 text-xs text-muted" data-testid="auto-deduction">
+                {d.quantity}回 × {(d.unitPrice ?? 0).toLocaleString()}円（＝{d.amount.toLocaleString()}円）
+                <span className="rounded bg-rose-50 px-1 text-[10px] text-rose-700">勤務から</span>
+              </span>
+            ) : d.label === "雇用保険料" ? (
               <div className="flex items-center gap-1">
                 <input
                   type="number"
@@ -968,14 +982,14 @@ function ExcludedShifts({
   items,
 }: {
   salarySlipId: string;
-  items: { shiftId: string; date: string; taskName: string | null; workplace: string | null }[];
+  items: { shiftId: string; date: string; taskName: string | null; workplace: string | null; cancelled?: boolean }[];
 }) {
   const [open, setOpen] = useState(false);
   const [pending, startTransition] = useTransition();
   return (
     <div className="mt-3 text-xs" data-testid="excluded-salary-shifts">
       <button type="button" onClick={() => setOpen((v) => !v)} className="font-semibold text-foreground/80 underline">
-        {open ? "▲ 閉じる" : `▼ ×で外した勤務（${items.length}件）`}
+        {open ? "▲ 閉じる" : `▼ ×で外した勤務・キャンセル（${items.length}件）`}
       </button>
       {open ? (
         <ul className="mt-2 flex flex-col divide-y divide-border/60">
@@ -983,6 +997,7 @@ function ExcludedShifts({
             <li key={m.shiftId} className="flex flex-wrap items-center justify-between gap-2 py-1.5" data-testid="excluded-salary-shift-row">
               <span className="min-w-0">
                 {Number(m.date.slice(5, 7))}/{Number(m.date.slice(8, 10))}　{[m.workplace, m.taskName].filter(Boolean).join("・")}
+                {m.cancelled ? <span className="ml-1 text-muted">（キャンセル）払わないことにした</span> : null}
               </span>
               <button
                 type="button"
@@ -990,12 +1005,83 @@ function ExcludedShifts({
                 onClick={() => startTransition(() => restoreExcludedSalaryShiftAction(salarySlipId, m.shiftId))}
                 className="shrink-0 rounded-md border border-primary/40 px-2 py-0.5 font-semibold text-primary disabled:opacity-60"
               >
-                明細に戻す
+                {m.cancelled ? "戻す" : "明細に戻す"}
               </button>
             </li>
           ))}
         </ul>
       ) : null}
+    </div>
+  );
+}
+
+// PDFに載る行の順番を▲▼で変える（押すたびに保存。翌月の明細にも引き継ぐ）
+function PdfLineOrder({
+  salarySlipId,
+  rows,
+  initialOrder,
+  editable,
+}: {
+  salarySlipId: string;
+  rows: { orderKey: string; description: string; amount: number }[];
+  initialOrder: string[];
+  editable: boolean;
+}) {
+  const [order, setOrder] = useState(initialOrder);
+  const [error, setError] = useState<string | null>(null);
+  const [, startTransition] = useTransition();
+  const ordered = applyLineOrder(rows, order);
+
+  function move(index: number, delta: number) {
+    const to = index + delta;
+    if (to < 0 || to >= ordered.length) return;
+    const keys = ordered.map((r) => r.orderKey);
+    [keys[index], keys[to]] = [keys[to], keys[index]];
+    setOrder(keys);
+    setError(null);
+    startTransition(async () => {
+      try {
+        await setSalarySlipLineOrderAction(salarySlipId, keys);
+      } catch {
+        setError("順番を保存できませんでした。画面を開き直してください");
+      }
+    });
+  }
+
+  return (
+    <div className="mt-4" data-testid="salary-pdf-line-order">
+      <p className="mb-1 text-xs text-muted">PDFに載る順番{editable ? "（▲▼で並べ替え。翌月の明細にも引き継ぎます）" : ""}</p>
+      {error ? <p className="text-xs text-red-600">{error}</p> : null}
+      <ul className="flex flex-col divide-y divide-border/60 rounded-xl border border-border bg-white">
+        {ordered.map((r, i) => (
+          <li key={r.orderKey} className="flex items-center gap-2 px-2 py-1.5 text-sm" data-testid="salary-pdf-line">
+            {editable ? (
+              <span className="flex shrink-0 flex-col">
+                <button
+                  type="button"
+                  aria-label="上へ"
+                  disabled={i === 0}
+                  onClick={() => move(i, -1)}
+                  className="rounded px-1.5 text-xs leading-tight text-primary hover:bg-primary/10 disabled:opacity-20"
+                >
+                  ▲
+                </button>
+                <button
+                  type="button"
+                  aria-label="下へ"
+                  disabled={i === ordered.length - 1}
+                  onClick={() => move(i, 1)}
+                  className="rounded px-1.5 text-xs leading-tight text-primary hover:bg-primary/10 disabled:opacity-20"
+                >
+                  ▼
+                </button>
+              </span>
+            ) : null}
+            <span className="min-w-0 flex-1" data-testid="salary-pdf-line-label">{r.description}</span>
+            <span className="shrink-0 text-xs text-muted">{r.amount.toLocaleString()}円</span>
+          </li>
+        ))}
+      </ul>
     </div>
   );
 }

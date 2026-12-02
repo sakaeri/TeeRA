@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { CancellationNote } from "@/components/company/CancellationNote";
 import { billCancellationFeeAction, payCancellationToStaffAction } from "@/app/company/cancellations/actions";
 import { skipInvoiceCancellationAction } from "@/app/company/invoices/actions";
+import { skipPayrollCancellationAction } from "@/app/company/payroll/actions";
 
 export type MonthCancellation = {
   shiftId: string;
@@ -20,7 +21,8 @@ export type MonthCancellation = {
 };
 
 // 請求書・給料明細を作る画面の「この月のキャンセル」。メモを見て、金額を入れて「入れる」を押した分だけ入る
-export function MonthCancellations({ kind, invoiceId, items }: { kind: "invoice" | "payroll"; invoiceId?: string; items: MonthCancellation[] }) {
+// invoiceId（請求書）・salarySlipId（給料明細）があれば、✕で外せる
+export function MonthCancellations({ kind, invoiceId, salarySlipId, items }: { kind: "invoice" | "payroll"; invoiceId?: string; salarySlipId?: string; items: MonthCancellation[] }) {
   const [open, setOpen] = useState(true);
   return (
     <section className="rounded-2xl border border-orange-200 bg-orange-50/60 p-4 text-sm" data-testid="month-cancellations">
@@ -33,11 +35,11 @@ export function MonthCancellations({ kind, invoiceId, items }: { kind: "invoice"
           <p className="mt-1 text-xs text-orange-900/80">
             {kind === "invoice"
               ? "キャンセル料を請求する分だけ、金額を入れて「請求書に入れる」を押してください。請求しないものは✕で外せます（「請求から外れた勤務・キャンセル」から戻せます）。"
-              : "キャンセル補償を払う分だけ、金額を入れて「明細に入れる」を押してください。入れなければ給料明細には載りません。"}
+              : "キャンセル補償を払う分だけ、金額を入れて「明細に入れる」を押してください。払わないものは✕で外せます（「×で外した勤務・キャンセル」から戻せます）。"}
           </p>
           <ul className="mt-2 flex flex-col gap-2">
             {items.map((m) => (
-              <CancellationRow key={m.shiftId} kind={kind} invoiceId={invoiceId} item={m} />
+              <CancellationRow key={m.shiftId} kind={kind} invoiceId={invoiceId} salarySlipId={salarySlipId} item={m} />
             ))}
           </ul>
         </>
@@ -46,7 +48,7 @@ export function MonthCancellations({ kind, invoiceId, items }: { kind: "invoice"
   );
 }
 
-function CancellationRow({ kind, invoiceId, item: m }: { kind: "invoice" | "payroll"; invoiceId?: string; item: MonthCancellation }) {
+function CancellationRow({ kind, invoiceId, salarySlipId, item: m }: { kind: "invoice" | "payroll"; invoiceId?: string; salarySlipId?: string; item: MonthCancellation }) {
   const router = useRouter();
   const [amount, setAmount] = useState(m.suggestedAmount ? String(m.suggestedAmount) : "");
   const [error, setError] = useState<string | null>(null);
@@ -63,12 +65,15 @@ function CancellationRow({ kind, invoiceId, item: m }: { kind: "invoice" | "payr
       }
     });
   }
+  const canSkip = kind === "invoice" ? Boolean(invoiceId) : Boolean(salarySlipId);
+  const skipLabel = kind === "invoice" ? "請求しない（外す）" : "払わない（外す）";
   function skip() {
-    if (!invoiceId) return;
     setError(null);
     startTransition(async () => {
       try {
-        await skipInvoiceCancellationAction(invoiceId, m.shiftId);
+        if (kind === "invoice" && invoiceId) await skipInvoiceCancellationAction(invoiceId, m.shiftId);
+        else if (kind === "payroll" && salarySlipId) await skipPayrollCancellationAction(salarySlipId, m.shiftId);
+        else return;
         router.refresh();
       } catch {
         setError("外せませんでした。");
@@ -83,13 +88,13 @@ function CancellationRow({ kind, invoiceId, item: m }: { kind: "invoice" | "payr
         </span>
         <span className="flex items-baseline gap-2">
           <span className="text-xs text-muted">{m.reasonLabel}</span>
-          {kind === "invoice" && invoiceId ? (
+          {canSkip ? (
             <button
               type="button"
               disabled={pending}
               onClick={skip}
-              aria-label="請求しない（外す）"
-              title="請求しない（外す）"
+              aria-label={skipLabel}
+              title={skipLabel}
               className="rounded-full px-1.5 text-base leading-none text-muted hover:bg-orange-100 hover:text-foreground disabled:opacity-50"
               data-testid="month-cancellation-skip"
             >
