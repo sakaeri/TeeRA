@@ -1830,6 +1830,8 @@ model Allowance {
   // FIXED＝決まった金額（staffAmount）／VARIABLE＝付ける時に毎回金額を入れる（チップなど）
   amountType     String    @default("FIXED")
   staffAmount    Int?
+  // 給料から引くもの（従業員食堂の利用など）。給料明細の控除に「名前 ×回数 × 金額」で入る。依頼主には請求しない
+  isDeduction    Boolean   @default(false)
   billToClient   Boolean   @default(false)
   // 依頼主に請求する金額（決まった金額の手当だけ。null＝スタッフに払う金額と同じ）
   clientAmount   Int?

@@ -86,12 +86,12 @@ try {
   const settings = admin.getByTestId("allowances-settings");
   await settings.waitFor();
   const dialog = admin.getByRole("dialog", { name: "手当" });
-  await settings.getByRole("button", { name: "＋手当を追加" }).click();
+  await settings.getByRole("button", { name: "＋追加" }).click();
   await dialog.getByLabel("手当の名前", { exact: true }).fill("帯同手当");
   await dialog.getByLabel("1回の金額").fill("1000");
   await dialog.getByRole("button", { name: "保存" }).click();
   await dialog.waitFor({ state: "detached" });
-  await settings.getByRole("button", { name: "＋手当を追加" }).click();
+  await settings.getByRole("button", { name: "＋追加" }).click();
   await dialog.getByLabel("手当の名前", { exact: true }).fill("チップ");
   await dialog.getByRole("button", { name: "毎回入れる" }).click();
   await dialog.getByText("依頼主にも請求する").click();

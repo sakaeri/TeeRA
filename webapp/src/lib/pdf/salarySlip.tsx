@@ -194,7 +194,10 @@ export function SalarySlipDocument({ data }: { data: SalarySlipPdfData }) {
               .filter((d) => d.amount !== 0)
               .map((d) => (
                 <View key={d.id} style={styles.tableRow}>
-                  <Text style={styles.tableColDescription}>{d.label}</Text>
+                  <Text style={styles.tableColDescription}>
+                    {d.label}
+                    {d.auto && d.quantity != null && d.unitPrice != null ? `（${d.quantity}回 × ${d.unitPrice.toLocaleString()}円）` : ""}
+                  </Text>
                   <Text style={styles.tableColAmount}>{d.amount.toLocaleString()}円</Text>
                 </View>
               ))}

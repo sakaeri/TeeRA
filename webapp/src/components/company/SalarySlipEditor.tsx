@@ -36,7 +36,7 @@ function hm(minutes: number) {
 // quantity/unitPriceは、追加した控除項目を数量×単価で管理したい場合の
 // 表示用の値（例：弁当代 3回×300円）。どちらも無ければ金額を直接入力する
 // 従来通りの扱いになる。
-type Deduction = { id: string; label: string; amount: number; ratePercent?: number; quantity?: number; unitPrice?: number };
+type Deduction = { id: string; label: string; amount: number; ratePercent?: number; quantity?: number; unitPrice?: number; auto?: boolean };
 type Totals = { grossFromShifts: number; paidLeaveAmount: number; gross: number; totalDeductions: number; net: number };
 type UnresolvedShift = {
   shiftId: string;
@@ -710,7 +710,13 @@ function DeductionsSection({
         {deductions.map((d, i) => (
           <div key={d.id} className="flex flex-wrap items-center gap-2 text-sm">
             <span className="w-32">{d.label}</span>
-            {d.label === "雇用保険料" ? (
+            {d.auto ? (
+              // 勤務に付けた「給料から引くもの」（食堂の利用など）から自動で入る。直す時は勤務（業務報告の詳細）で付け外しする
+              <span className="flex items-center gap-1 text-xs text-muted" data-testid="auto-deduction">
+                {d.quantity}回 × {(d.unitPrice ?? 0).toLocaleString()}円（＝{d.amount.toLocaleString()}円）
+                <span className="rounded bg-rose-50 px-1 text-[10px] text-rose-700">勤務から</span>
+              </span>
+            ) : d.label === "雇用保険料" ? (
               <div className="flex items-center gap-1">
                 <input
                   type="number"

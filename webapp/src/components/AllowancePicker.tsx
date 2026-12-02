@@ -11,6 +11,8 @@ export type AllowanceOption = {
   name: string;
   amountType: "FIXED" | "VARIABLE";
   staffAmount: number | null;
+  // 給料から引くもの（食堂の利用など）
+  isDeduction?: boolean;
   // 使う勤務先・対象のスタッフ（空・なし＝すべて）
   workplaceKeys?: string[];
   staffUserIds?: string[];
@@ -105,7 +107,15 @@ function AllowanceList({
               <span>
                 {o.name}
                 {o.amountType === "FIXED" && o.staffAmount != null ? (
-                  <span className="ml-1 text-xs text-muted">{o.staffAmount.toLocaleString()}円</span>
+                  <span className="ml-1 text-xs text-muted">
+                    {o.isDeduction ? "−" : ""}
+                    {o.staffAmount.toLocaleString()}円
+                  </span>
+                ) : null}
+                {o.isDeduction ? (
+                  <span className="ml-1 rounded bg-rose-50 px-1 text-[10px] text-rose-700" data-testid="allowance-deduction-tag">
+                    給料から引く
+                  </span>
                 ) : null}
               </span>
             </label>

@@ -82,7 +82,7 @@ try {
   await settings.waitFor();
   const dialog = admin.getByRole("dialog", { name: "手当" });
   const addAllowance = async (name, scope) => {
-    await settings.getByRole("button", { name: "＋手当を追加" }).click();
+    await settings.getByRole("button", { name: "＋追加" }).click();
     await dialog.getByLabel("手当の名前", { exact: true }).fill(name);
     await dialog.getByLabel("1回の金額").fill("1000");
     if (scope === "workplace") {
@@ -99,7 +99,7 @@ try {
     await dialog.waitFor({ state: "detached" });
   };
   log("最初は「すべての勤務先」「すべてのスタッフ」", await (async () => {
-    await settings.getByRole("button", { name: "＋手当を追加" }).click();
+    await settings.getByRole("button", { name: "＋追加" }).click();
     const ok = (await dialog.getByTestId("allowance-workplaces").getByRole("checkbox").count()) === 0 && (await dialog.getByTestId("allowance-staff").getByRole("checkbox").count()) === 0;
     await dialog.getByRole("button", { name: "閉じる" }).click();
     return ok;
