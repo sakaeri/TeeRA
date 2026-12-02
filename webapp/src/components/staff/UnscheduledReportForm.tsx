@@ -47,9 +47,9 @@ export function UnscheduledReportButton({
         }}
         className="w-full rounded-2xl border border-dashed border-primary/50 bg-white/60 px-4 py-3 text-sm font-semibold text-primary"
       >
-        ＋シフト外の勤務を報告する
+        ＋シフト外の業務報告
       </button>
-      {done ? <p className="text-center text-sm text-muted">シフト外の勤務を報告しました。承認されるまでお待ちください。</p> : null}
+      {done ? <p className="text-center text-sm text-muted">シフト外の業務報告を出しました。承認されるまでお待ちください。</p> : null}
       {open ? (
         <UnscheduledReportModal
           companies={companies}
@@ -137,7 +137,7 @@ function UnscheduledReportModal({
         onClick={(e) => e.stopPropagation()}
       >
         <div className="mb-1 flex items-center justify-between">
-          <h3 className="font-serif-jp text-lg font-bold text-primary">シフト外の勤務を報告</h3>
+          <h3 className="font-serif-jp text-lg font-bold text-primary">シフト外の業務報告</h3>
           <button type="button" onClick={onClose} aria-label="閉じる" className="text-muted hover:text-primary">
             ✕
           </button>

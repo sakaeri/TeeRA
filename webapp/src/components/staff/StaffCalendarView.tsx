@@ -1043,9 +1043,9 @@ function PlusMenu({
         )}
         <Link
           href="/staff/timecard?unscheduled=1"
-          className="mb-4 block rounded-lg border border-dashed border-primary/50 px-3 py-2 text-center text-xs font-semibold text-primary"
+          className="mb-4 flex items-center justify-center gap-1 rounded-lg border border-primary bg-white px-3 py-2.5 text-sm font-semibold text-primary shadow-sm hover:bg-primary/5"
         >
-          シフト外で働いた日を報告する
+          <span aria-hidden="true">＋</span>シフト外の業務報告
         </Link>
         <p className="mb-2 text-sm font-semibold text-primary">シフト希望を出す</p>
         <button
