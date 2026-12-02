@@ -146,13 +146,21 @@ export function orderSalarySlipPdfLines<T extends { description: string; rate: n
 // CUSTOM行（手動追加分）もそのまま個別に残す。画面上の編集欄（シフトごと
 // に時間を直す一覧）は対象外 — グループ化するのはPDF出力のときだけ。
 // groupShiftLines=false（1件ずつ）のときは、シフト1件ずつを「日付 勤務先（業務内容）」で載せる。
-export function buildSalarySlipPdfLines(
-  lines: { kind?: string; shiftId?: string | null; description: string; hours: number; rate: number; amount: number }[],
+type SalarySlipLineInput = { kind?: string; shiftId?: string | null; description: string; hours: number; rate: number; amount: number };
+
+export function buildSalarySlipPdfGroups<T extends SalarySlipLineInput>(
+  lines: T[],
   workplaceByShiftId: Map<string, string | null>,
   options: { groupShiftLines?: boolean; showWorkplace?: boolean } = {},
-): SalarySlipPdfLine[] {
+): { row: SalarySlipPdfLine; members: T[] }[] {
   const grouped = new Map<string, SalarySlipPdfLine>();
   const result: SalarySlipPdfLine[] = [];
+  // まとめた行ごとの、元の明細の行（画面で▽を開いて1件ずつ直すため）
+  const members = new Map<SalarySlipPdfLine, T[]>();
+  const add = (row: SalarySlipPdfLine, line: T) => {
+    result.push(row);
+    members.set(row, [line]);
+  };
   const groupShiftLines = options.groupShiftLines ?? true;
   const showWorkplace = options.showWorkplace ?? true;
 
@@ -169,7 +177,7 @@ export function buildSalarySlipPdfLines(
   for (const line of ordered) {
     if (line.kind === "ALLOWANCE" || line.kind === "CANCEL_PAY" || line.kind === "OVERTIME") continue;
     if (line.kind !== "SHIFT" || !line.shiftId) {
-      result.push({ description: line.description, hours: line.hours, rate: line.rate, amount: line.amount });
+      add({ description: line.description, hours: line.hours, rate: line.rate, amount: line.amount }, line);
       continue;
     }
     const { isDaily } = parseAutoShiftDescription(line.description);
@@ -178,7 +186,7 @@ export function buildSalarySlipPdfLines(
       const description = date
         ? `${date} ${workLineLabel(line.description, workplaceByShiftId.get(line.shiftId) ?? null, showWorkplace)}${isDaily ? DAILY_WAGE_SUFFIX : ""}`
         : line.description;
-      result.push({ description, hours: line.hours, rate: line.rate, amount: line.amount, unit: isDaily ? "DAY" : "HOUR" });
+      add({ description, hours: line.hours, rate: line.rate, amount: line.amount, unit: isDaily ? "DAY" : "HOUR" }, line);
       continue;
     }
     // 日給も「勤務先（業務内容）（日給）」×単価でまとめる（数量＝日数）。業務内容だけの時は勤務先が違ってもまとめる
@@ -186,12 +194,13 @@ export function buildSalarySlipPdfLines(
     const key = `${label}__${line.rate}`;
     const existing = grouped.get(key);
     if (existing) {
+      members.get(existing)!.push(line);
       existing.hours += line.hours;
       existing.amount += line.amount;
     } else {
       const fresh: SalarySlipPdfLine = { description: label, hours: line.hours, rate: line.rate, amount: line.amount, unit: isDaily ? "DAY" : "HOUR" };
       grouped.set(key, fresh);
-      result.push(fresh);
+      add(fresh, line);
     }
   }
   // 残業の行は「残業（業務内容）」×時給でまとめる（数量＝時間）
@@ -199,39 +208,49 @@ export function buildSalarySlipPdfLines(
   for (const line of ordered.filter((l) => l.kind === "OVERTIME")) {
     const name = line.description.replace(/^\d{4}-\d{2}-\d{2} /, "");
     if (!groupShiftLines) {
-      result.push({ description: line.description, hours: line.hours, rate: line.rate, amount: line.amount, unit: "HOUR" });
+      add({ description: line.description, hours: line.hours, rate: line.rate, amount: line.amount, unit: "HOUR" }, line);
       continue;
     }
     const key = `${name}__${line.rate}`;
     const existing = groupedOvertime.get(key);
     if (existing) {
+      members.get(existing)!.push(line);
       existing.hours = Math.round((existing.hours + line.hours) * 100) / 100;
       existing.amount += line.amount;
     } else {
       const fresh: SalarySlipPdfLine = { description: name, hours: line.hours, rate: line.rate, amount: line.amount, unit: "HOUR" };
       groupedOvertime.set(key, fresh);
-      result.push(fresh);
+      add(fresh, line);
     }
   }
   const groupedAllowances = new Map<string, SalarySlipPdfLine>();
   for (const line of allowanceLines) {
     const name = line.description.replace(/^\d{4}-\d{2}-\d{2} /, "");
     if (!groupShiftLines) {
-      result.push({ description: line.description, hours: line.hours, rate: line.rate, amount: line.amount, unit: "COUNT" });
+      add({ description: line.description, hours: line.hours, rate: line.rate, amount: line.amount, unit: "COUNT" }, line);
       continue;
     }
     const key = `${name}__${line.rate}`;
     const existing = groupedAllowances.get(key);
     if (existing) {
+      members.get(existing)!.push(line);
       existing.hours += line.hours;
       existing.amount += line.amount;
     } else {
       const fresh: SalarySlipPdfLine = { description: name, hours: line.hours, rate: line.rate, amount: line.amount, unit: "COUNT" };
       groupedAllowances.set(key, fresh);
-      result.push(fresh);
+      add(fresh, line);
     }
   }
-  return result;
+  return result.map((row) => ({ row, members: members.get(row)! }));
+}
+
+export function buildSalarySlipPdfLines(
+  lines: SalarySlipLineInput[],
+  workplaceByShiftId: Map<string, string | null>,
+  options: { groupShiftLines?: boolean; showWorkplace?: boolean } = {},
+): SalarySlipPdfLine[] {
+  return buildSalarySlipPdfGroups(lines, workplaceByShiftId, options).map((g) => g.row);
 }
 
 // 勤務の行の「何をしたか」の部分（日付・（日給）は含まない）。

@@ -2,7 +2,7 @@ import { requireCompanyAdminOrEditor } from "@/lib/auth/session";
 import { closingDayLabel } from "@/lib/closingPeriod";
 import { canManageAny, isCompanyScopeAdmin, isLeaderOnly } from "@/lib/auth/permissions";
 import { listStaff } from "@/lib/domain/roster";
-import { payrollPeriod, getOrCreateSalarySlip, listExcludedSalaryShifts, listPayrollCancellations, getTotals, listSalarySlipsForCompany, resolveWorkplaceNamesByShiftId, workLineLabel, buildSalarySlipPdfLines, salarySlipPdfLineKey } from "@/lib/domain/payroll";
+import { payrollPeriod, getOrCreateSalarySlip, listExcludedSalaryShifts, listPayrollCancellations, getTotals, listSalarySlipsForCompany, resolveWorkplaceNamesByShiftId, workLineLabel, buildSalarySlipPdfGroups, salarySlipPdfLineKey } from "@/lib/domain/payroll";
 import { pdfQuotaRemaining } from "@/lib/domain/plans";
 import { prisma } from "@/lib/prisma";
 import { SalarySlipEditor } from "@/components/company/SalarySlipEditor";
@@ -93,7 +93,7 @@ export default async function PayrollPage({
     paymentDay: string | null;
     groupShiftLines: boolean;
     showWorkplace: boolean;
-    pdfRows: { orderKey: string; description: string; amount: number }[];
+    pdfGroups: { orderKey: string; description: string; hours: number; unit: string | null; rate: number; amount: number; memberIds: string[] }[];
     lineOrder: string[];
     note: string | null;
     paidLeaveDaysUsed: number;
@@ -180,11 +180,19 @@ export default async function PayrollPage({
       paymentDay: slip.paymentDay,
       groupShiftLines: slip.groupShiftLines,
       showWorkplace: slip.showWorkplace,
-      // PDFに載る行（▲▼で並べ替える。並び順は lineOrder）
-      pdfRows: buildSalarySlipPdfLines(slip.lines, await resolveWorkplaceNamesByShiftId(slip.lines.map((l) => l.shiftId).filter((id): id is string => Boolean(id))), {
-        groupShiftLines: slip.groupShiftLines,
+      // 「まとめる」の時の、PDFと同じまとめた行（▲▼で並べ替える。並び順は lineOrder）と、その中の明細の行
+      pdfGroups: buildSalarySlipPdfGroups(slip.lines, await resolveWorkplaceNamesByShiftId(slip.lines.map((l) => l.shiftId).filter((id): id is string => Boolean(id))), {
+        groupShiftLines: true,
         showWorkplace: slip.showWorkplace,
-      }).map((r) => ({ orderKey: salarySlipPdfLineKey(r), description: r.description, amount: r.amount })),
+      }).map(({ row, members }) => ({
+        orderKey: salarySlipPdfLineKey(row),
+        description: row.description,
+        hours: Math.round(row.hours * 100) / 100,
+        unit: row.unit ?? null,
+        rate: row.rate,
+        amount: row.amount,
+        memberIds: members.map((m) => m.id),
+      })),
       lineOrder: Array.isArray(slip.lineOrder) ? slip.lineOrder.filter((k): k is string => typeof k === "string") : [],
       note: slip.note,
       paidLeaveDaysUsed: slip.paidLeaveDaysUsed,

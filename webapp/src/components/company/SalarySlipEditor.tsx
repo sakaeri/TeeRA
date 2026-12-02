@@ -79,7 +79,7 @@ export function SalarySlipEditor({
     // ×で外した勤務（「明細に戻す」で戻せる）
     excludedShifts?: { shiftId: string; date: string; taskName: string | null; workplace: string | null; cancelled?: boolean }[];
     // PDFに載る行と、その並び順（▲▼で変える）
-    pdfRows?: { orderKey: string; description: string; amount: number }[];
+    pdfGroups?: { orderKey: string; description: string; hours: number; unit: string | null; rate: number; amount: number; memberIds: string[] }[];
     lineOrder?: string[];
     // この月のキャンセル（金額を入れて「明細に入れる」でキャンセル補償の行が入る）
     monthCancellations?: MonthCancellation[];
@@ -114,6 +114,66 @@ export function SalarySlipEditor({
     }
   }
 
+  // 勤務内訳の1行（「1件ずつ」の表と、「まとめる」で▽を開いた中の両方で使う）
+  const renderLine = (l: Line) => (
+    <tr key={l.id} className="border-b border-border/60" data-kind={l.kind}>
+      <td className="py-1">
+        {l.description}
+        {l.rawMinutes != null && Math.round(l.hours * 60) !== l.rawMinutes ? (
+          <span className="block text-[11px] text-muted" data-testid="rounded-note">
+            実働 {hm(l.rawMinutes)} → {hm(Math.round(l.hours * 60))}（丸めて計算）
+          </span>
+        ) : null}
+        {/* 手当は勤務に付けたものから入るので、ここでは直さない（業務報告の詳細で付け外しする） */}
+        {l.kind === "ALLOWANCE" ? <span className="ml-1 rounded bg-accent/15 px-1 text-[10px] text-accent">手当</span> : null}
+        {/* 残業は単価の「残業あり」から自動で入る（直す時は単価の残業の設定か、勤務の時間を直す） */}
+        {l.kind === "OVERTIME" ? <span className="ml-1 rounded bg-indigo-50 px-1 text-[10px] text-indigo-700">残業</span> : null}
+        {/* キャンセル補償は、キャンセル料の確認の画面で決めた額（または依頼主のキャンセル規定）から入る */}
+        {l.kind === "CANCEL_PAY" ? <span className="ml-1 rounded bg-orange-100 px-1 text-[10px] text-orange-700">キャンセル</span> : null}
+      </td>
+      <td className="py-1">
+        {isEditable && l.kind !== "ALLOWANCE" && l.kind !== "CANCEL_PAY" && l.kind !== "OVERTIME" ? (
+          <input
+            type="number"
+            defaultValue={l.hours}
+            onBlur={(e) =>
+              startTransition(() => updateLineAction(l.id, Number(e.target.value), l.rate))
+            }
+            className="w-16 rounded border border-border px-1 py-0.5"
+          />
+        ) : (
+          l.hours
+        )}
+      </td>
+      <td className="py-1">
+        {isEditable && l.kind !== "ALLOWANCE" && l.kind !== "CANCEL_PAY" && l.kind !== "OVERTIME" ? (
+          <input
+            type="number"
+            defaultValue={l.rate}
+            onBlur={(e) =>
+              startTransition(() => updateLineAction(l.id, l.hours, Number(e.target.value)))
+            }
+            className="w-20 rounded border border-border px-1 py-0.5"
+          />
+        ) : (
+          `${l.rate}円`
+        )}
+      </td>
+      <td className="py-1">{l.amount}円</td>
+      <td className="py-1 text-right">
+        {isEditable && l.kind !== "ALLOWANCE" && l.kind !== "OVERTIME" ? (
+          <button
+            type="button"
+            onClick={() => startTransition(() => deleteLineAction(l.id))}
+            className="text-xs text-red-600"
+          >
+            ✕
+          </button>
+        ) : null}
+      </td>
+    </tr>
+  );
+
   return (
     <div className="flex flex-col gap-6">
       <p className="-mt-2 text-sm text-muted">
@@ -136,79 +196,67 @@ export function SalarySlipEditor({
             {slip.status === "DRAFT" ? "下書き" : "発行済み"}
           </span>
         </div>
-        <div className="overflow-x-auto">
-        <table className="w-full min-w-max text-sm">
-          <thead>
-            <tr className="border-b border-border text-left text-muted">
-              <th className="py-1">内容</th>
-              <th className="py-1">数量</th>
-              <th className="py-1">単価</th>
-              <th className="py-1">金額</th>
-              <th className="py-1" />
-            </tr>
-          </thead>
-          <tbody>
-            {slip.lines.map((l) => (
-              <tr key={l.id} className="border-b border-border/60" data-kind={l.kind}>
-                <td className="py-1">
-                  {l.description}
-                  {l.rawMinutes != null && Math.round(l.hours * 60) !== l.rawMinutes ? (
-                    <span className="block text-[11px] text-muted" data-testid="rounded-note">
-                      実働 {hm(l.rawMinutes)} → {hm(Math.round(l.hours * 60))}（丸めて計算）
-                    </span>
-                  ) : null}
-                  {/* 手当は勤務に付けたものから入るので、ここでは直さない（業務報告の詳細で付け外しする） */}
-                  {l.kind === "ALLOWANCE" ? <span className="ml-1 rounded bg-accent/15 px-1 text-[10px] text-accent">手当</span> : null}
-                  {/* 残業は単価の「残業あり」から自動で入る（直す時は単価の残業の設定か、勤務の時間を直す） */}
-                  {l.kind === "OVERTIME" ? <span className="ml-1 rounded bg-indigo-50 px-1 text-[10px] text-indigo-700">残業</span> : null}
-                  {/* キャンセル補償は、キャンセル料の確認の画面で決めた額（または依頼主のキャンセル規定）から入る */}
-                  {l.kind === "CANCEL_PAY" ? <span className="ml-1 rounded bg-orange-100 px-1 text-[10px] text-orange-700">キャンセル</span> : null}
-                </td>
-                <td className="py-1">
-                  {isEditable && l.kind !== "ALLOWANCE" && l.kind !== "CANCEL_PAY" && l.kind !== "OVERTIME" ? (
-                    <input
-                      type="number"
-                      defaultValue={l.hours}
-                      onBlur={(e) =>
-                        startTransition(() => updateLineAction(l.id, Number(e.target.value), l.rate))
-                      }
-                      className="w-16 rounded border border-border px-1 py-0.5"
-                    />
-                  ) : (
-                    l.hours
-                  )}
-                </td>
-                <td className="py-1">
-                  {isEditable && l.kind !== "ALLOWANCE" && l.kind !== "CANCEL_PAY" && l.kind !== "OVERTIME" ? (
-                    <input
-                      type="number"
-                      defaultValue={l.rate}
-                      onBlur={(e) =>
-                        startTransition(() => updateLineAction(l.id, l.hours, Number(e.target.value)))
-                      }
-                      className="w-20 rounded border border-border px-1 py-0.5"
-                    />
-                  ) : (
-                    `${l.rate}円`
-                  )}
-                </td>
-                <td className="py-1">{l.amount}円</td>
-                <td className="py-1 text-right">
-                  {isEditable && l.kind !== "ALLOWANCE" && l.kind !== "OVERTIME" ? (
-                    <button
-                      type="button"
-                      onClick={() => startTransition(() => deleteLineAction(l.id))}
-                      className="text-xs text-red-600"
-                    >
-                      ✕
-                    </button>
-                  ) : null}
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
+        {/* PDFへの載せ方を先に選び、下の内訳はPDFと同じ行・同じ順で並べる（請求書と同じ） */}
+        <p className="mb-1 text-xs text-muted">PDFへの載せ方</p>
+        <div role="radiogroup" aria-label="勤務内訳の載せ方" className="mb-1 flex gap-2">
+          {[
+            { value: true, label: "まとめる" },
+            { value: false, label: "1件ずつ" },
+          ].map((o) => {
+            const selected = groupShiftLines === o.value;
+            return (
+              <button
+                key={o.label}
+                type="button"
+                role="radio"
+                aria-checked={selected}
+                disabled={!isEditable}
+                onClick={() => {
+                  setGroupShiftLines(o.value);
+                  startTransition(() => setSalarySlipGroupShiftLinesAction(slip.id, o.value));
+                }}
+                className={`flex-1 rounded-lg border px-3 py-2 text-sm font-semibold disabled:opacity-60 ${
+                  selected ? "border-primary bg-primary text-primary-foreground" : "border-border bg-white text-foreground"
+                }`}
+              >
+                {o.label}
+              </button>
+            );
+          })}
         </div>
+        <p className="mb-3 text-xs text-muted">
+          {groupShiftLines
+            ? `${showWorkplace ? "勤務先・業務内容" : "業務内容"}・単価が同じ勤務を1行にまとめ、時間を合計して載せます（日給は日数を合計）。`
+            : `勤務1件ずつを、日付・${showWorkplace ? "勤務先・業務内容" : "業務内容"}つきで、日付順に載せます。`}
+          {groupShiftLines && isEditable ? "下の並びがそのままPDFの順番です。▲▼で順番を変えられ、翌月にも引き継ぎます。行を押すと1件ずつ直せます。" : ""}
+        </p>
+        {groupShiftLines && slip.pdfGroups ? (
+          <SalaryLineGroups
+            salarySlipId={slip.id}
+            groups={slip.pdfGroups}
+            lines={slip.lines}
+            initialOrder={slip.lineOrder ?? []}
+            editable={isEditable}
+            renderLine={renderLine}
+          />
+        ) : (
+          <div className="overflow-x-auto">
+          <table className="w-full min-w-max text-sm">
+            <thead>
+              <tr className="border-b border-border text-left text-muted">
+                <th className="py-1">内容</th>
+                <th className="py-1">数量</th>
+                <th className="py-1">単価</th>
+                <th className="py-1">金額</th>
+                <th className="py-1" />
+              </tr>
+            </thead>
+            <tbody>
+              {slip.lines.map(renderLine)}
+            </tbody>
+          </table>
+          </div>
+        )}
 
         {isEditable && slip.excludedShifts && slip.excludedShifts.length > 0 ? (
           <ExcludedShifts salarySlipId={slip.id} items={slip.excludedShifts} />
@@ -252,43 +300,6 @@ export function SalarySlipEditor({
 
       <section className="rounded-2xl border border-border bg-white/60 p-6">
         <h2 className="mb-3 font-serif-jp text-lg font-bold text-primary">PDFの載せ方</h2>
-        <p className="mb-1 text-xs text-muted">勤務内訳</p>
-        <div role="radiogroup" aria-label="勤務内訳の載せ方" className="mb-1 flex gap-2">
-          {[
-            { value: true, label: "まとめる" },
-            { value: false, label: "1件ずつ" },
-          ].map((o) => {
-            const selected = groupShiftLines === o.value;
-            return (
-              <button
-                key={o.label}
-                type="button"
-                role="radio"
-                aria-checked={selected}
-                disabled={!isEditable}
-                onClick={() => {
-                  setGroupShiftLines(o.value);
-                  startTransition(() => setSalarySlipGroupShiftLinesAction(slip.id, o.value));
-                }}
-                className={`flex-1 rounded-lg border px-3 py-2 text-sm font-semibold disabled:opacity-60 ${
-                  selected ? "border-primary bg-primary text-primary-foreground" : "border-border bg-white text-foreground"
-                }`}
-              >
-                {o.label}
-              </button>
-            );
-          })}
-        </div>
-        <p className="text-xs text-muted">
-          {groupShiftLines
-            ? `${showWorkplace ? "勤務先・業務内容" : "業務内容"}・単価が同じ勤務を1行にまとめ、時間を合計して載せます（日給は日数を合計）。`
-            : `勤務1件ずつを、日付・${showWorkplace ? "勤務先・業務内容" : "業務内容"}つきで、日付順に載せます。`}
-          {groupShiftLines && isEditable ? "下の並びがそのままPDFの順番です。▲▼で順番を変えられ、翌月にも引き継ぎます。" : ""}
-        </p>
-        {/* まとめる時だけ、まとめた行の順番を▲▼で変える（1件ずつの時は日付順） */}
-        {groupShiftLines && slip.pdfRows && slip.pdfRows.length > 0 ? (
-          <PdfLineOrder salarySlipId={slip.id} rows={slip.pdfRows} initialOrder={slip.lineOrder ?? []} editable={isEditable && slip.pdfRows.length > 1} />
-        ) : null}
         <p className="mb-1 mt-3 text-xs text-muted">明細の書き方</p>
         <div role="radiogroup" aria-label="明細の書き方" className="mb-1 flex gap-2">
           {[
@@ -1018,22 +1029,30 @@ function ExcludedShifts({
   );
 }
 
-// PDFに載る行の順番を▲▼で変える（押すたびに保存。翌月の明細にも引き継ぐ）
-function PdfLineOrder({
+// 「まとめる」の時の勤務内訳。PDFと同じ行・同じ順で並べる（請求書と同じ）
+// ・▲▼で行の順番を変える（押すたびに保存。翌月の明細にも引き継ぐ）
+// ・まとめた行を押す（▽）と、中の勤務を1件ずつ直せる。1件だけの行（手で足した行など）はそのまま直せる
+function SalaryLineGroups({
   salarySlipId,
-  rows,
+  groups,
+  lines,
   initialOrder,
   editable,
+  renderLine,
 }: {
   salarySlipId: string;
-  rows: { orderKey: string; description: string; amount: number }[];
+  groups: { orderKey: string; description: string; hours: number; unit: string | null; rate: number; amount: number; memberIds: string[] }[];
+  lines: Line[];
   initialOrder: string[];
   editable: boolean;
+  renderLine: (l: Line) => React.ReactNode;
 }) {
   const [order, setOrder] = useState(initialOrder);
+  const [openKeys, setOpenKeys] = useState<Set<string>>(new Set());
   const [error, setError] = useState<string | null>(null);
   const [, startTransition] = useTransition();
-  const ordered = applyLineOrder(rows, order);
+  const ordered = applyLineOrder(groups, order);
+  const lineById = new Map(lines.map((l) => [l.id, l]));
 
   function move(index: number, delta: number) {
     const to = index + delta;
@@ -1051,39 +1070,78 @@ function PdfLineOrder({
     });
   }
 
+  function toggle(key: string) {
+    setOpenKeys((prev) => {
+      const next = new Set(prev);
+      if (next.has(key)) next.delete(key);
+      else next.add(key);
+      return next;
+    });
+  }
+
+  if (ordered.length === 0) return <p className="py-4 text-center text-sm text-muted">まだ勤務がありません。</p>;
+
+  const unitLabel = (u: string | null) => (u === "DAY" ? "日" : u === "COUNT" ? "回" : u === "HOUR" ? "時間" : "");
   return (
-    <div className="mb-1 mt-2" data-testid="salary-pdf-line-order">
+    <div className="flex flex-col gap-2" data-testid="salary-line-groups">
       {error ? <p className="text-xs text-red-600">{error}</p> : null}
-      <ul className="flex flex-col divide-y divide-border/60 rounded-xl border border-border bg-white">
-        {ordered.map((r, i) => (
-          <li key={r.orderKey} className="flex items-center gap-2 px-2 py-1.5 text-sm" data-testid="salary-pdf-line">
-            {editable ? (
-              <span className="flex shrink-0 flex-col">
-                <button
-                  type="button"
-                  aria-label="上へ"
-                  disabled={i === 0}
-                  onClick={() => move(i, -1)}
-                  className="rounded px-1.5 text-xs leading-tight text-primary hover:bg-primary/10 disabled:opacity-20"
-                >
-                  ▲
-                </button>
-                <button
-                  type="button"
-                  aria-label="下へ"
-                  disabled={i === ordered.length - 1}
-                  onClick={() => move(i, 1)}
-                  className="rounded px-1.5 text-xs leading-tight text-primary hover:bg-primary/10 disabled:opacity-20"
-                >
-                  ▼
-                </button>
-              </span>
+      {ordered.map((g, i) => {
+        const members = g.memberIds.map((id) => lineById.get(id)).filter((l): l is Line => Boolean(l));
+        const open = openKeys.has(g.orderKey);
+        return (
+          <div key={g.orderKey} className="rounded-xl border border-border bg-white" data-testid="salary-line-group">
+            <div className="flex items-stretch gap-1">
+              {editable && ordered.length > 1 ? (
+                <div className="flex shrink-0 flex-col justify-center border-r border-border/60 px-1">
+                  <button
+                    type="button"
+                    aria-label="上へ"
+                    disabled={i === 0}
+                    onClick={() => move(i, -1)}
+                    className="rounded px-1.5 py-0.5 text-xs text-primary hover:bg-primary/10 disabled:opacity-20"
+                  >
+                    ▲
+                  </button>
+                  <button
+                    type="button"
+                    aria-label="下へ"
+                    disabled={i === ordered.length - 1}
+                    onClick={() => move(i, 1)}
+                    className="rounded px-1.5 py-0.5 text-xs text-primary hover:bg-primary/10 disabled:opacity-20"
+                  >
+                    ▼
+                  </button>
+                </div>
+              ) : null}
+              <button
+                type="button"
+                onClick={() => toggle(g.orderKey)}
+                aria-expanded={open}
+                className="flex min-w-0 flex-1 items-center gap-2 px-2 py-2 text-left"
+              >
+                <span className="min-w-0 flex-1">
+                  <span className="block text-sm font-semibold" data-testid="salary-line-group-label">
+                    {g.description}
+                  </span>
+                  <span className="block text-xs text-muted">
+                    {g.hours}
+                    {unitLabel(g.unit)} × {g.rate.toLocaleString()}円・{members.length}件
+                  </span>
+                </span>
+                <span className="shrink-0 text-sm font-semibold">{g.amount.toLocaleString()}円</span>
+                <span className="shrink-0 text-xs text-muted">{open ? "▲閉じる" : "▽1件ずつ"}</span>
+              </button>
+            </div>
+            {open ? (
+              <div className="overflow-x-auto border-t border-border/60 bg-gray-50 px-3 py-1">
+                <table className="w-full min-w-max text-sm">
+                  <tbody>{members.map(renderLine)}</tbody>
+                </table>
+              </div>
             ) : null}
-            <span className="min-w-0 flex-1" data-testid="salary-pdf-line-label">{r.description}</span>
-            <span className="shrink-0 text-xs text-muted">{r.amount.toLocaleString()}円</span>
-          </li>
-        ))}
-      </ul>
+          </div>
+        );
+      })}
     </div>
   );
 }

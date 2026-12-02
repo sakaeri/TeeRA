@@ -109,17 +109,21 @@ try {
   // 1件ずつの時は▲▼を出さない
   await admin.getByRole("radio", { name: "1件ずつ" }).click();
   await admin.waitForTimeout(1500);
-  log("「1件ずつ」の時は▲▼が出ない", (await admin.getByTestId("salary-pdf-line-order").count()) === 0);
+  log("「1件ずつ」の時は内訳が1件ずつの表になり、▲▼は出ない", (await admin.getByTestId("salary-line-groups").count()) === 0 && (await admin.locator("tr[data-kind=SHIFT]").count()) === 2);
   await admin.getByRole("radio", { name: "まとめる" }).click();
   await admin.waitForTimeout(1500);
 
   // まとめる時は▲▼で並べ替え
-  const order = admin.getByTestId("salary-pdf-line-order");
+  const order = admin.getByTestId("salary-line-groups");
   await order.waitFor({ timeout: 15000 });
-  const labels = async () => order.getByTestId("salary-pdf-line-label").allInnerTexts();
+  log("「まとめる」の時は内訳がまとめた行になり、1件ずつの表は別に残らない", (await admin.locator("tr[data-kind=SHIFT]").count()) === 0);
+  const labels = async () => order.getByTestId("salary-line-group-label").allInnerTexts();
   const before = await labels();
-  log("PDFに載る行が2行出る", before.length === 2);
-  await order.getByTestId("salary-pdf-line").nth(1).getByRole("button", { name: "上へ" }).click();
+  log("まとめた行が2行出る", before.length === 2);
+  // ▽で開くと、中の勤務を1件ずつ直せる
+  await order.getByTestId("salary-line-group").first().getByRole("button", { name: /1件ずつ/ }).click();
+  log("▽で開くと中の勤務が出て、時間・単価を直せる", (await order.locator("tr[data-kind=SHIFT] input[type=number]").count()) === 2);
+  await order.getByTestId("salary-line-group").nth(1).getByRole("button", { name: "上へ" }).click();
   await admin.waitForTimeout(1500);
   await admin.reload();
   await order.waitFor({ timeout: 15000 });
