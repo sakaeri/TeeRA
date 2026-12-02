@@ -1048,7 +1048,8 @@ function SalaryLineGroups({
   renderLine: (l: Line) => React.ReactNode;
 }) {
   const [order, setOrder] = useState(initialOrder);
-  const [openKeys, setOpenKeys] = useState<Set<string>>(new Set());
+  // 開いているかは行のIDで覚える（単価を直して別のまとまりに移っても、開いたままにする）
+  const [openLineIds, setOpenLineIds] = useState<Set<string>>(new Set());
   const [error, setError] = useState<string | null>(null);
   const [, startTransition] = useTransition();
   const ordered = applyLineOrder(groups, order);
@@ -1070,11 +1071,13 @@ function SalaryLineGroups({
     });
   }
 
-  function toggle(key: string) {
-    setOpenKeys((prev) => {
+  function toggle(memberIds: string[], open: boolean) {
+    setOpenLineIds((prev) => {
       const next = new Set(prev);
-      if (next.has(key)) next.delete(key);
-      else next.add(key);
+      for (const id of memberIds) {
+        if (open) next.delete(id);
+        else next.add(id);
+      }
       return next;
     });
   }
@@ -1087,7 +1090,7 @@ function SalaryLineGroups({
       {error ? <p className="text-xs text-red-600">{error}</p> : null}
       {ordered.map((g, i) => {
         const members = g.memberIds.map((id) => lineById.get(id)).filter((l): l is Line => Boolean(l));
-        const open = openKeys.has(g.orderKey);
+        const open = g.memberIds.some((id) => openLineIds.has(id));
         return (
           <div key={g.orderKey} className="rounded-xl border border-border bg-white" data-testid="salary-line-group">
             <div className="flex items-stretch gap-1">
@@ -1115,7 +1118,7 @@ function SalaryLineGroups({
               ) : null}
               <button
                 type="button"
-                onClick={() => toggle(g.orderKey)}
+                onClick={() => toggle(g.memberIds, open)}
                 aria-expanded={open}
                 className="flex min-w-0 flex-1 items-center gap-2 px-2 py-2 text-left"
               >

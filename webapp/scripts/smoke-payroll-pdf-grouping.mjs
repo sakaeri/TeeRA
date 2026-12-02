@@ -289,7 +289,7 @@ try {
     const ctext = await pdfText(`http://localhost:3000/api/salary-slips/${contractorSlipId}/pdf`);
     log(
       "日給の勤務も「勤務先（業務）（日給）」で1行にまとまる（2日・22,000円）",
-      ctext.includes("社内（キャディ業務）（日給）") && ctext.includes("11,000円") && ctext.includes("22,000円") && !ctext.includes(`${thisMonth}-02`),
+      ctext.includes("社内（キャディ業務）（日給）") && ctext.includes("11,000円") && ctext.includes("22,000円") && !ctext.replace(/発行日: \S+/, "").includes(`${thisMonth}-02`),
     );
     log("業務委託のPDFは「支払明細書」で、内訳の見出しは「業務内訳」", ctext.includes("支払明細書") && ctext.includes("業務内訳") && !ctext.includes("勤務内訳"));
   }

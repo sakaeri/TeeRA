@@ -171,9 +171,9 @@ try {
   const lineAmountInputs = admin.locator('section:has(h2:has-text("勤務内訳")) input[type=number]');
   await lineAmountInputs.nth(1).fill("2600"); // 単価を2倍（1300→2600）にする
   await lineAmountInputs.nth(1).blur();
-  await admin.waitForTimeout(800);
+  await admin.waitForFunction(() => /支給合計 26,?000円/.test(document.body.innerText) && /（＝156円）/.test(document.body.innerText), null, { timeout: 8000 }).catch(() => {});
   let bodyAfterGrossChange = await admin.locator("body").innerText();
-  log("支給合計が26000円に再計算される", bodyAfterGrossChange.includes("支給合計 26000円"));
+  log("支給合計が26000円に再計算される", /支給合計 26,?000円/.test(bodyAfterGrossChange));
   log("雇用保険料も自動で156円（26000×0.6%）に再計算される（バグ修正確認）", bodyAfterGrossChange.includes("％（＝156円）") || bodyAfterGrossChange.includes("%（＝156円）"));
   // 元の単価に戻しておく（以降のassertionは13000円ベースの想定のため）
   await lineAmountInputs.nth(1).fill("1300");
