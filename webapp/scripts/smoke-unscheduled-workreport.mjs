@@ -66,7 +66,7 @@ try {
   psql(`insert into "StaffPlacement" (id, "staffUserId", "companyRelationshipId", active, "createdAt") values (gen_random_uuid()::text, '${staffUserId}', '${relId}', true, now());`);
 
   await staff.goto("http://localhost:3000/staff/timecard");
-  await staff.getByRole("button", { name: "＋シフト外の勤務を報告する" }).click();
+  await staff.getByRole("button", { name: "＋シフト外の業務報告" }).click();
   const modal = staff.locator("div.fixed.inset-0.z-40").last();
   const workplaceOptions = await modal.locator("label", { hasText: "勤務先" }).locator("option").allTextContents();
   log("勤務先に自社と配属済みの依頼主が出る", workplaceOptions.some((o) => o.startsWith("自社")) && workplaceOptions.includes("テスト現場"));
@@ -81,7 +81,7 @@ try {
   await modal.locator("label", { hasText: "休憩" }).locator("input").fill("60");
   await modal.getByRole("button", { name: "業務報告を提出する" }).click();
   await staff.waitForTimeout(1000);
-  log("提出後に完了メッセージが出る", (await staff.textContent("body")).includes("シフト外の勤務を報告しました"));
+  log("提出後に完了メッセージが出る", (await staff.textContent("body")).includes("シフト外の業務報告を出しました"));
 
   const row = psql(
     `select s."createdVia", s.source, s."companyRelationshipId", w."approvalStatus", w."computedMinutes", (w."submittedAt" is not null) from "Shift" s join "WorkReport" w on w."shiftId"=s.id where s."staffUserId"='${staffUserId}';`,
@@ -101,7 +101,7 @@ try {
 
   // 同じ時間帯にもう一度出そうとするとエラーになり、シフトも増えない
   await staff.goto("http://localhost:3000/staff/timecard");
-  await staff.getByRole("button", { name: "＋シフト外の勤務を報告する" }).click();
+  await staff.getByRole("button", { name: "＋シフト外の業務報告" }).click();
   const modal2 = staff.locator("div.fixed.inset-0.z-40").last();
   await modal2.locator("label", { hasText: "勤務先" }).locator("select").selectOption(relId);
   await modal2.locator("label", { hasText: "勤務日" }).locator("input").fill(yesterday);

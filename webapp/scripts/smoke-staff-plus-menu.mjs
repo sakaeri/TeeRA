@@ -66,10 +66,10 @@ try {
 
   await openCalendar();
   await staff.getByTestId("staff-plus").click();
-  await staff.getByText("シフト外で働いた日を報告する").click();
+  await staff.getByText("シフト外の業務報告").first().click();
   await staff.waitForURL(/unscheduled=1/);
   await staff.waitForTimeout(1500);
-  log("シフト外の勤務の報告が開いた状態で出る", (await staff.getByRole("heading", { name: "シフト外の勤務を報告" }).count()) === 1);
+  log("シフト外の勤務の報告が開いた状態で出る", (await staff.getByRole("heading", { name: "シフト外の業務報告" }).count()) === 1);
 
   await openCalendar();
   await staff.getByTestId("staff-plus").click();
