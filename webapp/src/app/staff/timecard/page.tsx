@@ -17,7 +17,7 @@ function formatJstTime(date: Date) {
 
 export default async function StaffTimecardPage({ searchParams }: PageProps<"/staff/timecard">) {
   const { userId } = await requireCompanyStaffRole();
-  // カレンダーの「＋」→「シフト外の業務報告」から来た時は、報告の画面を開いた状態にする
+  // カレンダーの「＋」→「シフト外の業務報告を出す」から来た時は、報告の画面を開いた状態にする
   const sp = await searchParams;
   const openUnscheduled = sp.unscheduled === "1";
   // 「＋」→「まとめて報告」から来た時は、まとめて報告を開いた状態にする

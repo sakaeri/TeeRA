@@ -93,6 +93,7 @@ try {
 
   // 本部の承認待ちに「シフト外」として出る（仮アカウントの依頼主なので自社が承認する）
   await admin.goto("http://localhost:3000/company/settings?tab=workreports");
+  await admin.getByText("シフト外スタッフ").first().waitFor({ timeout: 15000 }).catch(() => {});
   const queueText = await admin.innerText("body");
   log("承認待ちに「シフト外」の印付きで並ぶ", queueText.includes("シフト外") && queueText.includes("シフト外スタッフ"));
   await admin.getByRole("button", { name: "承認する" }).click();
