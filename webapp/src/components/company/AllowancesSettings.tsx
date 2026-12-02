@@ -12,8 +12,18 @@ export type AllowanceRow = {
   billToClient: boolean;
   clientAmount: number | null;
   staffCanReport: boolean;
+  workplaceKeys: string[];
+  staffUserIds: string[];
   archived: boolean;
 };
+
+// 「使う勤務先」「対象のスタッフ」の選択肢（自社は INHOUSE として足す）
+export type AllowanceTargets = {
+  workplaces: { key: string; name: string }[];
+  staff: { userId: string; name: string }[];
+};
+
+const INHOUSE = "INHOUSE";
 
 const yen = (n: number) => `${n.toLocaleString()}円`;
 
@@ -27,6 +37,20 @@ export function allowanceSummary(a: AllowanceRow) {
   return `${amount}・${bill}・${a.staffCanReport ? "スタッフも報告で選べる" : "会社だけが付ける"}`;
 }
 
+// 使う勤務先・対象のスタッフ（「すべて」の時は出さない）
+function allowanceScopeSummary(a: AllowanceRow, targets: AllowanceTargets) {
+  const names = (keys: string[], list: { id: string; name: string }[]) => {
+    const found = keys.map((k) => list.find((x) => x.id === k)?.name).filter(Boolean) as string[];
+    return found.length > 3 ? `${found.slice(0, 3).join("・")} ほか${found.length - 3}` : found.join("・");
+  };
+  const parts: string[] = [];
+  if (a.workplaceKeys.length > 0) {
+    parts.push(`勤務先：${names(a.workplaceKeys, [{ id: INHOUSE, name: "自社" }, ...targets.workplaces.map((w) => ({ id: w.key, name: w.name }))])}`);
+  }
+  if (a.staffUserIds.length > 0) parts.push(`スタッフ：${names(a.staffUserIds, targets.staff.map((st) => ({ id: st.userId, name: st.name })))}`);
+  return parts.join("　");
+}
+
 type FormState = {
   name: string;
   amountType: "FIXED" | "VARIABLE";
@@ -34,12 +58,28 @@ type FormState = {
   billToClient: boolean;
   clientAmount: string;
   staffCanReport: boolean;
+  // 空＝すべて
+  workplaceKeys: string[];
+  staffUserIds: string[];
+  workplaceAll: boolean;
+  staffAll: boolean;
 };
 
-const EMPTY: FormState = { name: "", amountType: "FIXED", staffAmount: "", billToClient: false, clientAmount: "", staffCanReport: true };
+const EMPTY: FormState = {
+  name: "",
+  amountType: "FIXED",
+  staffAmount: "",
+  billToClient: false,
+  clientAmount: "",
+  staffCanReport: true,
+  workplaceKeys: [],
+  staffUserIds: [],
+  workplaceAll: true,
+  staffAll: true,
+};
 
 // 設定＞手当：名前は自由に作れる。決まった金額か毎回入れるか・依頼主にも請求するか・スタッフも選べるかを決める
-export function AllowancesSettings({ allowances }: { allowances: AllowanceRow[] }) {
+export function AllowancesSettings({ allowances, targets }: { allowances: AllowanceRow[]; targets: AllowanceTargets }) {
   const router = useRouter();
   const [pending, startTransition] = useTransition();
   const [editing, setEditing] = useState<string | "new" | null>(null);
@@ -61,6 +101,10 @@ export function AllowancesSettings({ allowances }: { allowances: AllowanceRow[] 
             billToClient: a.billToClient,
             clientAmount: a.clientAmount != null ? String(a.clientAmount) : "",
             staffCanReport: a.staffCanReport,
+            workplaceKeys: a.workplaceKeys,
+            staffUserIds: a.staffUserIds,
+            workplaceAll: a.workplaceKeys.length === 0,
+            staffAll: a.staffUserIds.length === 0,
           }
         : EMPTY,
     );
@@ -75,7 +119,17 @@ export function AllowancesSettings({ allowances }: { allowances: AllowanceRow[] 
       billToClient: form.billToClient,
       clientAmount: form.amountType === "FIXED" && form.billToClient && form.clientAmount ? Number(form.clientAmount) : null,
       staffCanReport: form.staffCanReport,
+      workplaceKeys: form.workplaceAll ? [] : form.workplaceKeys,
+      staffUserIds: form.staffAll ? [] : form.staffUserIds,
     };
+    if (!form.workplaceAll && form.workplaceKeys.length === 0) {
+      setError("使う勤務先を選んでください");
+      return;
+    }
+    if (!form.staffAll && form.staffUserIds.length === 0) {
+      setError("対象のスタッフを選んでください");
+      return;
+    }
     startTransition(async () => {
       const r = editing === "new" ? await createAllowanceAction(input) : await updateAllowanceAction(editing!, input);
       if (r.status === "error") {
@@ -116,6 +170,11 @@ export function AllowancesSettings({ allowances }: { allowances: AllowanceRow[] 
             <span className="min-w-0">
               <span className="block font-semibold">{a.name}</span>
               <span className="block text-xs text-muted">{allowanceSummary(a)}</span>
+              {allowanceScopeSummary(a, targets) ? (
+                <span className="block text-xs text-primary" data-testid="allowance-scope">
+                  {allowanceScopeSummary(a, targets)}
+                </span>
+              ) : null}
             </span>
             <span className="flex shrink-0 items-center gap-3 text-xs">
               <button type="button" onClick={() => open(a)} className="font-semibold text-primary underline">
@@ -244,6 +303,30 @@ export function AllowancesSettings({ allowances }: { allowances: AllowanceRow[] 
                   <span className="block text-muted">外すと、会社だけが付けられます。</span>
                 </span>
               </label>
+              {targets.workplaces.length > 0 ? (
+                <ScopePicker
+                  label="使う勤務先"
+                  allLabel="すべての勤務先"
+                  someLabel="選んだ勤務先だけ"
+                  testId="allowance-workplaces"
+                  all={form.workplaceAll}
+                  selected={form.workplaceKeys}
+                  options={[{ id: INHOUSE, name: "自社" }, ...targets.workplaces.map((w) => ({ id: w.key, name: w.name }))]}
+                  onChange={(all, selected) => setForm({ ...form, workplaceAll: all, workplaceKeys: selected })}
+                />
+              ) : null}
+              {targets.staff.length > 0 ? (
+                <ScopePicker
+                  label="対象のスタッフ"
+                  allLabel="すべてのスタッフ"
+                  someLabel="選んだスタッフだけ"
+                  testId="allowance-staff"
+                  all={form.staffAll}
+                  selected={form.staffUserIds}
+                  options={targets.staff.map((st) => ({ id: st.userId, name: st.name }))}
+                  onChange={(all, selected) => setForm({ ...form, staffAll: all, staffUserIds: selected })}
+                />
+              ) : null}
               {editing !== "new" ? <p className="text-xs text-muted">変えた内容は、これから付ける分から使われます（もう付けた勤務の金額は変わりません）。</p> : null}
               {error ? <p className="text-xs text-red-600">{error}</p> : null}
               <button
@@ -259,5 +342,62 @@ export function AllowancesSettings({ allowances }: { allowances: AllowanceRow[] 
         </div>
       ) : null}
     </section>
+  );
+}
+
+// 「すべて／選んだものだけ」と、選ぶ一覧（勤務先・スタッフ）。選んだ勤務・人の業務報告にだけ、この手当が出る
+function ScopePicker({
+  label,
+  allLabel,
+  someLabel,
+  testId,
+  all,
+  selected,
+  options,
+  onChange,
+}: {
+  label: string;
+  allLabel: string;
+  someLabel: string;
+  testId: string;
+  all: boolean;
+  selected: string[];
+  options: { id: string; name: string }[];
+  onChange: (all: boolean, selected: string[]) => void;
+}) {
+  return (
+    <div className="flex flex-col gap-1 text-xs" data-testid={testId}>
+      <span className="text-muted">{label}</span>
+      <div className="grid grid-cols-2 gap-1.5">
+        {[
+          { value: true, text: allLabel },
+          { value: false, text: someLabel },
+        ].map((o) => (
+          <button
+            key={String(o.value)}
+            type="button"
+            onClick={() => onChange(o.value, selected)}
+            className={`rounded-lg border px-2 py-2 font-semibold ${all === o.value ? "border-primary bg-primary text-primary-foreground" : "border-border bg-white"}`}
+          >
+            {o.text}
+          </button>
+        ))}
+      </div>
+      {!all ? (
+        <div className="mt-1 flex max-h-40 flex-col gap-1 overflow-y-auto rounded-lg border border-border p-2">
+          {options.map((o) => (
+            <label key={o.id} className="flex items-center gap-2">
+              <input
+                type="checkbox"
+                checked={selected.includes(o.id)}
+                onChange={(e) => onChange(false, e.target.checked ? [...selected, o.id] : selected.filter((id) => id !== o.id))}
+                className="h-4 w-4 accent-primary"
+              />
+              <span>{o.name}</span>
+            </label>
+          ))}
+        </div>
+      ) : null}
+    </div>
   );
 }

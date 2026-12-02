@@ -269,6 +269,7 @@ export function WorkReportDetailModal({
                 shiftId={shiftId}
                 allowances={detail.allowances}
                 options={detail.allowanceOptions}
+                context={detail.allowanceContext}
                 onSaved={() => {
                   setReloadKey((k) => k + 1);
                   onChanged?.();
@@ -568,11 +569,13 @@ function AllowanceSection({
   shiftId,
   allowances,
   options,
+  context,
   onSaved,
 }: {
   shiftId: string;
   allowances: { allowanceId: string; name: string; amount: number; clientAmount: number | null }[];
-  options: { id: string; name: string; amountType: "FIXED" | "VARIABLE"; staffAmount: number | null }[];
+  options: { id: string; name: string; amountType: "FIXED" | "VARIABLE"; staffAmount: number | null; workplaceKeys?: string[]; staffUserIds?: string[] }[];
+  context?: { companyRelationshipId: string | null; staffUserId: string | null };
   onSaved: () => void;
 }) {
   const [editing, setEditing] = useState(false);
@@ -640,7 +643,7 @@ function AllowanceSection({
         )
       ) : (
         <div className="mt-2 flex flex-col gap-2">
-          <AllowancePicker options={pickerOptions} value={selection} onChange={setSelection} />
+          <AllowancePicker options={pickerOptions} value={selection} onChange={setSelection} context={context} />
           {error ? <p className="text-red-600">{error}</p> : null}
           <div className="flex gap-2">
             <button

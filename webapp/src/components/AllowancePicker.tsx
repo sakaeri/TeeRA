@@ -1,5 +1,8 @@
 "use client";
 
+import { useState } from "react";
+import { allowanceAppliesTo } from "@/lib/allowanceScope";
+
 // 勤務に付ける手当を選ぶ欄（帯同手当・チップなど）。決まった金額の手当はチェックだけ、
 // 毎回入れる手当はチェックすると金額の欄が出る。会社・スタッフの両方の画面で使う。
 
@@ -8,6 +11,9 @@ export type AllowanceOption = {
   name: string;
   amountType: "FIXED" | "VARIABLE";
   staffAmount: number | null;
+  // 使う勤務先・対象のスタッフ（空・なし＝すべて）
+  workplaceKeys?: string[];
+  staffUserIds?: string[];
 };
 
 // 選んだ手当（キー＝手当のID、値＝毎回入れる手当の金額。決まった金額の手当は空文字）
@@ -27,7 +33,48 @@ export function missingAmounts(selection: AllowanceSelection, options: Allowance
   return options.filter((o) => o.amountType === "VARIABLE" && o.id in selection && !(Number(selection[o.id]) > 0)).map((o) => o.name);
 }
 
+// context（勤務先・スタッフ）を渡すと、その勤務で使える手当を上に出し、ほかの手当は「ほかの手当」に畳む（会社の画面）。
+// 渡さなければ全部をそのまま出す（スタッフの画面は、使える手当だけを渡している）
 export function AllowancePicker({
+  options,
+  value,
+  onChange,
+  context,
+}: {
+  options: AllowanceOption[];
+  value: AllowanceSelection;
+  onChange: (next: AllowanceSelection) => void;
+  context?: { companyRelationshipId: string | null | undefined; staffUserId?: string | null };
+}) {
+  const [showOthers, setShowOthers] = useState(false);
+  if (options.length === 0) return null;
+  if (!context) return <AllowanceList options={options} value={value} onChange={onChange} />;
+  const main = options.filter((o) => o.id in value || allowanceAppliesTo(o, context));
+  const others = options.filter((o) => !main.includes(o));
+  return (
+    <div className="flex flex-col gap-1.5" data-testid="allowance-picker-scoped">
+      {main.length > 0 ? (
+        <AllowanceList options={main} value={value} onChange={onChange} />
+      ) : (
+        <p className="text-xs text-muted">この勤務先・スタッフで使う手当はありません。</p>
+      )}
+      {others.length > 0 ? (
+        <div className="text-xs">
+          <button type="button" onClick={() => setShowOthers((v) => !v)} className="text-muted underline" data-testid="allowance-others-toggle">
+            {showOthers ? "▲ ほかの手当を閉じる" : `▼ ほかの手当（${others.length}）`}
+          </button>
+          {showOthers ? (
+            <div className="mt-1.5 rounded-lg bg-background px-2 py-2">
+              <AllowanceList options={others} value={value} onChange={onChange} />
+            </div>
+          ) : null}
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+function AllowanceList({
   options,
   value,
   onChange,
@@ -36,7 +83,6 @@ export function AllowancePicker({
   value: AllowanceSelection;
   onChange: (next: AllowanceSelection) => void;
 }) {
-  if (options.length === 0) return null;
   return (
     <div className="flex flex-col gap-1.5 text-sm" data-testid="allowance-picker">
       {options.map((o) => {

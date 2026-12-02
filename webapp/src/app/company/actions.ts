@@ -884,7 +884,7 @@ export async function getWorkReportDetailAction(shiftId: string) {
   const { membership } = await requireCompanyAdminOrEditor();
   const shift = await prisma.shift.findUniqueOrThrow({
     where: { id: shiftId },
-    select: { companyId: true, teamId: true, source: true, companyRelationship: { select: { clientCompanyId: true } } },
+    select: { companyId: true, teamId: true, source: true, companyRelationshipId: true, staffUserId: true, companyRelationship: { select: { clientCompanyId: true } } },
   });
   // 派遣会社が自社（依頼主）の現場に入れたシフトも、カレンダーから開ける（依頼主は業務報告の承認もする）
   const allowed =
@@ -902,7 +902,9 @@ export async function getWorkReportDetailAction(shiftId: string) {
   // 勤務に付けた手当と、付ける手当の候補（自社のシフトだけ）
   const allowances = ownShift ? ((await listShiftAllowances([shiftId])).get(shiftId) ?? []) : [];
   const allowanceOptions = ownShift ? await listAllowances(membership.companyId) : [];
-  return { ...detail, workplaceOptions, workplaceLocked: detail.fromOrder || !ownShift, ownShift, allowances, allowanceOptions };
+  // 手当の候補は、この勤務の勤務先・スタッフで使えるものを上に出す
+  const allowanceContext = { companyRelationshipId: shift.companyRelationshipId, staffUserId: shift.staffUserId };
+  return { ...detail, workplaceOptions, workplaceLocked: detail.fromOrder || !ownShift, ownShift, allowances, allowanceOptions, allowanceContext };
 }
 
 // 会社からスタッフへのお知らせ。本部はどの宛先にも出せる。チームのマネージャーは

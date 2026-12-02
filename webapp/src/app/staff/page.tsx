@@ -53,7 +53,7 @@ export default async function StaffHomePage({
   const todayStr = todayJst();
   // 今日の分に加え、前日以前の未提出も出す（日付が変わると前日の未提出に
   // 気付く場所がなかったため）。
-  const allowanceCtx = await staffAllowanceContext(companyIds, shiftsNeedingReport.map((s) => s.id));
+  const allowanceCtx = await staffAllowanceContext(companyIds, shiftsNeedingReport.map((s) => s.id), userId);
   const popupCandidates = shiftsNeedingReport
     .filter((s) => s.date.toISOString().slice(0, 10) <= todayStr)
     .map((s) => ({
@@ -82,7 +82,7 @@ export default async function StaffHomePage({
       computedMinutes: s.workReport?.computedMinutes ?? 0,
       submittedAt: s.workReport?.submittedAt?.toISOString() ?? null,
       allowances: allowanceCtx.byShift.get(s.id) ?? [],
-      allowanceOptions: allowanceCtx.optionsByCompany.get(s.companyId) ?? [],
+      allowanceOptions: allowanceCtx.optionsFor(s.companyId, s.companyRelationshipId),
     }))
     .filter((s) => !isDone(s));
   const todayShifts = popupCandidates.filter((s) => s.date === todayStr);

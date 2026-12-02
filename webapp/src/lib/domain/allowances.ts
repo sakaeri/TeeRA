@@ -1,5 +1,6 @@
 import "server-only";
 import { prisma } from "@/lib/prisma";
+import { allowanceAppliesTo, INHOUSE_WORKPLACE_KEY, stringIds } from "@/lib/allowanceScope";
 
 // 手当（帯同手当・チップなど）。名前は会社が自由に作り、勤務（シフト）ごとに付ける。
 // ・給料明細・スタッフの請求書：付けた手当がそのまま行になる（スタッフに払う金額）
@@ -13,6 +14,9 @@ export type AllowanceInput = {
   billToClient: boolean;
   clientAmount: number | null;
   staffCanReport: boolean;
+  // 使う勤務先（取引先ID・自社は"INHOUSE"）・対象のスタッフ。空＝すべて
+  workplaceKeys?: string[];
+  staffUserIds?: string[];
 };
 
 export type AllowanceView = {
@@ -23,6 +27,8 @@ export type AllowanceView = {
   billToClient: boolean;
   clientAmount: number | null;
   staffCanReport: boolean;
+  workplaceKeys: string[];
+  staffUserIds: string[];
   archived: boolean;
 };
 
@@ -36,6 +42,8 @@ function toView(a: {
   billToClient: boolean;
   clientAmount: number | null;
   staffCanReport: boolean;
+  workplaceKeys: unknown;
+  staffUserIds: unknown;
   archivedAt: Date | null;
 }): AllowanceView {
   return {
@@ -46,6 +54,8 @@ function toView(a: {
     billToClient: a.billToClient,
     clientAmount: a.clientAmount,
     staffCanReport: a.staffCanReport,
+    workplaceKeys: stringIds(a.workplaceKeys),
+    staffUserIds: stringIds(a.staffUserIds),
     archived: a.archivedAt !== null,
   };
 }
@@ -80,8 +90,26 @@ function validate(input: AllowanceInput) {
   };
 }
 
+// 使う勤務先・対象のスタッフは、この会社の取引先・スタッフだけに絞る
+async function validScope(companyId: string, input: AllowanceInput) {
+  const keys = stringIds(input.workplaceKeys);
+  const staff = stringIds(input.staffUserIds);
+  const [rels, members] = await Promise.all([
+    keys.length
+      ? prisma.companyRelationship.findMany({ where: { id: { in: keys }, agencyCompanyId: companyId }, select: { id: true } })
+      : [],
+    staff.length ? prisma.companyMembership.findMany({ where: { companyId, userId: { in: staff } }, select: { userId: true } }) : [],
+  ]);
+  const relIds = new Set(rels.map((r) => r.id));
+  const memberIds = new Set(members.map((m) => m.userId));
+  return {
+    workplaceKeys: keys.filter((k) => k === INHOUSE_WORKPLACE_KEY || relIds.has(k)),
+    staffUserIds: staff.filter((id) => memberIds.has(id)),
+  };
+}
+
 export async function createAllowance(companyId: string, input: AllowanceInput) {
-  const data = validate(input);
+  const data = { ...validate(input), ...(await validScope(companyId, input)) };
   const dup = await prisma.allowance.findFirst({ where: { companyId, name: data.name, archivedAt: null }, select: { id: true } });
   if (dup) throw new AllowanceError("同じ名前の手当があります");
   return toView(await prisma.allowance.create({ data: { companyId, ...data } }));
@@ -89,7 +117,7 @@ export async function createAllowance(companyId: string, input: AllowanceInput) 
 
 // 内容を変える（もう付けた勤務の金額は変わらない）
 export async function updateAllowance(companyId: string, allowanceId: string, input: AllowanceInput) {
-  const data = validate(input);
+  const data = { ...validate(input), ...(await validScope(companyId, input)) };
   const dup = await prisma.allowance.findFirst({
     where: { companyId, name: data.name, archivedAt: null, id: { not: allowanceId } },
     select: { id: true },
@@ -140,7 +168,10 @@ export async function setShiftAllowances(params: {
   actorUserId: string;
   byStaff?: boolean;
 }) {
-  const shift = await prisma.shift.findUniqueOrThrow({ where: { id: params.shiftId }, select: { id: true, companyId: true } });
+  const shift = await prisma.shift.findUniqueOrThrow({
+    where: { id: params.shiftId },
+    select: { id: true, companyId: true, companyRelationshipId: true, staffUserId: true },
+  });
   const allowances = await prisma.allowance.findMany({ where: { companyId: shift.companyId } });
   const byId = new Map(allowances.map((a) => [a.id, a]));
   const existing = await prisma.shiftAllowance.findMany({ where: { shiftId: shift.id } });
@@ -155,6 +186,8 @@ export async function setShiftAllowances(params: {
     const prev = existingById.get(a.id);
     // しまった手当は、もう付いている時だけ残せる（新しくは付けられない）
     if (a.archivedAt && !prev) continue;
+    // スタッフは、この勤務先・自分に使えない手当を新しくは付けられない（会社は例外として付けられる）
+    if (params.byStaff && !prev && !allowanceAppliesTo({ workplaceKeys: stringIds(a.workplaceKeys), staffUserIds: stringIds(a.staffUserIds) }, shift)) continue;
     let amount: number;
     if (a.amountType === "VARIABLE") {
       amount = Math.round(Number(item.amount));
@@ -217,8 +250,17 @@ export async function addAllowanceToShifts(params: { companyId: string; shiftIds
   return targets.length;
 }
 
-// スタッフの業務報告の画面用：会社ごとのスタッフが選べる手当と、勤務ごとに付いている手当
-export async function staffAllowanceContext(companyIds: string[], shiftIds: string[]) {
+// スタッフの業務報告の画面用：会社ごとのスタッフが選べる手当（このスタッフに使えるもの）と、勤務ごとに付いている手当。
+// 勤務先で使えるかは、勤務ごと（optionsFor）に見る
+export type StaffAllowanceOption = {
+  id: string;
+  name: string;
+  amountType: "FIXED" | "VARIABLE";
+  staffAmount: number | null;
+  workplaceKeys: string[];
+};
+
+export async function staffAllowanceContext(companyIds: string[], shiftIds: string[], staffUserId: string) {
   const [options, byShift] = await Promise.all([
     prisma.allowance.findMany({
       where: { companyId: { in: companyIds }, archivedAt: null, staffCanReport: true },
@@ -226,12 +268,23 @@ export async function staffAllowanceContext(companyIds: string[], shiftIds: stri
     }),
     listShiftAllowances(shiftIds),
   ]);
-  const optionsByCompany = new Map<string, { id: string; name: string; amountType: "FIXED" | "VARIABLE"; staffAmount: number | null }[]>();
+  const optionsByCompany = new Map<string, StaffAllowanceOption[]>();
   for (const o of options) {
+    const scope = { workplaceKeys: stringIds(o.workplaceKeys), staffUserIds: stringIds(o.staffUserIds) };
+    if (scope.staffUserIds.length > 0 && !scope.staffUserIds.includes(staffUserId)) continue;
     optionsByCompany.set(o.companyId, [
       ...(optionsByCompany.get(o.companyId) ?? []),
-      { id: o.id, name: o.name, amountType: o.amountType === "VARIABLE" ? "VARIABLE" : "FIXED", staffAmount: o.staffAmount },
+      {
+        id: o.id,
+        name: o.name,
+        amountType: o.amountType === "VARIABLE" ? "VARIABLE" : "FIXED",
+        staffAmount: o.staffAmount,
+        workplaceKeys: scope.workplaceKeys,
+      },
     ]);
   }
-  return { optionsByCompany, byShift };
+  // その勤務（会社・勤務先）で選べる手当
+  const optionsFor = (companyId: string, companyRelationshipId: string | null) =>
+    (optionsByCompany.get(companyId) ?? []).filter((o) => allowanceAppliesTo(o, { companyRelationshipId }));
+  return { optionsByCompany, optionsFor, byShift };
 }
