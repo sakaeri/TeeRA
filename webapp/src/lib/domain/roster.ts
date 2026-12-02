@@ -295,7 +295,10 @@ export async function getStaffMonthDetail(params: {
   // 承認前の自己申告がそのまま数字として確定しているように見えてしまう。
   const approvedReports = shifts.filter((s) => s.workReport?.approvalStatus === "APPROVED");
   const hours = approvedReports.reduce((sum, s) => sum + (s.workReport?.computedMinutes ?? 0) / 60, 0);
-  const daysWorked = new Set(approvedReports.map((s) => s.date.toISOString().slice(0, 10))).size;
+  // 出勤日数は実際に働いた日だけ（承認済みでも、欠勤・勤務先からのキャンセルの日は数えない）
+  const daysWorked = new Set(
+    approvedReports.filter((s) => s.workReport?.outcome === "WORKED").map((s) => s.date.toISOString().slice(0, 10)),
+  ).size;
 
   const contracts = await prisma.staffContract.findMany({
     where: { staffUserId: params.userId, template: { companyId: params.companyId } },

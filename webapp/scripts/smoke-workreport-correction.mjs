@@ -125,6 +125,17 @@ try {
       `values (gen_random_uuid()::text, '${shift2Id}', '${staffUserId}', 'WORKED', 'PENDING', current_date + interval '9 hour', current_date + interval '12 hour', 0, 180, now(), now(), now());`,
   );
 
+  // 承認済みでも「勤務先からのキャンセル」の日は出勤日数に数えない（同じ月の別の日に1件足す）
+  const otherDay = "(case when extract(day from current_date) = 1 then current_date + 1 else current_date - 1 end)";
+  const cancelShiftId = psql(
+    `with ins as (insert into "Shift" (id, "companyId", "staffUserId", source, "taskName", date, "startTime", "endTime", "isAllDay", "isUndecided", status, "createdVia", "createdAt", "updatedAt") ` +
+      `values (gen_random_uuid()::text, '${companyId}', '${staffUserId}', 'INHOUSE', '通常業務', ${otherDay}, '09:00', '17:00', false, false, 'CONFIRMED', 'ASSIGN', now(), now()) returning id) select id from ins;`,
+  );
+  psql(
+    `insert into "WorkReport" (id, "shiftId", "staffUserId", outcome, "approvalStatus", "breakMinutes", "computedMinutes", "submittedAt", "createdAt", "updatedAt") ` +
+      `values (gen_random_uuid()::text, '${cancelShiftId}', '${staffUserId}', 'CANCELLED_BY_EMPLOYER', 'APPROVED', 0, 0, now(), now(), now());`,
+  );
+
   await admin.goto("http://localhost:3000/company/roster");
   await admin.locator("tbody tr", { hasText: "修正確認太郎" }).click();
   await admin.waitForTimeout(400);
@@ -134,7 +145,7 @@ try {
     "稼働時間はAPPROVEDの1件（7h）のみを数え、PENDING分の3hは含まれない",
     panelText.includes("7h") && !panelText.includes("10h"),
   );
-  log("出勤日数はAPPROVEDの1日のみ", panelText.includes("1日"));
+  log("出勤日数はAPPROVEDの1日のみ（承認済みのキャンセルの日は数えない）", panelText.includes("1日") && !panelText.includes("2日"));
 
   // (b) ダッシュボードのポップアップからも「時間を直して確認してもらう」ができ、
   // スタッフが「内容が違う」を選ぶと差し戻し（REJECTED）に戻って再提出できる
