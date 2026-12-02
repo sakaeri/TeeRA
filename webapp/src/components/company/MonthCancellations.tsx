@@ -81,13 +81,14 @@ function CancellationRow({ kind, invoiceId, salarySlipId, item: m }: { kind: "in
     });
   }
   return (
-    <li className="flex flex-col gap-1.5 rounded-xl border border-orange-200 bg-white px-3 py-2" data-testid="month-cancellation-row">
-      <div className="flex flex-wrap items-baseline justify-between gap-x-2">
+    <li className="relative flex flex-col gap-1.5 rounded-xl border border-orange-200 bg-white px-3 py-2" data-testid="month-cancellation-row">
+      {/* ✕はスマホでも右上に固定する（日付・理由が折り返しても動かない） */}
+      <div className={`flex flex-wrap items-baseline justify-between gap-x-2 ${canSkip ? "pr-7" : ""}`}>
         <span className="font-semibold">
           {Number(m.date.slice(5, 7))}/{Number(m.date.slice(8, 10))}　{m.who}
         </span>
-        <span className="flex items-baseline gap-2">
-          <span className="text-xs text-muted">{m.reasonLabel}</span>
+        <span className="text-xs text-muted">{m.reasonLabel}</span>
+      </div>
           {canSkip ? (
             <button
               type="button"
@@ -95,14 +96,12 @@ function CancellationRow({ kind, invoiceId, salarySlipId, item: m }: { kind: "in
               onClick={skip}
               aria-label={skipLabel}
               title={skipLabel}
-              className="rounded-full px-1.5 text-base leading-none text-muted hover:bg-orange-100 hover:text-foreground disabled:opacity-50"
+              className="absolute right-2 top-2 rounded-full px-1.5 py-0.5 text-base leading-none text-muted hover:bg-orange-100 hover:text-foreground disabled:opacity-50"
               data-testid="month-cancellation-skip"
             >
               ✕
             </button>
           ) : null}
-        </span>
-      </div>
       {m.hintLabel ? <p className="text-xs text-muted">{m.hintLabel}</p> : null}
       <CancellationNote shiftId={m.shiftId} initial={m.note} compact />
       <div className="flex flex-wrap items-center gap-2">

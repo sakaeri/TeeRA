@@ -282,8 +282,13 @@ export function SalarySlipEditor({
         <p className="text-xs text-muted">
           {groupShiftLines
             ? `${showWorkplace ? "勤務先・業務内容" : "業務内容"}・単価が同じ勤務を1行にまとめ、時間を合計して載せます（日給は日数を合計）。`
-            : `勤務1件ずつを、日付・${showWorkplace ? "勤務先・業務内容" : "業務内容"}つきで載せます。`}
+            : `勤務1件ずつを、日付・${showWorkplace ? "勤務先・業務内容" : "業務内容"}つきで、日付順に載せます。`}
+          {groupShiftLines && isEditable ? "下の並びがそのままPDFの順番です。▲▼で順番を変えられ、翌月にも引き継ぎます。" : ""}
         </p>
+        {/* まとめる時だけ、まとめた行の順番を▲▼で変える（1件ずつの時は日付順） */}
+        {groupShiftLines && slip.pdfRows && slip.pdfRows.length > 0 ? (
+          <PdfLineOrder salarySlipId={slip.id} rows={slip.pdfRows} initialOrder={slip.lineOrder ?? []} editable={isEditable && slip.pdfRows.length > 1} />
+        ) : null}
         <p className="mb-1 mt-3 text-xs text-muted">明細の書き方</p>
         <div role="radiogroup" aria-label="明細の書き方" className="mb-1 flex gap-2">
           {[
@@ -315,9 +320,7 @@ export function SalarySlipEditor({
           {showWorkplace ? "" : "勤務先が違っても、同じ業務内容・単価ならまとめます。"}
           翌月の明細も、ここで選んだ載せ方で始まります。
         </p>
-        {slip.pdfRows && slip.pdfRows.length > 1 ? (
-          <PdfLineOrder salarySlipId={slip.id} rows={slip.pdfRows} initialOrder={slip.lineOrder ?? []} editable={isEditable} />
-        ) : null}
+
         {isEditable ? (
           <PdfLink sample href={`/api/salary-slips/${slip.id}/pdf`} className="mt-3 inline-block text-sm font-semibold text-primary underline">
             見本のPDFを見る
@@ -1049,8 +1052,7 @@ function PdfLineOrder({
   }
 
   return (
-    <div className="mt-4" data-testid="salary-pdf-line-order">
-      <p className="mb-1 text-xs text-muted">PDFに載る順番{editable ? "（▲▼で並べ替え。翌月の明細にも引き継ぎます）" : ""}</p>
+    <div className="mb-1 mt-2" data-testid="salary-pdf-line-order">
       {error ? <p className="text-xs text-red-600">{error}</p> : null}
       <ul className="flex flex-col divide-y divide-border/60 rounded-xl border border-border bg-white">
         {ordered.map((r, i) => (

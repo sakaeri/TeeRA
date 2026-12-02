@@ -68,10 +68,28 @@ try {
   psql(`update "Shift" set status='CANCELLED' where id='${shiftC}';`);
   psql(`insert into "ShiftCancellation" (id, "shiftId", "cancelledByCompanyId", source, "feeAmount", note, "createdAt") values (gen_random_uuid()::text, '${shiftC}', '${companyId}', 'CLIENT_REPORTED', 0, '雨', now());`);
 
+  // 依頼主への請求書で✕（請求しない）にする
+  await admin.goto(`http://localhost:3000/company/invoices?month=${month}&client=${relA}`);
+  await admin.getByTestId("month-cancellations").waitFor({ timeout: 15000 });
+  await admin.getByTestId("month-cancellation-skip").first().click();
+  await admin.waitForTimeout(1500);
+
   const url = `http://localhost:3000/company/payroll?month=${month}&staff=${staffId}`;
   await admin.goto(url);
   const list = admin.getByTestId("month-cancellations");
   await list.waitFor({ timeout: 15000 });
+  const hint = await list.getByTestId("month-cancellation-row").first().innerText();
+  log("請求書で請求しないことにしたキャンセルは、給料明細にもそう出る（請求金額は出ない）", hint.includes("依頼主には請求しないことにしました") && !hint.includes("請求したキャンセル料"));
+
+  // スマホの幅：✕は行の右上に固定
+  await admin.setViewportSize({ width: 375, height: 800 });
+  const pos = await list.getByTestId("month-cancellation-row").first().evaluate((row) => {
+    const r = row.getBoundingClientRect();
+    const b = row.querySelector("[data-testid=month-cancellation-skip]").getBoundingClientRect();
+    return { right: r.right - b.right, top: b.top - r.top };
+  });
+  log("スマホでも✕は行の右上にある", pos.right >= 0 && pos.right < 16 && pos.top >= 0 && pos.top < 16);
+  await admin.setViewportSize({ width: 1280, height: 800 });
   log("給料明細の「この月のキャンセル」に✕がある", (await list.getByTestId("month-cancellation-skip").count()) === 1);
   await list.getByTestId("month-cancellation-skip").click();
   await admin.waitForTimeout(1500);
@@ -88,7 +106,14 @@ try {
   await admin.getByTestId("month-cancellations").waitFor({ timeout: 15000 });
   log("「戻す」で「この月のキャンセル」に戻る", (await admin.getByTestId("month-cancellation-row").count()) === 1);
 
-  // ▲▼で並べ替え
+  // 1件ずつの時は▲▼を出さない
+  await admin.getByRole("radio", { name: "1件ずつ" }).click();
+  await admin.waitForTimeout(1500);
+  log("「1件ずつ」の時は▲▼が出ない", (await admin.getByTestId("salary-pdf-line-order").count()) === 0);
+  await admin.getByRole("radio", { name: "まとめる" }).click();
+  await admin.waitForTimeout(1500);
+
+  // まとめる時は▲▼で並べ替え
   const order = admin.getByTestId("salary-pdf-line-order");
   await order.waitFor({ timeout: 15000 });
   const labels = async () => order.getByTestId("salary-pdf-line-label").allInnerTexts();

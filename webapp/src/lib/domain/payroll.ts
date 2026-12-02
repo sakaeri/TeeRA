@@ -355,16 +355,37 @@ export async function listPayrollCancellations(params: { companyId: string; staf
     orderBy: { date: "asc" },
   });
   const workplaces = await resolveWorkplaceNamesByShiftId(shifts.map((s) => s.id));
+  // 依頼主への請求書でどうしたか（請求書に入れた額・✕で「請求しない」にした）を、そのまま見せる
+  const shiftIds = shifts.map((s) => s.id);
+  const relIds = [...new Set(shifts.map((s) => s.companyRelationshipId).filter((id): id is string => Boolean(id)))];
+  const [billedLines, invoices] = await Promise.all([
+    prisma.invoiceLine.findMany({
+      where: { shiftId: { in: shiftIds }, description: { endsWith: "キャンセル料" }, invoice: { issuingCompanyId: params.companyId } },
+      select: { shiftId: true, amount: true },
+    }),
+    relIds.length
+      ? prisma.invoice.findMany({ where: { issuingCompanyId: params.companyId, companyRelationshipId: { in: relIds } }, select: { excludedShiftIds: true } })
+      : [],
+  ]);
+  const billedAmount = new Map(billedLines.map((l) => [l.shiftId, l.amount]));
+  const notBilled = new Set(invoices.flatMap((i) => (Array.isArray(i.excludedShiftIds) ? (i.excludedShiftIds as string[]) : [])));
   return shifts.filter((s) => !skipped.has(s.id)).map((s) => {
     const c = s.cancellation!;
-    const billed = c.feeAmount > 0 && !c.feeReviewPending;
+    const billed = billedAmount.get(s.id);
     return {
       shiftId: s.id,
       date: s.date.toISOString().slice(0, 10),
       who: workplaces.get(s.id) ?? "社内",
       taskName: s.workReport?.taskName ?? s.taskName,
       reasonLabel: cancellationReasonText(c),
-      hintLabel: billed ? `依頼主に請求したキャンセル料：${c.feeAmount.toLocaleString()}円` : null,
+      hintLabel:
+        billed != null && billed > 0
+          ? `依頼主に請求したキャンセル料：${billed.toLocaleString()}円`
+          : notBilled.has(s.id)
+            ? "依頼主には請求しないことにしました"
+            : s.companyRelationshipId
+              ? "依頼主への請求はまだ決めていません"
+              : null,
       suggestedAmount: null,
       note: c.note ?? "",
     };

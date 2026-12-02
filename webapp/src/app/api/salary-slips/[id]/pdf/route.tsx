@@ -64,7 +64,8 @@ export async function GET(request: Request, { params }: RouteContext<"/api/salar
           groupShiftLines: (snap.groupShiftLines as boolean | undefined) ?? true,
           showWorkplace: (snap.showWorkplace as boolean | undefined) ?? true,
         }),
-        snap.lineOrder,
+        // ▲▼の並び順は「まとめる」の時だけ（1件ずつは日付順）
+        ((snap.groupShiftLines as boolean | undefined) ?? true) ? snap.lineOrder : [],
       ),
       deductions: snap.deductions as SalarySlipPdfData["deductions"],
       paidLeaveDaysUsed: snap.paidLeaveDaysUsed as number,
@@ -100,7 +101,7 @@ export async function GET(request: Request, { params }: RouteContext<"/api/salar
       isContractor: employmentType === "CONTRACTOR",
       lines: orderSalarySlipPdfLines(
         buildSalarySlipPdfLines(slip.lines, liveWorkplaceMap, { groupShiftLines: slip.groupShiftLines, showWorkplace: slip.showWorkplace }),
-        slip.lineOrder,
+        slip.groupShiftLines ? slip.lineOrder : [],
       ),
       deductions: slip.deductions as SalarySlipPdfData["deductions"],
       paidLeaveDaysUsed: slip.paidLeaveDaysUsed,
