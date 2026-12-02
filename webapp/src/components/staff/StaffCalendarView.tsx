@@ -499,11 +499,11 @@ function DayDetailPanel({
                   <p>所属会社：{s.companyName}</p>
                   {s.taskName ? <p>業務内容：{s.taskName}</p> : null}
                   {s.reportedTimeLabel ? <p>予定：{scheduled}</p> : null}
-                  {s.recruitmentNote ? <p className="whitespace-pre-wrap">備考：{s.recruitmentNote}</p> : null}
+                  {s.recruitmentNote ? <p className="whitespace-pre-wrap wrap-anywhere">備考：{s.recruitmentNote}</p> : null}
                   {s.announcements.map((a) => (
                     <div key={a.id} className="mt-1 rounded-lg bg-accent/15 px-3 py-2 text-foreground">
                       <p className="text-[10px] font-semibold text-primary">お知らせ</p>
-                      <p className="whitespace-pre-wrap">{a.body}</p>
+                      <p className="whitespace-pre-wrap wrap-anywhere">{a.body}</p>
                     </div>
                   ))}
                   {state === "rejected" && s.rejectionReason ? (

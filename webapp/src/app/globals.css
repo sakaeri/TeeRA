@@ -36,6 +36,8 @@ body {
   background: var(--background);
   color: var(--foreground);
   font-family: var(--font-sans-jp), sans-serif;
+  /* URL・英数字の長い続き（メモ・名前など）が枠からはみ出さないよう、入りきらない時だけ途中で折り返す */
+  overflow-wrap: break-word;
 }
 
 /* iOSのホーム画面アプリ（ステータスバー透過＋viewport-fit=cover）では、

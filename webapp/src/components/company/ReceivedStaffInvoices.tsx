@@ -345,7 +345,7 @@ export function ReceivedStaffInvoiceView({ invoice }: { invoice: ReceivedInvoice
           {invoice.bankLine ?? "未登録"}
         </p>
         {invoice.note ? (
-          <p className="whitespace-pre-wrap">
+          <p className="whitespace-pre-wrap wrap-anywhere">
             <span className="text-muted">備考：</span>
             {invoice.note}
           </p>

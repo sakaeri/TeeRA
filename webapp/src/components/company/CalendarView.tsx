@@ -2762,7 +2762,7 @@ function RecruitmentAnnouncements({
                   </button>
                 ) : null}
               </p>
-              <p className="whitespace-pre-wrap text-foreground">{a.body}</p>
+              <p className="whitespace-pre-wrap wrap-anywhere text-foreground">{a.body}</p>
               {confirmingDeleteId === a.id ? (
                 <div className="mt-2 flex flex-col gap-1.5 rounded-md bg-white px-2.5 py-2">
                   <p className="text-foreground">
@@ -3029,7 +3029,7 @@ function BulkShiftTimeModal({ dateLabel, shifts, onClose }: { dateLabel: string;
             時間が近い・重なっている人がいます。このまま変更しますか？
           </p>
         ) : null}
-        {error ? <p className="whitespace-pre-wrap text-sm text-red-600">{error}</p> : null}
+        {error ? <p className="whitespace-pre-wrap wrap-anywhere text-sm text-red-600">{error}</p> : null}
         <div className="flex justify-end gap-2">
           <button type="button" onClick={onClose} className="rounded-lg border border-border px-4 py-2 text-sm">
             キャンセル
@@ -4343,7 +4343,7 @@ function AssignShiftModal({
           {note ? (
             <div className="px-4 py-3">
               <dt className="mb-1 text-muted">備考</dt>
-              <dd className="font-medium whitespace-pre-wrap">{note}</dd>
+              <dd className="font-medium whitespace-pre-wrap wrap-anywhere">{note}</dd>
             </div>
           ) : null}
         </dl>
@@ -4982,7 +4982,7 @@ function RecruitmentFormModal({
           {note ? (
             <div className="px-4 py-3">
               <dt className="mb-1 text-muted">備考</dt>
-              <dd className="font-medium whitespace-pre-wrap">{note}</dd>
+              <dd className="font-medium whitespace-pre-wrap wrap-anywhere">{note}</dd>
             </div>
           ) : null}
         </dl>

@@ -1257,7 +1257,7 @@ export function StaffDetailPanel({
                 <ul className="flex flex-col gap-2">
                   {data.staffNotes.map((n) => (
                     <li key={n.id} className="rounded-lg border border-border p-3 text-sm">
-                      {n.content ? <p className="whitespace-pre-wrap">{n.content}</p> : null}
+                      {n.content ? <p className="whitespace-pre-wrap wrap-anywhere">{n.content}</p> : null}
                       <NoteAttachmentList attachments={n.attachments} />
                       <div className="mt-2 flex items-center justify-between text-xs text-muted">
                         <span>
