@@ -1,6 +1,7 @@
 import { chromium } from "playwright-core";
 import { execSync } from "node:child_process";
 import { extractMagicLinkFromLog } from "./_lib/magicLinkAuth.mjs";
+import { expandSalaryGroups } from "./_lib/salarySlip.mjs";
 
 // 時給の時間の丸め：
 // ・設定＞会社情報で「15分単位・切り捨て」にすると、給料明細の時給の行は実働7時間53分→7時間45分で計算され、元の実働も出る
@@ -74,6 +75,7 @@ try {
 
   // --- 給料明細 ---
   await admin.goto(`http://localhost:3000/company/payroll?month=${month}&staff=${staffId}`);
+  await expandSalaryGroups(admin);
   await admin.locator("tr[data-kind=SHIFT]").first().waitFor({ timeout: 15000 });
   log("給料明細：7時間53分→7.75時間×1,200円＝9,300円", psql(`select l.hours||'|'||l.amount from "SalarySlipLine" l join "SalarySlip" s on s.id=l."salarySlipId" where s."staffUserId"='${staffId}' and l.kind='SHIFT';`) === "7.75|9300");
   log("明細に「実働 7:53 → 7:45（丸めて計算）」と出る", (await admin.getByTestId("rounded-note").first().innerText()).includes("7:53 → 7:45"));
@@ -127,6 +129,7 @@ try {
   const slipHours = () => psql(`select l.hours||'|'||l.amount from "SalarySlipLine" l join "SalarySlip" s on s.id=l."salarySlipId" where s."staffUserId"='${staffId}' and l.kind='SHIFT';`);
   const payrollUrl = `http://localhost:3000/company/payroll?month=${month}&staff=${staffId}`;
   await admin.goto(payrollUrl);
+  await expandSalaryGroups(admin);
   await admin.locator("tr[data-kind=SHIFT]").first().waitFor({ timeout: 15000 });
   log("スタッフの単価は最初「会社の基本設定と同じ」（15分・切り捨てで7.75時間×1,300円）", slipHours() === "7.75|10075");
 
@@ -141,6 +144,7 @@ try {
   await admin.waitForTimeout(1200);
   log("スタッフの単価を「依頼主の同じ業務内容と同じ」にできる", psql(`select "roundingSource" from "StaffTaskRate" where id='${staffRateId}';`) === "CLIENT");
   await admin.goto(payrollUrl);
+  await expandSalaryGroups(admin);
   await admin.locator("tr[data-kind=SHIFT]").first().waitFor({ timeout: 15000 });
   log("給料明細：依頼主のキャディと同じ30分・切り上げで8時間", slipHours() === "8|10400");
 
@@ -151,6 +155,7 @@ try {
   await staffRateCard.getByLabel("時間の丸め").selectOption("5:DOWN");
   await admin.waitForTimeout(1200);
   await admin.goto(payrollUrl);
+  await expandSalaryGroups(admin);
   await admin.locator("tr[data-kind=SHIFT]").first().waitFor({ timeout: 15000 });
   log("スタッフの単価を個別（5分・切り捨て）にすると7時間50分", slipHours() === "7.83|10179");
 

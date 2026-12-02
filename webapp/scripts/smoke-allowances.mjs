@@ -1,6 +1,7 @@
 import { chromium } from "playwright-core";
 import { execSync } from "node:child_process";
 import { extractMagicLinkFromLog } from "./_lib/magicLinkAuth.mjs";
+import { expandSalaryGroups } from "./_lib/salarySlip.mjs";
 
 // 手当（帯同手当・チップなど）：
 // ・設定＞手当で名前を自由に作れる（決まった金額／毎回入れる・依頼主にも請求する・スタッフも選べる）
@@ -131,6 +132,7 @@ try {
 
   // --- 給料明細に手当の行が入る ---
   await admin.goto(`http://localhost:3000/company/payroll?month=${month}&staff=${staffId}`);
+  await expandSalaryGroups(admin);
   await admin.locator("tr[data-kind=ALLOWANCE]").first().waitFor({ timeout: 15000 });
   const slipLines = psql(
     `select string_agg(l.kind||':'||l.amount, ',' order by l.kind::text, l.amount) from "SalarySlipLine" l join "SalarySlip" s on s.id=l."salarySlipId" where s."staffUserId"='${staffId}' and s."targetMonth"='${month}';`,

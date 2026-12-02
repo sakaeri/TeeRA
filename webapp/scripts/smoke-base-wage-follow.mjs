@@ -1,6 +1,7 @@
 import { chromium } from "playwright-core";
 import { execSync } from "node:child_process";
 import { extractMagicLinkFromLog } from "./_lib/magicLinkAuth.mjs";
+import { expandSalaryGroups } from "./_lib/salarySlip.mjs";
 
 // 「基本給と同じ」の単価と、未確認の勤務先×業務内容を必ず聞く：
 // ・依頼主の現場の勤務でスタッフの単価が無ければ、雇用契約の業務内容と同じ名前でも「●●の「A」は、基本給と同じでいいですか？」と聞く
@@ -70,6 +71,7 @@ try {
   // --- 給料明細：雇用契約の業務内容（キャディ）と同じ名前でも、依頼主の現場なら聞く ---
   const payrollUrl = `http://localhost:3000/company/payroll?month=${month}&staff=${staffId}`;
   await admin.goto(payrollUrl);
+  await expandSalaryGroups(admin);
   const q = admin.getByTestId("base-wage-question");
   await q.waitFor({ timeout: 15000 });
   log("「基本給ゴルフの「キャディ」は、基本給と同じでいいですか？」と聞かれる", (await q.innerText()).includes(`${relName}の「キャディ」は、基本給と同じでいいですか？`));
@@ -91,6 +93,7 @@ try {
   await admin.getByTestId("rate-fix-group").getByRole("button", { name: "基本給と同じにする" }).click();
   await admin.waitForTimeout(1500);
   await admin.reload();
+  await expandSalaryGroups(admin, { timeout: 5000 });
   await admin.waitForTimeout(800);
   log("［基本給と同じにする］で、もう聞かれない", (await admin.getByTestId("base-wage-question").count()) === 0);
   log("スタッフの単価として「基本給と同じ」が登録される", psql(`select "followsBaseWage"::text from "StaffTaskRate" where "staffUserId"='${staffId}' and "taskName"='キャディ' and "companyRelationshipId"='${relId}';`) === "true");
@@ -111,6 +114,7 @@ try {
   await form.getByRole("button", { name: "保存" }).click();
   await admin.waitForTimeout(1200);
   await admin.goto(payrollUrl);
+  await expandSalaryGroups(admin);
   await admin.locator("tr[data-kind=OVERTIME]").first().waitFor({ timeout: 15000 });
   const lines = psql(`select string_agg(kind||':'||hours||'x'||rate, ',' order by kind::text) from "SalarySlipLine" where "salarySlipId"='${slipId}';`);
   log(`「基本給と同じ」の単価にも残業が付く（8時間×1,200円＋残業1時間×1,500円）（${lines}）`, lines === "SHIFT:8x1200,OVERTIME:1x1500" || lines === "OVERTIME:1x1500,SHIFT:8x1200");
@@ -127,6 +131,7 @@ try {
   execSync(`PGPASSWORD=postgres psql -h localhost -U postgres -d teera -q -f prisma/migrations/20261201210000_follows_base_wage/migration.sql`);
   log("移し替えはもう一度流しても増えない", psql(`select count(*) from "StaffTaskRate" where "staffUserId"='${oldStaff}' and "taskName"='清掃';`) === "1");
   await admin.goto(`http://localhost:3000/company/payroll?month=${month}&staff=${oldStaff}`);
+  await expandSalaryGroups(admin);
   await admin.locator("tr[data-kind=SHIFT]").first().waitFor({ timeout: 15000 });
   log("移し替えた後は聞かれない", (await admin.getByTestId("base-wage-question").count()) === 0);
 
