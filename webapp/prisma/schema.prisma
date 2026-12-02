@@ -548,8 +548,8 @@ model CompanyPlacementRate {
   overtimeAfterMinutes  Int?
   overtimePercent       Int?
   overtimeHourly        Int?
-  // 業務内容ごとのキャンセル規定（例外）。cancelRuleOverride=falseの間は
-  // 下の項目は使わず、依頼主共通の規定（ClientCancelRule）に従う。
+  // 業務内容のキャンセル規定（単価の画面で決める）。cancelRuleOverride=falseの間は
+  // 下の項目は使わず、以前の依頼主共通の規定（ClientCancelRule）に従う。
   // 締切は「勤務日のN日前のHH:MM（JST）」で表す（0日前＝勤務日当日）。
   cancelRuleOverride       Boolean             @default(false)
   cancelPolicy             CancelPolicy        @default(FREE)

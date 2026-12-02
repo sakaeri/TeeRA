@@ -593,7 +593,7 @@ export async function getClientMonthDetail(params: {
         rounding: r.roundingMinutes != null ? { minutes: r.roundingMinutes, mode: r.roundingMode ?? "DOWN" } : null,
         // 残業（null＝残業なし）
         overtime: overtimeRuleFrom(r),
-        // 業務内容ごとの例外（falseなら依頼主共通の規定に従う）
+        // 業務内容のキャンセル規定（falseなら以前の依頼主共通の規定に従う）
         cancelRule: r.cancelRuleOverride ? serializeCancelRule(r) : null,
         // 最初に登録した単価も含めて全部出す
         versions: r.versions.map((v) => ({
