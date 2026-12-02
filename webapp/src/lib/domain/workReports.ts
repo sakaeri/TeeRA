@@ -575,6 +575,58 @@ export async function issuedDocumentsForShift(shiftId: string) {
   return docs;
 }
 
+export class ShiftDeleteBlockedError extends Error {
+  constructor(public docs: string[]) {
+    super("shift_in_documents");
+  }
+}
+
+// 間違えて作ったシフト（テスト・二重登録）を、業務報告・手当・キャンセルの記録ごと消す（最初からなかったことにする）。
+// 発行済みの給料明細・依頼主への請求書、スタッフから届いた請求書（提出済み・承認済み）に入っている勤務は、
+// お金の書類と合わなくなるので消さない（ShiftDeleteBlockedError に書類名を入れて返す）。
+// 下書きの請求書・給料明細に入っている行は一緒に消す。消したことは ShiftDeletionLog に残す。
+export async function deleteShiftCompletely(params: { shiftId: string; companyId: string; userId: string }) {
+  const shift = await prisma.shift.findUniqueOrThrow({
+    where: { id: params.shiftId },
+    include: { staff: true, workReport: true, companyRelationship: { include: { clientCompany: true } } },
+  });
+  if (shift.companyId !== params.companyId) throw new Error("forbidden");
+  const docs = await issuedDocumentsForShift(shift.id);
+  if (docs.length > 0) throw new ShiftDeleteBlockedError(docs);
+
+  const workplace = shift.companyRelationship
+    ? (shift.companyRelationship.clientCompany?.name ?? shift.companyRelationship.proxyName ?? "依頼主")
+    : "社内";
+  const time = shift.isUndecided ? "時間未定" : shift.isAllDay ? "終日" : `${shift.startTime}〜${shift.endTime}`;
+  const task = shift.workReport?.taskName ?? shift.taskName;
+  const summary = [workplace, task, time].filter(Boolean).join("・");
+  const actor = await prisma.user.findUnique({ where: { id: params.userId }, select: { name: true } });
+
+  await prisma.$transaction(async (tx) => {
+    // 下書きの請求書・給料明細の行（残すと勤務のない行になる）
+    await tx.invoiceLine.deleteMany({ where: { shiftId: shift.id, invoice: { status: { not: "ISSUED" } } } });
+    await tx.salarySlipLine.deleteMany({ where: { shiftId: shift.id, salarySlip: { status: "DRAFT" } } });
+    // オーダーから入ったシフトならその枠を空け、出勤希望から作ったシフトなら希望を未対応に戻す（解除と同じ）
+    await tx.recruitmentEntry.updateMany({ where: { resultingShiftId: shift.id }, data: { status: "REJECTED" } });
+    await tx.shiftRequest.updateMany({ where: { matchedShiftId: shift.id }, data: { status: "PENDING", matchedShiftId: null } });
+    await tx.shiftDeletionLog.create({
+      data: {
+        companyId: shift.companyId,
+        shiftDate: shift.date,
+        staffUserId: shift.staffUserId,
+        staffName: shift.staff.name,
+        summary,
+        hadReport: Boolean(shift.workReport?.submittedAt),
+        deletedByUserId: params.userId,
+        deletedByName: actor?.name ?? null,
+      },
+    });
+    // 業務報告・手当・キャンセルの記録・上書きの記録は一緒に消える（onDelete: Cascade）
+    await tx.shift.delete({ where: { id: shift.id } });
+  });
+  return { staffUserId: shift.staffUserId, date: shift.date, workplaceName: shift.companyRelationship ? workplace : null };
+}
+
 export async function rejectWorkReport(params: { workReportId: string; approverUserId: string; reason: string }) {
   const result = await prisma.workReport.updateMany({
     where: { id: params.workReportId, approvalStatus: "PENDING", submittedAt: { not: null } },

@@ -24,7 +24,8 @@ function psql(sql) {
 }
 
 const browser = await chromium.launch({ executablePath: "/opt/pw-browsers/chromium" });
-const page = await (await browser.newContext()).newPage();
+// カレンダーのキャンセル済み・変更履歴はふだん隠れているので、「キャンセル済みも表示」をONにした状態で見る
+const page = await (await browser.newContext().then(async (c) => { await c.addInitScript(() => { try { localStorage.setItem("teera:calendar:showCancelled", "1"); } catch {} }); return c; })).newPage();
 const suffix = Date.now();
 const companyName = `報告反映確認株式会社${suffix}`;
 

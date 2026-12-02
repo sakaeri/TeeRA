@@ -13,6 +13,7 @@ import { WorkReportCorrectionForm } from "@/components/company/WorkReportCorrect
 import { CancellationNote } from "@/components/company/CancellationNote";
 import { CompanyReportEntryForm } from "@/components/company/CompanyReportEntry";
 import { setShiftAllowancesAction } from "@/app/company/allowanceActions";
+import { deleteShiftAction, previewDeleteShiftAction } from "@/app/company/calendar/actions";
 import {
   AllowancePicker,
   missingAmounts,
@@ -446,9 +447,118 @@ export function WorkReportDetailModal({
                 前回の差戻し理由：{detail.previousRejectionReason}
               </p>
             ) : null}
+
+            {/* 間違えて作ったシフト（テスト・二重登録）は、報告ごと消せる（自社のシフトだけ） */}
+            {detail.ownShift ? (
+              <DeleteShiftSection
+                shiftId={shiftId}
+                hasReport={Boolean(detail.workReportId)}
+                onDeleted={() => {
+                  onChanged?.();
+                  router.refresh();
+                  onClose();
+                }}
+              />
+            ) : null}
           </div>
         )}
       </div>
+    </div>
+  );
+}
+
+// ［このシフトを削除する］：解除（キャンセルとして残す）ではなく、最初からなかったことにする。
+// お金の書類（発行済みの給料明細・請求書、届いたスタッフの請求書）に入っている勤務は消せない
+function DeleteShiftSection({ shiftId, hasReport, onDeleted }: { shiftId: string; hasReport: boolean; onDeleted: () => void }) {
+  const [phase, setPhase] = useState<"idle" | "confirm">("idle");
+  const [blockingDocs, setBlockingDocs] = useState<string[]>([]);
+  const [error, setError] = useState<string | null>(null);
+  const [pending, startTransition] = useTransition();
+
+  function open() {
+    setError(null);
+    startTransition(async () => {
+      try {
+        const p = await previewDeleteShiftAction(shiftId);
+        setBlockingDocs(p.blockingDocs);
+        setPhase("confirm");
+      } catch {
+        setError("シフトの情報を取得できませんでした。");
+      }
+    });
+  }
+  function confirmDelete() {
+    setError(null);
+    startTransition(async () => {
+      const result = await deleteShiftAction(shiftId);
+      if (result.status === "error") {
+        setError(result.reason);
+        if (result.docs) setBlockingDocs(result.docs);
+        return;
+      }
+      onDeleted();
+    });
+  }
+
+  if (phase === "idle") {
+    return (
+      <div className="border-t border-border/60 pt-3">
+        <button
+          type="button"
+          disabled={pending}
+          onClick={open}
+          className="text-xs text-red-700 underline disabled:opacity-60"
+          data-testid="delete-shift"
+        >
+          このシフトを削除する（テスト・二重登録など）
+        </button>
+        {error ? <p className="mt-1 text-xs text-red-700">{error}</p> : null}
+      </div>
+    );
+  }
+  return (
+    <div className="flex flex-col gap-2 rounded-xl border border-red-200 bg-red-50 p-3 text-xs text-red-900" data-testid="delete-shift-confirm">
+      {blockingDocs.length > 0 ? (
+        <>
+          <p className="font-semibold">このシフトは削除できません</p>
+          <p>次のお金の書類に入っています。書類から外す（作り直す・差し戻す）と削除できます。</p>
+          <ul className="list-disc pl-4" data-testid="delete-shift-blocking-docs">
+            {blockingDocs.map((d) => (
+              <li key={d}>{d}</li>
+            ))}
+          </ul>
+          <button type="button" onClick={() => setPhase("idle")} className="rounded-lg border border-border bg-white px-3 py-2 text-foreground">
+            閉じる
+          </button>
+        </>
+      ) : (
+        <>
+          <p className="font-semibold">このシフトを削除しますか？</p>
+          <p>
+            最初からなかったことになり、カレンダー・業務報告・集計のどこにも出なくなります{hasReport ? "（業務報告も一緒に消えます）" : ""}
+            。元に戻せません。
+          </p>
+          <p>キャンセルとして残したい時は、削除ではなく［解除］を使ってください。今日以降のシフトなら、スタッフに知らせます。</p>
+          {error ? <p className="text-red-700">{error}</p> : null}
+          <div className="flex gap-2">
+            <button
+              type="button"
+              onClick={() => setPhase("idle")}
+              className="flex-1 rounded-lg border border-border bg-white px-3 py-2 text-foreground"
+            >
+              やめる
+            </button>
+            <button
+              type="button"
+              disabled={pending}
+              onClick={confirmDelete}
+              className="flex-1 rounded-lg bg-red-700 px-3 py-2 font-semibold text-white disabled:opacity-60"
+            >
+              削除する
+            </button>
+          </div>
+        </>
+      )}
     </div>
   );
 }

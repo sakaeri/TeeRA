@@ -19,9 +19,10 @@ function psql(sql) {
 }
 
 const browser = await chromium.launch({ executablePath: "/opt/pw-browsers/chromium" });
-const clientCtx = await browser.newContext();
+// カレンダーのキャンセル済み・変更履歴はふだん隠れているので、「キャンセル済みも表示」をONにした状態で見る
+const clientCtx = await browser.newContext().then(async (c) => { await c.addInitScript(() => { try { localStorage.setItem("teera:calendar:showCancelled", "1"); } catch {} }); return c; });
 const client = await clientCtx.newPage();
-const agencyCtx = await browser.newContext();
+const agencyCtx = await browser.newContext().then(async (c) => { await c.addInitScript(() => { try { localStorage.setItem("teera:calendar:showCancelled", "1"); } catch {} }); return c; });
 const agency = await agencyCtx.newPage();
 const staffCtx = await browser.newContext();
 const staff = await staffCtx.newPage();

@@ -425,6 +425,16 @@ export async function listShiftHistoryForMonth(params: {
   });
 }
 
+// ［削除する］で消したシフトの記録（カレンダーの変更履歴に「削除」として出す）
+export async function listShiftDeletionLogsForMonth(params: { companyId: string; year: number; month: number }) {
+  const start = new Date(Date.UTC(params.year, params.month - 1, 1));
+  const end = new Date(Date.UTC(params.year, params.month, 1));
+  return prisma.shiftDeletionLog.findMany({
+    where: { companyId: params.companyId, shiftDate: { gte: start, lt: end } },
+    orderBy: [{ shiftDate: "asc" }, { createdAt: "asc" }],
+  });
+}
+
 // スタッフのカレンダーは「今アクティブな会社」ではなく、所属する全社分を
 // まとめて1つに表示する（スタッフ画面はその人個人の所有物で、会社側の
 // ように会社ごとに視点を切り替えるものではないため）。companyIdsは

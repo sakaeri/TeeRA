@@ -1,6 +1,6 @@
 import { requireCompanyAdminOrEditor } from "@/lib/auth/session";
 import { reportDisplay } from "@/lib/workReportDisplay";
-import { listShiftsForMonth, listShiftRequests, listShiftHistoryForMonth } from "@/lib/domain/shifts";
+import { listShiftsForMonth, listShiftRequests, listShiftHistoryForMonth, listShiftDeletionLogsForMonth } from "@/lib/domain/shifts";
 import { isCompanyScopeAdmin, myManagedOrLedTeamIds } from "@/lib/auth/permissions";
 import {
   listPublicRecruitments,
@@ -62,7 +62,7 @@ export default async function CompanyCalendarPage({
   // Recruitmentsに結果を反映させるため、Promise.allより前に完了させる。
   await settlePastRecruitments(membership.companyId);
 
-  const [shifts, shiftHistory, staff, teams, shiftRequests, recruitments, clientRecruitments, deletedOrders] = await Promise.all([
+  const [shifts, shiftHistory, staff, teams, shiftRequests, recruitments, clientRecruitments, deletedOrders, deletionLogs] = await Promise.all([
     listShiftsForMonth({ companyId: membership.companyId, year, month, teamId, restrictToTeamIds, companyRelationshipId: relationshipId }),
     listShiftHistoryForMonth({ companyId: membership.companyId, year, month, teamId, restrictToTeamIds, companyRelationshipId: relationshipId }),
     listStaff(membership.companyId, restrictToTeamIds),
@@ -71,6 +71,7 @@ export default async function CompanyCalendarPage({
     listPublicRecruitments({ companyId: membership.companyId }),
     listClientRecruitments(membership.companyId),
     listDeletedOrdersForMonth({ companyId: membership.companyId, year, month }),
+    listShiftDeletionLogsForMonth({ companyId: membership.companyId, year, month }),
   ]);
 
   // スタッフで絞り込み（見られるスタッフの中から1人）：そのスタッフのシフトと出勤・休み希望だけを出し、
@@ -172,7 +173,7 @@ export default async function CompanyCalendarPage({
           staffUserId: s.staffUserId,
           staffName: s.staff.name,
           publicRecruitmentId: s.publicRecruitmentId,
-          status: s.status,
+          status: s.status as string,
           // 依頼主に取り消されたもの（月表示・日別詳細に「取消」として残す）
           clientCancelled: Boolean(s.cancellation && s.cancellation.source !== "AGENCY_OWN"),
           workplaceLabel: historyWorkplaceLabel(s, membership.companyId),
@@ -184,7 +185,27 @@ export default async function CompanyCalendarPage({
           reasonLabel: historyReasonLabel(s.cancellation),
           // キャンセルのメモ（変更履歴から書ける。請求書・給料明細の「この月のキャンセル」に出る）
           cancellationNote: s.cancellation ? (s.cancellation.note ?? "") : null,
-        }))}
+        })).concat(
+          // ［削除する］で消したシフト（依頼主で絞り込み中は出さない。チームで絞り込み中・チームの人はそのチームのスタッフの分だけ）
+          relationshipId
+            ? []
+            : byStaff(deletionLogs)
+                .filter((l) => !requestStaffIds || (l.staffUserId !== null && requestStaffIds.has(l.staffUserId)))
+                .map((l) => ({
+                  id: `deleted-${l.id}`,
+                  date: l.shiftDate.toISOString().slice(0, 10),
+                  staffUserId: l.staffUserId ?? "",
+                  staffName: l.staffName,
+                  publicRecruitmentId: null,
+                  status: "DELETED",
+                  clientCancelled: false,
+                  workplaceLabel: l.summary,
+                  taskName: null,
+                  timeLabel: null,
+                  reasonLabel: `削除：${l.deletedByName ?? "不明"}（${l.createdAt.toISOString().slice(5, 10).replace("-", "/")}）${l.hadReport ? "・業務報告も削除" : ""}`,
+                  cancellationNote: null,
+                })),
+        )}
         staffOptions={staff.map((s) => ({ id: s.userId, name: s.name, viaAgencyRelationshipName: s.viaAgencyRelationshipName }))}
         teams={teams
           .filter((t) => isAdmin || myTeamIds.includes(t.id))
