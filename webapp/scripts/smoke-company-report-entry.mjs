@@ -105,6 +105,8 @@ try {
     log("「i」を押すと画面の説明と承認の説明が出る", info.includes("シフトが無い日の勤務を追加します") && info.includes("依頼主の承認待ち"));
   }
   await page.screenshot({ path: process.env.SHOT_PATH ?? "/tmp/past-work-info.png" });
+  log("説明はポップアップで出る", (await page.getByTestId("info-popup").count()) === 1);
+  await page.getByTestId("info-popup").getByRole("button", { name: "閉じる" }).first().click();
   const firstOption = await past.getByTestId("past-work-workplace").locator("option").first().innerText();
   log("勤務先は配属されているものが一番上に並び、最初から選ばれている", firstOption === "配属ゴルフ場" && (await past.getByTestId("past-work-workplace").inputValue()) === placedRel);
   // 日付はカレンダーで複数選べる（今日と、同じ月なら昨日）
