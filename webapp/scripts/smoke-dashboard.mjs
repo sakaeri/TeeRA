@@ -80,7 +80,8 @@ try {
     !(await page.getByText("契約書を確認してください").isVisible().catch(() => false)),
   );
 
-  await page.locator("[data-dashboard-tabs]").getByText("解決済み", { exact: true }).click();
+  // 解決済みは「やること」の下に畳んである
+  await page.getByTestId("toggle-resolved").click();
   body = await page.textContent("body");
   log("todo appears in 解決済み tab", body.includes("契約書を確認してください"));
   log(
@@ -103,7 +104,7 @@ try {
   await page.getByRole("button", { name: "未対応に戻す" }).click();
   await page.waitForTimeout(600);
   body = await page.textContent("body");
-  log("解決済み tab から消える（未対応に戻した後）", !body.includes("コメント（1）"));
+  log("解決済みから消える（未対応に戻した後）", (await page.getByTestId("resolved-todos").count()) === 0 && !(await page.getByTestId("toggle-resolved").isVisible().catch(() => false)));
 
   await page.locator("[data-dashboard-tabs]").getByText("やること", { exact: true }).click();
   body = await page.textContent("body");

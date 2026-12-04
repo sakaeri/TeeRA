@@ -954,6 +954,8 @@ export async function createCompanyAnnouncementAction(input: {
   attachments: NoteAttachmentInput[];
   pinned?: boolean;
 }) {
+  // 「管理者だけ」は管理メモに移したので、お知らせとしては出さない（間違って全スタッフに出さないよう止める）
+  if (input.audience === "MANAGERS") throw new Error("managers_use_manager_notes");
   const audience = ANNOUNCEMENT_AUDIENCES.includes(input.audience) ? input.audience : "ALL";
   const teamIds = Array.isArray(input.teamIds) ? input.teamIds.map(String) : [];
   const staffUserIds = Array.isArray(input.staffUserIds) ? input.staffUserIds.map(String) : [];

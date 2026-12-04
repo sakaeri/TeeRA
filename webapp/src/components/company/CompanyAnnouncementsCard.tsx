@@ -313,7 +313,6 @@ function AnnouncementForm({
               ) : null}
               <option value="TEAMS">チームを選ぶ</option>
               {canPostToAll ? <option value="INDIVIDUAL">個別に選ぶ</option> : null}
-              {canPostToAll ? <option value="MANAGERS">管理者だけ（本部・マネージャー）</option> : null}
             </select>
           </label>
 
@@ -361,9 +360,7 @@ function AnnouncementForm({
             </div>
           ) : null}
           <p className="text-xs text-muted">
-            {audience === "MANAGERS"
-              ? "スタッフには届きません。本部の管理者・編集者とマネージャーに通知が届き、このお知らせ一覧で読めます。"
-              : "出すと、宛先のスタッフにプッシュ通知が届きます。"}
+            出すと、宛先のスタッフにプッシュ通知が届きます。本部・マネージャーだけの共有は「管理メモ」に書いてください。
           </p>
         </>
       ) : (

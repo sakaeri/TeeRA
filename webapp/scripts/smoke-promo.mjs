@@ -187,7 +187,9 @@ try {
   await admin.waitForTimeout(200);
 
   // admin: order history, expand row, see shipping info, mark shipped via confirm popup
-  await admin.locator("[data-dashboard-tabs]").getByText("注文履歴", { exact: true }).click();
+  // 注文履歴は「販促品」の中で切り替える
+  await admin.locator("[data-dashboard-tabs]").getByText("販促品", { exact: true }).click();
+  await admin.getByTestId("promo-switch").getByRole("tab", { name: "注文履歴" }).click();
   await admin.waitForTimeout(300);
   body = await admin.textContent("body");
   log("admin sees pending shipment", body.includes("販促品スタッフ") && body.includes("発送待ち"));

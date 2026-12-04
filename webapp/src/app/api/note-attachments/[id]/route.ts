@@ -1,5 +1,5 @@
 import { verifySession, getActiveMembership } from "@/lib/auth/session";
-import { canManage, canManageCompanySettings, hasAnyTeamManagementRole, isCompanyScopeAdmin } from "@/lib/auth/permissions";
+import { canManage, canManageCompanySettings, hasAnyTeamManagementRole, isCompanyScopeAdmin, isLeaderOnly } from "@/lib/auth/permissions";
 import { prisma } from "@/lib/prisma";
 
 // 社内メモの添付ファイル（画像・PDF）を返す。メモを見られる人にだけ返す：
@@ -8,12 +8,13 @@ import { prisma } from "@/lib/prisma";
 //   その勤務先に配属されているスタッフ本人も
 // ・スタッフへのお知らせ — 受け取ったスタッフ本人と、出した会社の管理者・編集者・マネージャー
 // ・収支の経費 — その会社の本部の管理者・編集者と、そのチームのマネージャー
+// ・管理メモ — その会社の本部の管理者・編集者とマネージャー
 export async function GET(_request: Request, { params }: RouteContext<"/api/note-attachments/[id]">) {
   const { id } = await params;
   const { userId } = await verifySession();
   const attachment = await prisma.noteAttachment.findUnique({
     where: { id },
-    include: { staffNote: { include: { membership: true } }, relationshipNote: true, companyAnnouncement: true, teamExpense: true },
+    include: { staffNote: { include: { membership: true } }, relationshipNote: true, companyAnnouncement: true, teamExpense: true, managerNote: true },
   });
   if (!attachment) return new Response("not found", { status: 404 });
 
@@ -46,6 +47,8 @@ export async function GET(_request: Request, { params }: RouteContext<"/api/note
       });
       allowed = !!notice;
     }
+  } else if (attachment.managerNote) {
+    allowed = !!membership && membership.companyId === attachment.managerNote.companyId && !isLeaderOnly(membership);
   } else if (attachment.teamExpense) {
     const expense = attachment.teamExpense;
     allowed =

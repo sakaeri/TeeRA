@@ -2,9 +2,8 @@ import { chromium } from "playwright-core";
 import { execSync } from "node:child_process";
 import { extractMagicLinkFromLog } from "./_lib/magicLinkAuth.mjs";
 
-// お知らせの「固定して残す」と宛先「管理者だけ」：
+// お知らせの「固定して残す」（宛先「管理者だけ」は管理メモに移した）：
 // ・固定したお知らせは、会社側の一覧とスタッフのお知らせのいちばん上に出る（あとから付け外しできる）
-// ・管理者だけのお知らせはスタッフには届かず、会社側の一覧で読める
 
 function log(label, ok, extra = "") {
   console.log(`${ok ? "OK  " : "FAIL"} ${label}${ok ? "" : ` ${extra}`}`);
@@ -97,24 +96,19 @@ try {
   let st = await staffTitles();
   log("スタッフ：固定したお知らせがいちばん上（📌）", st[0].includes("就業ルール") && st[0].includes("📌"), JSON.stringify(st));
 
-  // 管理者だけ
-  await post({ title: "管理職のルール", audience: "管理者だけ（本部・マネージャー）", pinned: true });
-  log("管理者だけのお知らせはスタッフに届かない", psql(`select count(*) from "StaffNotice" n join "CompanyAnnouncement" a on a.id=n."companyAnnouncementId" where a.title='管理職のルール';`) === "0");
-  titles = await adminTitles();
-  log(
-    "会社側の一覧で読める（宛先は管理者だけ）",
-    titles.some((t) => t.includes("管理職のルール") && t.includes("管理者だけ")),
-    JSON.stringify(titles),
-  );
-  st = await staffTitles();
-  log("スタッフのお知らせには出ない", !st.some((t) => t.includes("管理職のルール")), JSON.stringify(st));
+  // 「管理者だけ」は管理メモに移したので、お知らせの宛先には出さない
+  await openTab();
+  await admin.getByRole("button", { name: "＋お知らせを作成" }).click();
+  const audienceOptions = await admin.getByLabel("宛先").locator("option").allInnerTexts();
+  log("お知らせの宛先に「管理者だけ」は出ない（管理メモへ）", !audienceOptions.some((o) => o.includes("管理者だけ")), JSON.stringify(audienceOptions));
+  await admin.getByRole("dialog", { name: "お知らせを作成" }).getByRole("button", { name: "閉じる" }).click();
 
   // 付け外し
   await editPinned("就業ルール", false);
   await editPinned("古いお知らせ", true);
   st = await staffTitles();
   log("固定を外す・付けるとスタッフの並びも変わる", st[0].includes("古いお知らせ") && st[1].includes("新しいお知らせ"), JSON.stringify(st));
-  log("固定はDBにも残る", psql(`select string_agg(title, ',' order by \"createdAt\") from "CompanyAnnouncement" where "companyId"='${companyId}' and pinned;`) === "古いお知らせ,管理職のルール");
+  log("固定はDBにも残る", psql(`select string_agg(title, ',' order by \"createdAt\") from "CompanyAnnouncement" where "companyId"='${companyId}' and pinned;`) === "古いお知らせ");
   log("スタッフ本人の宛先は変わらない", psql(`select count(*) from "StaffNotice" where "staffUserId"='${staffId}';`) === "3");
 } catch (err) {
   console.error(err);
