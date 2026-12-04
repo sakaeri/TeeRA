@@ -1,7 +1,7 @@
 import "server-only";
 import { overtimeRuleFrom } from "@/lib/overtime";
 import { deleteNoteAttachmentFiles, validateNoteAttachments } from "@/lib/domain/noteAttachments";
-import { noteAttachmentView, type NoteAttachmentInput } from "@/lib/noteAttachments";
+import { normalizeNoteTitle, noteAttachmentView, type NoteAttachmentInput } from "@/lib/noteAttachments";
 import { randomBytes } from "node:crypto";
 import bcrypt from "bcryptjs";
 import { prisma } from "@/lib/prisma";
@@ -400,6 +400,7 @@ export async function getStaffMonthDetail(params: {
     currentPhoneNumber: membership.user.phoneNumber,
     staffNotes: staffNotes.map((n) => ({
       id: n.id,
+      title: n.title,
       content: n.content,
       authorName: n.author.name,
       createdAt: n.createdAt.toISOString().slice(0, 10),
@@ -616,6 +617,7 @@ export async function addStaffNote(params: {
   membershipId: string;
   authorUserId: string;
   content: string;
+  title?: string | null;
   attachments?: NoteAttachmentInput[];
 }) {
   const content = params.content.trim();
@@ -625,10 +627,16 @@ export async function addStaffNote(params: {
     data: {
       membershipId: params.membershipId,
       authorUserId: params.authorUserId,
+      title: normalizeNoteTitle(params.title),
       content,
       attachments: { create: attachments },
     },
   });
+}
+
+// メモのタイトルだけを付け直す（本文は変えない）。空にするとタイトルなしに戻る
+export async function setStaffNoteTitle(id: string, title: string | null) {
+  return prisma.staffNote.update({ where: { id }, data: { title: normalizeNoteTitle(title) } });
 }
 
 export async function deleteStaffNote(id: string) {

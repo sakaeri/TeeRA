@@ -36,3 +36,10 @@ export function noteAttachmentView(a: { id: string; fileName: string; contentTyp
     href: `/api/note-attachments/${a.id}`,
   };
 }
+
+// 社内メモのタイトル（任意）。同じタイトルのメモを1つの塊にまとめるので、前後の空白を除いて比べる。空ならタイトルなし
+export const MAX_NOTE_TITLE_LENGTH = 40;
+export function normalizeNoteTitle(title: string | null | undefined): string | null {
+  const t = (title ?? "").replace(/\s+/g, " ").trim().slice(0, MAX_NOTE_TITLE_LENGTH);
+  return t || null;
+}

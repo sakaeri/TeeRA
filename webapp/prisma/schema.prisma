@@ -361,6 +361,8 @@ model PaidLeaveEvent {
 model StaffNote {
   id           String   @id @default(cuid())
   membershipId String
+  // タイトル（任意）。同じタイトルのメモは1つの塊にまとめて時系列で見せる（例：請求書→2026年はAさん→翌年はBさん）
+  title        String?
   content      String
   authorUserId String
   createdAt    DateTime @default(now())
@@ -497,6 +499,8 @@ model RelationshipNote {
   id                    String   @id @default(cuid())
   companyRelationshipId String
   companyId             String
+  // タイトル（任意）。同じタイトルのメモは1つの塊にまとめて時系列で見せる
+  title                 String?
   content               String
   authorUserId          String
   visibleToStaff        Boolean  @default(false)
