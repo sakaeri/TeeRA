@@ -2,7 +2,7 @@ import Link from "next/link";
 import { requireCompanyStaffRole } from "@/lib/auth/session";
 import { prisma } from "@/lib/prisma";
 import { todayJstParts } from "@/lib/date";
-import { getStaffInvoiceForStaff, isValidTargetMonth, listContractorCompanies } from "@/lib/domain/staffInvoices";
+import { getStaffInvoiceForStaff, isValidTargetMonth, listContractorCompanies, listStaffInvoiceMessages } from "@/lib/domain/staffInvoices";
 import { StaffInvoiceEditor } from "@/components/staff/StaffInvoiceEditor";
 import { MonthNavBar } from "@/components/company/MonthNavBar";
 import { CreateRecordButton } from "@/components/company/CreateRecordButton";
@@ -55,6 +55,7 @@ export default async function StaffInvoicesPage({ searchParams }: PageProps<"/st
     const until = typeof sp.until === "string" ? sp.until : null;
     const invoice = await getStaffInvoiceForStaff(userId, companyId, targetMonth, sequence, until);
     const companyName = companies.find((c) => c.id === companyId)!.name;
+    const messages = invoice.id ? await listStaffInvoiceMessages(invoice.id, "STAFF", companyName) : [];
     const [y, m] = targetMonth.split("-").map(Number);
     return (
       <main className="mx-auto w-full max-w-2xl px-4 py-6 sm:px-6 sm:py-10">
@@ -73,7 +74,7 @@ export default async function StaffInvoicesPage({ searchParams }: PageProps<"/st
           companyId={companyId}
           companyName={companyName}
           targetMonth={targetMonth}
-          invoice={invoice}
+          invoice={{ ...invoice, messages }}
           nextHref={
             invoice.remainingAfterSubmit > 0 && !draftSeq
               ? `/staff/invoices?month=${targetMonth}&company=${companyId}&seq=${nextSeq}`

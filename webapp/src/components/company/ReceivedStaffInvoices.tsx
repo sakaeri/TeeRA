@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { WorkReportThread, type WorkReportThreadMessage } from "@/components/WorkReportThread";
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { PdfLink } from "@/components/PdfLink";
@@ -182,6 +183,8 @@ export type ReceivedInvoiceDetail = {
   expensesTotal: number;
   total: number;
   returnReason: string | null;
+  // 差し戻しのやりとり（差し戻し・出し直し）
+  messages: WorkReportThreadMessage[];
   staffUserId: string;
   // 今の単価で計算し直すと金額が変わる勤務（提出した時の金額 → 今の単価の金額）
   rateChanged: { shiftId: string; date: string; before: number; after: number }[];
@@ -295,6 +298,7 @@ export function ReceivedStaffInvoiceView({ invoice }: { invoice: ReceivedInvoice
       {invoice.status === "RETURNED" && invoice.returnReason ? (
         <p className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-800">差し戻した理由：{invoice.returnReason}（スタッフが直して再提出するのを待っています）</p>
       ) : null}
+      {invoice.messages.length > 0 ? <WorkReportThread messages={invoice.messages} viewer="COMPANY" defaultOpen={invoice.status === "SUBMITTED"} /> : null}
 
       {invoice.rateUnresolved.length > 0 ? (
         <section className="rounded-2xl border border-amber-300 bg-amber-50 p-4 text-sm text-amber-900" data-testid="received-invoice-unresolved">

@@ -149,6 +149,8 @@ model Company {
   agencyEnabled             Boolean   @default(false) // 他社へスタッフを派遣する (companyModules.agency)
   // 収支：会社負担の社会保険料（給料明細の社会保険料・厚生年金の控除と同額＝労使折半）を人件費に入れる
   financeEmployerSocialInsurance Boolean @default(false)
+  // 収支の「年間」の年度初めの月（1〜12。1＝1月〜12月、4＝4月〜翌3月）
+  financeFiscalStartMonth Int @default(1)
   dispatchEnabled           Boolean   @default(false) // 派遣会社と連携する (companyModules.dispatch)
   invoiceRegistrationNumber String? // インボイス（適格請求書発行事業者）登録番号
   teeBalance                Int       @default(0) // cached; must always equal sum(TeeLedgerEntry.amount) — see wallet.ts
@@ -1526,8 +1528,29 @@ model StaffInvoice {
   company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
   staff   User    @relation(fields: [staffUserId], references: [id], onDelete: Cascade)
 
+  messages StaffInvoiceMessage[]
+
   @@unique([companyId, staffUserId, targetMonth, sequence])
   @@index([companyId, targetMonth])
+}
+
+// 業務委託スタッフの請求書の差し戻しのやりとり（業務報告の WorkReportMessage と同じ形）
+model StaffInvoiceMessage {
+  id             String   @id @default(cuid())
+  staffInvoiceId String
+  // COMPANY＝会社 / STAFF＝スタッフ
+  author         String
+  // REJECT＝差し戻し / RESUBMIT＝スタッフが出し直した
+  kind           String
+  body           String
+  userId         String?
+  // 差し戻した時点の請求書の中身（出し直した時に、何を変えたかを出すため）
+  snapshot       Json?
+  createdAt      DateTime @default(now())
+
+  staffInvoice StaffInvoice @relation(fields: [staffInvoiceId], references: [id], onDelete: Cascade)
+
+  @@index([staffInvoiceId, createdAt])
 }
 
 // CONFIRMED（確定）という中間状態は廃止済み（20260909052244で既存データは

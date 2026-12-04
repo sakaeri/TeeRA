@@ -4,6 +4,7 @@ import { computeApprovedWorkLines, payrollPeriod, staffInvoicedShiftIds, type Co
 import { hasRemainingPdfQuota } from "@/lib/domain/plans";
 import { postLedgerEntry } from "@/lib/domain/wallet";
 import { monthContaining } from "@/lib/closingPeriod";
+import { describeStaffInvoiceChanges, staffInvoiceSnapshot } from "@/lib/staffInvoiceChanges";
 import { computeStaffInvoiceTotals, sanitizeExpenses, isValidTargetMonth, type StaffInvoiceExpense } from "@/lib/staffInvoiceTotals";
 
 export { computeStaffInvoiceTotals, sanitizeExpenses, isValidTargetMonth, type StaffInvoiceExpense };
@@ -368,12 +369,33 @@ export async function saveStaffInvoice(params: {
     ...(params.submit ? { status: "SUBMITTED" as const, submittedAt: new Date(), returnReason: null } : {}),
   };
 
+  // 差し戻された請求書を出し直す時は、差し戻した時点からの変更をやりとりに残す
+  const resubmitBody =
+    params.submit && existing?.status === "RETURNED"
+      ? await (async () => {
+          const lastReject = await prisma.staffInvoiceMessage.findFirst({
+            where: { staffInvoiceId: existing.id, kind: "REJECT" },
+            orderBy: { createdAt: "desc" },
+            select: { snapshot: true },
+          });
+          const changes = describeStaffInvoiceChanges(lastReject?.snapshot ?? null, staffInvoiceSnapshot({ ...data, total: totals.total }));
+          if (changes === null) return "直して出し直しました";
+          return changes.length > 0 ? `直して出し直しました\n${changes.join("\n")}` : "内容は変えずに出し直しました";
+        })()
+      : null;
+
   const saved = await prisma.$transaction(async (tx) => {
     // 登録番号は本人の情報として覚えておき、次の請求書（他の会社宛ても）に自動で入れる
     await tx.user.update({ where: { id: staffUserId }, data: { invoiceRegistrationNumber: registrationNumber || null } });
-    return existing
-      ? tx.staffInvoice.update({ where: { id: existing.id }, data })
-      : tx.staffInvoice.create({ data: { companyId, staffUserId, targetMonth, sequence, ...data } });
+    const row = existing
+      ? await tx.staffInvoice.update({ where: { id: existing.id }, data })
+      : await tx.staffInvoice.create({ data: { companyId, staffUserId, targetMonth, sequence, ...data } });
+    if (resubmitBody) {
+      await tx.staffInvoiceMessage.create({
+        data: { staffInvoiceId: row.id, author: "STAFF", kind: "RESUBMIT", body: resubmitBody, userId: staffUserId },
+      });
+    }
+    return row;
   });
   return { invoice: saved, wasResubmission: Boolean(params.submit && existing?.submittedAt) };
 }
@@ -468,14 +490,52 @@ export async function reviewStaffInvoice(params: {
   if (invoice.status !== "SUBMITTED") throw new StaffInvoiceError("この請求書は確認待ちではありません。");
   const reason = (params.reason ?? "").trim().slice(0, 500);
   if (params.decision === "return" && !reason) throw new StaffInvoiceError("差し戻す理由を入力してください。");
-  return prisma.staffInvoice.update({
-    where: { id: invoice.id },
-    data: {
-      status: params.decision === "approve" ? "APPROVED" : "RETURNED",
-      reviewedAt: new Date(),
-      reviewedByUserId: params.userId,
-      returnReason: params.decision === "return" ? reason : null,
-    },
+  const now = new Date();
+  return prisma.$transaction(async (tx) => {
+    const updated = await tx.staffInvoice.update({
+      where: { id: invoice.id },
+      data: {
+        status: params.decision === "approve" ? "APPROVED" : "RETURNED",
+        reviewedAt: now,
+        reviewedByUserId: params.userId,
+        returnReason: params.decision === "return" ? reason : null,
+      },
+    });
+    // 差し戻しはやりとりに残す（差し戻した時点の中身も残して、出し直した時に何を変えたかを出す）
+    if (params.decision === "return") {
+      await tx.staffInvoiceMessage.create({
+        data: {
+          staffInvoiceId: invoice.id,
+          author: "COMPANY",
+          kind: "REJECT",
+          body: reason,
+          userId: params.userId,
+          snapshot: staffInvoiceSnapshot(invoice),
+          createdAt: now,
+        },
+      });
+    }
+    return updated;
+  });
+}
+
+// 請求書の差し戻しのやりとり（古い順）。会社が見る時は差し戻した人の名前、スタッフが見る時は会社名を出す
+export async function listStaffInvoiceMessages(staffInvoiceId: string, viewer: "COMPANY" | "STAFF", companyName: string) {
+  const messages = await prisma.staffInvoiceMessage.findMany({ where: { staffInvoiceId }, orderBy: { createdAt: "asc" } });
+  const userIds = [...new Set(messages.map((m) => m.userId).filter((id): id is string => Boolean(id)))];
+  const names = new Map(
+    (userIds.length ? await prisma.user.findMany({ where: { id: { in: userIds } }, select: { id: true, name: true } }) : []).map((u) => [u.id, u.name]),
+  );
+  return messages.map((m) => {
+    const jst = new Date(m.createdAt.getTime() + 9 * 3600e3);
+    return {
+      id: m.id,
+      author: m.author as "COMPANY" | "STAFF",
+      kind: m.kind,
+      body: m.body,
+      at: `${jst.getUTCMonth() + 1}/${jst.getUTCDate()} ${jst.toISOString().slice(11, 16)}`,
+      by: m.author === "COMPANY" ? (viewer === "STAFF" ? companyName : (m.userId ? names.get(m.userId) : null) ?? null) : null,
+    };
   });
 }
 

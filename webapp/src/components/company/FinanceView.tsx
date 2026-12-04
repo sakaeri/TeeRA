@@ -15,8 +15,10 @@ import {
   addProfitDeductionAction,
   deleteProfitDeductionAction,
   setFinanceSocialInsuranceAction,
+  setFinanceFiscalStartMonthAction,
   updateTeamExpenseAction,
 } from "@/app/company/finance/actions";
+import { fiscalYearLabel, fiscalYearMonths, fiscalYearOf, fiscalYearRangeLabel } from "@/lib/fiscalYear";
 
 const HQ_KEY = "hq";
 
@@ -77,6 +79,7 @@ function Chevron({ dir }: { dir: "left" | "right" }) {
 export function FinanceView({
   mode,
   targetMonth,
+  fiscalStartMonth,
   todayMonth,
   minMonth,
   rows,
@@ -88,7 +91,10 @@ export function FinanceView({
   includeSocialInsurance,
 }: {
   mode: "month" | "year";
+  // 年間のときは年度の最初の月
   targetMonth: string;
+  // 年度初めの月（1〜12）
+  fiscalStartMonth: number;
   todayMonth: string;
   minMonth: string | null;
   rows: FinanceRow[];
@@ -107,6 +113,9 @@ export function FinanceView({
   } | null>(null);
   const year = Number(targetMonth.slice(0, 4));
   const month = Number(targetMonth.slice(5, 7));
+  // 年間は年度（年度初めの月から12か月）。月別から「年間」を押したら、その月が入る年度を開く
+  const fiscalYear = mode === "year" ? year : fiscalYearOf(targetMonth, fiscalStartMonth);
+  const fiscalMonths = fiscalYearMonths(fiscalYear, fiscalStartMonth);
 
   const total = rows.reduce(
     (s, r) => ({
@@ -123,12 +132,14 @@ export function FinanceView({
   const totalProfit = rows.reduce((s, r) => s + profitOf(r.profit), 0);
   const anyDraft = rows.some((r) => r.hasDraft);
   const openRow = rows.find((r) => r.key === openKey) ?? null;
-  const periodLabel = mode === "year" ? `${year}年` : `${year}年${month}月`;
+  const periodLabel = mode === "year" ? fiscalYearLabel(fiscalYear, fiscalStartMonth) : `${year}年${month}月`;
+  const periodRange = mode === "year" ? fiscalYearRangeLabel(fiscalYear, fiscalStartMonth) : null;
 
-  const prevHref = mode === "year" ? `/company/finance?year=${year - 1}` : `/company/finance?month=${addMonths(targetMonth, -1)}`;
-  const nextHref = mode === "year" ? `/company/finance?year=${year + 1}` : `/company/finance?month=${addMonths(targetMonth, 1)}`;
-  const prevDisabled = minMonth !== null && (mode === "year" ? year - 1 < Number(minMonth.slice(0, 4)) : targetMonth <= minMonth);
-  const monthHref = `/company/finance?month=${todayMonth.startsWith(`${year}-`) ? todayMonth : `${year}-12`}`;
+  const prevHref = mode === "year" ? `/company/finance?year=${fiscalYear - 1}` : `/company/finance?month=${addMonths(targetMonth, -1)}`;
+  const nextHref = mode === "year" ? `/company/finance?year=${fiscalYear + 1}` : `/company/finance?month=${addMonths(targetMonth, 1)}`;
+  const prevDisabled =
+    minMonth !== null && (mode === "year" ? fiscalYearMonths(fiscalYear - 1, fiscalStartMonth)[11] < minMonth : targetMonth <= minMonth);
+  const monthHref = `/company/finance?month=${fiscalMonths.includes(todayMonth) ? todayMonth : fiscalMonths[11]}`;
   const canAddExpense = canUseHq || teams.length > 0;
   const defaultTeamKey = (key: string | null) => (key && key !== HQ_KEY ? key : canUseHq ? HQ_KEY : (teams[0]?.id ?? HQ_KEY));
 
@@ -140,7 +151,7 @@ export function FinanceView({
             月別
           </Link>
           <Link
-            href={`/company/finance?year=${year}`}
+            href={`/company/finance?year=${fiscalYear}`}
             className={`rounded-md px-3 py-1 font-semibold ${mode === "year" ? "bg-primary text-white" : "text-muted"}`}
           >
             年間
@@ -152,12 +163,17 @@ export function FinanceView({
               <Chevron dir="left" />
             </span>
           ) : (
-            <Link href={prevHref} aria-label={mode === "year" ? "前の年" : "前の月"} className={NAV_BUTTON}>
+            <Link href={prevHref} aria-label={mode === "year" ? "前の年度" : "前の月"} className={NAV_BUTTON}>
               <Chevron dir="left" />
             </Link>
           )}
-          <span className="px-2 font-serif-jp text-base font-bold whitespace-nowrap">{periodLabel}</span>
-          <Link href={nextHref} aria-label={mode === "year" ? "次の年" : "次の月"} className={NAV_BUTTON}>
+          <span className="flex flex-col items-center px-2 leading-tight">
+            <span className="font-serif-jp text-base font-bold whitespace-nowrap" data-testid="finance-period">
+              {periodLabel}
+            </span>
+            {periodRange ? <span className="text-[11px] text-muted whitespace-nowrap">{periodRange}</span> : null}
+          </span>
+          <Link href={nextHref} aria-label={mode === "year" ? "次の年度" : "次の月"} className={NAV_BUTTON}>
             <Chevron dir="right" />
           </Link>
         </div>
@@ -165,7 +181,7 @@ export function FinanceView({
           <button
             type="button"
             onClick={() => setSettingsOpen(true)}
-            className="rounded-lg border border-border bg-white px-3 py-1.5 text-sm font-semibold text-muted hover:bg-background hover:text-primary"
+            className="rounded-lg border border-primary bg-white px-3 py-1.5 text-sm font-semibold text-primary hover:bg-primary/5"
           >
             その他の設定
           </button>
@@ -276,6 +292,7 @@ export function FinanceView({
           canEdit={canUseHq}
           deductions={deductions}
           includeSocialInsurance={includeSocialInsurance}
+          fiscalStartMonth={fiscalStartMonth}
           onClose={() => setSettingsOpen(false)}
         />
       ) : null}
@@ -993,15 +1010,18 @@ function FinanceSettings({
   canEdit,
   deductions,
   includeSocialInsurance,
+  fiscalStartMonth,
   onClose,
 }: {
   canEdit: boolean;
   deductions: Deduction[];
   includeSocialInsurance: boolean;
+  fiscalStartMonth: number;
   onClose: () => void;
 }) {
   const router = useRouter();
   const [pending, startTransition] = useTransition();
+  const [startMonth, setStartMonth] = useState(fiscalStartMonth);
   // 押したらすぐチェックを変える（保存して数字を読み直すまで待たせない）
   const [insuranceOn, setInsuranceOn] = useState(includeSocialInsurance);
   const [name, setName] = useState("");
@@ -1043,6 +1063,43 @@ function FinanceSettings({
         <h2 className="font-serif-jp text-lg font-bold text-primary">その他の設定</h2>
         <p className="mt-2 text-xs text-muted">
           売上は依頼主への請求書（税抜・下書きを含む）、人件費は給料明細の支給合計と受け取ったスタッフの請求書（税抜）です。
+        </p>
+
+        <h3 className="mt-5 text-sm font-bold text-primary">年度初め</h3>
+        {canEdit ? (
+          <label className="mt-2 flex items-center gap-2 text-sm">
+            年度初め
+            <select
+              value={startMonth}
+              disabled={pending}
+              onChange={(e) => {
+                const value = Number(e.target.value);
+                const before = startMonth;
+                setStartMonth(value);
+                run(async () => {
+                  try {
+                    await setFinanceFiscalStartMonthAction(value);
+                  } catch (err) {
+                    setStartMonth(before);
+                    throw err;
+                  }
+                }, "変えられませんでした。");
+              }}
+              className="rounded-lg border border-border bg-white px-2 py-1 text-sm"
+              data-testid="fiscal-start-month"
+            >
+              {Array.from({ length: 12 }, (_, i) => i + 1).map((m) => (
+                <option key={m} value={m}>
+                  {m}月
+                </option>
+              ))}
+            </select>
+          </label>
+        ) : (
+          <p className="mt-1 text-sm">{fiscalStartMonth}月</p>
+        )}
+        <p className="mt-1 text-[11px] text-muted">
+          「年間」は年度初めの月から12か月で集計します（例：4月なら4月〜翌3月を「2026年度」として出します）。
         </p>
 
         <h3 className="mt-5 text-sm font-bold text-primary">会社負担の社会保険料</h3>

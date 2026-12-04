@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { PdfLink } from "@/components/PdfLink";
+import { WorkReportThread, type WorkReportThreadMessage } from "@/components/WorkReportThread";
 import { saveStaffInvoiceAction } from "@/app/staff/actions";
 import { computeStaffInvoiceTotals, sanitizeExpenses, type StaffInvoiceExpense } from "@/lib/staffInvoiceTotals";
 
@@ -36,6 +37,8 @@ type Invoice = {
   submittedAt: string | null;
   reviewedAt: string | null;
   returnReason: string | null;
+  // 差し戻しのやりとり（差し戻し・出し直し）
+  messages: WorkReportThreadMessage[];
 };
 
 const yen = (n: number) => `${n.toLocaleString()}円`;
@@ -132,13 +135,32 @@ export function StaffInvoiceEditor({
   return (
     <div className="flex flex-col gap-4" data-testid="staff-invoice-editor">
       {invoice.status === "SUBMITTED" ? (
-        <p className="rounded-2xl bg-amber-50 px-4 py-3 text-sm text-amber-900">提出済みです。会社が確認するまでお待ちください。</p>
+        <div className="rounded-2xl bg-amber-50 px-4 py-3 text-sm text-amber-900">
+          <p>提出済みです。会社が確認するまでお待ちください。</p>
+          {invoice.messages.length > 0 ? (
+            <div className="mt-2">
+              <WorkReportThread messages={invoice.messages} viewer="STAFF" />
+            </div>
+          ) : null}
+        </div>
       ) : invoice.status === "APPROVED" ? (
-        <p className="rounded-2xl bg-emerald-50 px-4 py-3 text-sm text-emerald-900">会社が承認しました ✓</p>
+        <div className="rounded-2xl bg-emerald-50 px-4 py-3 text-sm text-emerald-900">
+          <p>会社が承認しました ✓</p>
+          {invoice.messages.length > 0 ? (
+            <div className="mt-2">
+              <WorkReportThread messages={invoice.messages} viewer="STAFF" />
+            </div>
+          ) : null}
+        </div>
       ) : invoice.status === "RETURNED" ? (
         <div className="rounded-2xl bg-red-50 px-4 py-3 text-sm text-red-900">
           <p className="font-semibold">会社から差し戻されました。内容を確かめて、もう一度提出してください。</p>
           {invoice.returnReason ? <p className="mt-1 whitespace-pre-wrap wrap-anywhere">理由：{invoice.returnReason}</p> : null}
+          {invoice.messages.length > 0 ? (
+            <div className="mt-2">
+              <WorkReportThread messages={invoice.messages} viewer="STAFF" />
+            </div>
+          ) : null}
           <p className="mt-1 text-xs text-red-900/80" data-testid="staff-invoice-returned-help">
             勤務の行は、最新の業務報告から自動で入り直しています（会社が直した内容・付けた手当も入っています）。直すところが無ければ、そのまま「もう一度提出する」を押してください。
           </p>

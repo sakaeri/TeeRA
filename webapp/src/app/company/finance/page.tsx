@@ -9,6 +9,7 @@ import { computeTeamFinance, monthsOf } from "@/lib/domain/teamFinance";
 import { listExpensePresets } from "@/lib/domain/teamExpenses";
 import { listProfitDeductions } from "@/lib/domain/profitDeductions";
 import { todayJstParts, earliestAllowedMonth, cutoffMonthString } from "@/lib/date";
+import { normalizeFiscalStartMonth } from "@/lib/fiscalYear";
 
 function currentMonth() {
   const today = todayJstParts();
@@ -29,9 +30,9 @@ export default async function FinancePage({ searchParams }: PageProps<"/company/
   const monthParam = typeof sp.month === "string" && /^\d{4}-(0[1-9]|1[0-2])$/.test(sp.month) ? sp.month : todayMonth;
   if (!yearParam && minMonth && monthParam < minMonth) redirect(`/company/finance?month=${minMonth}`);
 
-  const months = yearParam
-    ? monthsOf({ year: yearParam }).filter((m) => !minMonth || m >= minMonth)
-    : monthsOf({ month: monthParam });
+  const fiscalStartMonth = normalizeFiscalStartMonth(company.financeFiscalStartMonth);
+  const yearMonths = yearParam ? monthsOf({ year: yearParam, fiscalStartMonth }) : [];
+  const months = yearParam ? yearMonths.filter((m) => !minMonth || m >= minMonth) : monthsOf({ month: monthParam });
 
   const isAdmin = isCompanyScopeAdmin(membership);
   const managedTeamIds = membership.teamMemberships.filter((tm) => tm.role === "TEAM_MANAGER").map((tm) => tm.teamId);
@@ -47,7 +48,7 @@ export default async function FinancePage({ searchParams }: PageProps<"/company/
   const presets = await listExpensePresets(membership.companyId);
   const deductions = await listProfitDeductions(membership.companyId);
 
-  const atHistoryCutoff = minMonth !== null && (yearParam ? Number(minMonth.slice(0, 4)) >= yearParam : monthParam === minMonth);
+  const atHistoryCutoff = minMonth !== null && (yearParam ? yearMonths[0] <= minMonth : monthParam === minMonth);
 
   return (
     <main className="mx-auto w-full max-w-4xl px-4 py-6 sm:px-8 sm:py-10">
@@ -62,7 +63,8 @@ export default async function FinancePage({ searchParams }: PageProps<"/company/
       ) : null}
       <FinanceView
         mode={yearParam ? "year" : "month"}
-        targetMonth={yearParam ? `${yearParam}-01` : monthParam}
+        targetMonth={yearParam ? yearMonths[0] : monthParam}
+        fiscalStartMonth={fiscalStartMonth}
         todayMonth={todayMonth}
         minMonth={minMonth}
         rows={finance.rows}

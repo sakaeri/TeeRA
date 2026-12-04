@@ -191,6 +191,24 @@ try {
   const yb = await rowText("Bチーム");
   log("年間表示でも同じ月の分が入る", yb.includes("¥4,000") && yb.includes("¥35,000"), yb);
 
+  // 年度初めを変える（その他の設定）→ 年間は年度初めの月から12か月
+  await page.getByRole("button", { name: "その他の設定" }).click();
+  await page.getByTestId("fiscal-start-month").selectOption("4");
+  await page.waitForTimeout(1000);
+  log("年度初めを保存できる", psql(`select "financeFiscalStartMonth" from "Company" where id='${companyId}';`) === "4");
+  await page.keyboard.press("Escape").catch(() => {});
+  const fyStartYear = Number(thisMonth.slice(5, 7)) >= 4 ? Number(thisMonth.slice(0, 4)) : Number(thisMonth.slice(0, 4)) - 1;
+  await page.goto(`http://localhost:3000/company/finance?month=${thisMonth}`);
+  await page.locator("a", { hasText: "年間" }).click();
+  await page.waitForURL(new RegExp(`year=${fyStartYear}`));
+  const periodText = await page.getByTestId("finance-period").locator("..").innerText();
+  log("年間は年度で出る（4月〜翌3月）", periodText.includes(`${fyStartYear}年度`) && periodText.includes(`${fyStartYear}年4月〜${fyStartYear + 1}年3月`), periodText);
+  const yb2 = await rowText("Bチーム");
+  log("年度の集計に今月の分が入る", yb2.includes("¥4,000") && yb2.includes("¥35,000"), yb2);
+  psql(`update "Company" set "financeFiscalStartMonth"=1 where id='${companyId}';`);
+  await page.goto(`http://localhost:3000/company/finance?year=${thisMonth.slice(0, 4)}`);
+  await page.waitForSelector(`text=${thisMonth.slice(0, 4)}年`);
+
   // 削除
   await page.locator("tbody tr", { hasText: "Bチーム" }).click();
   page.once("dialog", (d) => d.accept());
