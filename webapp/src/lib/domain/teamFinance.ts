@@ -5,8 +5,9 @@ import { prisma } from "@/lib/prisma";
 // ・売上＝その月の依頼主への請求書（税抜・下書きも含む）。依頼主の担当チームに振り分ける
 //   （同じ依頼主を2つのチームが担当することはない前提。担当チームが無い依頼主は本部）
 // ・人件費＝その月の給料明細の支給合計と、受け取ったスタッフの請求書（提出済み・承認済み、税抜）。
-//   勤務（シフト）のチームに振り分け、勤務に結びつかない分（手で足した行・有給など）は、
-//   その明細でいちばん金額の多いチームへ（勤務が無ければ本部）
+//   勤務ごとにチームを決める：依頼主の勤務はその依頼主の担当チーム（スタッフは複数チームに
+//   入れるが、依頼主は1チームだけなので）、自社の勤務などはシフトのチーム、どちらも無ければ本部。
+//   勤務に結びつかない分（手で足した行・有給など）は、その明細でいちばん金額の多いチームへ
 // ・その他の経費＝手で入れた経費（TeamExpense）
 // teamKey は チームID、本部（チームなし）は HQ_KEY。
 
@@ -85,7 +86,10 @@ export async function computeTeamFinance(params: { companyId: string; months: st
     }),
     prisma.salarySlip.findMany({
       where: { companyId, targetMonth: { in: months } },
-      include: { lines: { select: { amount: true, shift: { select: { teamId: true } } } }, staff: { select: { name: true } } },
+      include: {
+        lines: { select: { amount: true, shift: { select: { teamId: true, companyRelationshipId: true } } } },
+        staff: { select: { name: true } },
+      },
     }),
     prisma.staffInvoice.findMany({
       where: { companyId, targetMonth: { in: months }, status: { in: ["SUBMITTED", "APPROVED"] } },
@@ -102,6 +106,11 @@ export async function computeTeamFinance(params: { companyId: string; months: st
   const keyOfTeam = (teamId: string | null | undefined) => (teamId && teamIds.has(teamId) ? teamId : HQ_KEY);
   const teamOfClient = new Map<string, string>();
   for (const l of teamLinks) if (!teamOfClient.has(l.companyRelationshipId)) teamOfClient.set(l.companyRelationshipId, l.teamId);
+  // 勤務のチーム：依頼主の担当チーム → シフトのチーム → 本部
+  const keyOfShift = (shift: { teamId: string | null; companyRelationshipId: string | null }) => {
+    const clientTeam = shift.companyRelationshipId ? teamOfClient.get(shift.companyRelationshipId) : undefined;
+    return keyOfTeam(clientTeam ?? shift.teamId);
+  };
 
   const revenue = new Map<string, number>();
   const labor = new Map<string, number>();
@@ -139,7 +148,7 @@ export async function computeTeamFinance(params: { companyId: string; months: st
     const byTeam = new Map<string, number>();
     let unlinked = slip.paidLeaveDaysUsed * slip.paidLeaveDailyRate;
     for (const l of slip.lines) {
-      if (l.shift) addTo(byTeam, keyOfTeam(l.shift.teamId), l.amount);
+      if (l.shift) addTo(byTeam, keyOfShift(l.shift), l.amount);
       else unlinked += l.amount;
     }
     if (unlinked !== 0) {
@@ -162,11 +171,19 @@ export async function computeTeamFinance(params: { companyId: string; months: st
   });
   const shiftIds = [...new Set(invoiceLines.flatMap(({ lines }) => lines.map((l) => l.shiftId!)))];
   const shiftTeams = shiftIds.length
-    ? new Map((await prisma.shift.findMany({ where: { id: { in: shiftIds } }, select: { id: true, teamId: true } })).map((s) => [s.id, s.teamId]))
-    : new Map<string, string | null>();
+    ? new Map(
+        (await prisma.shift.findMany({ where: { id: { in: shiftIds } }, select: { id: true, teamId: true, companyRelationshipId: true } })).map((s) => [
+          s.id,
+          s,
+        ]),
+      )
+    : new Map<string, { teamId: string | null; companyRelationshipId: string | null }>();
   for (const { si, lines } of invoiceLines) {
     const weights = new Map<string, number>();
-    for (const l of lines) addTo(weights, keyOfTeam(shiftTeams.get(l.shiftId!)), Number(l.amount) || 0);
+    for (const l of lines) {
+      const shift = shiftTeams.get(l.shiftId!);
+      addTo(weights, shift ? keyOfShift(shift) : HQ_KEY, Number(l.amount) || 0);
+    }
     const total = si.workSubtotal + si.expensesTotal;
     for (const [key, amount] of allocate(total, weights)) {
       if (amount === 0) continue;
