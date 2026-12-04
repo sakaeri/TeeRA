@@ -68,7 +68,7 @@ try {
   await form.waitFor();
   log("時刻はシフトの予定時刻が入っている", (await form.locator('input[type="time"]').first().inputValue()) === "09:00" && (await form.locator('input[type="time"]').nth(1).inputValue()) === "17:00");
   await form.locator('input[type="number"]').fill("60");
-  await form.getByRole("button", { name: "入力して承認済みにする" }).click();
+  await form.getByRole("button", { name: "入力する", exact: true }).click();
   await dialog.getByTestId("report-action-done").waitFor({ timeout: 15000 });
   const rowA = psql(`select "approvalStatus"||'|'||"computedMinutes"||'|'||("enteredByCompanyUserId" is not null) from "WorkReport" where "shiftId"='${shiftA}';`);
   log("入力するとそのまま承認済みになる（8時間−休憩60分＝420分）", rowA === "APPROVED|420|true");
@@ -86,7 +86,7 @@ try {
   const bulk = page.getByTestId("bulk-entry-modal");
   await bulk.waitFor();
   log("未提出の勤務（2件）が並ぶ", (await bulk.getByTestId("bulk-entry-row").count()) === 2);
-  await bulk.getByRole("button", { name: /件を入力して承認済みにする/ }).click();
+  await bulk.getByRole("button", { name: /件を入力する/ }).click();
   await bulk.getByTestId("bulk-entry-result").waitFor({ timeout: 15000 });
   log("まとめて入力すると2件とも承認済みになる", psql(`select count(*) from "WorkReport" where "shiftId" in ('${shiftB}','${shiftC}') and "approvalStatus"='APPROVED';`) === "2");
   await bulk.getByRole("button", { name: "閉じる" }).click();
@@ -97,9 +97,13 @@ try {
   await past.waitFor();
   await past.getByTestId("past-work-workplace").waitFor();
   // 承認の説明は「i」を押した時だけ出す
-  log("承認の説明は最初は閉じている", (await past.getByTestId("approval-info").count()) === 0);
-  await past.getByRole("button", { name: "承認について" }).click();
-  log("「i」を押すと承認の説明が出る", (await past.getByTestId("approval-info").innerText()).includes("依頼主の承認待ち"));
+  log("説明は最初は閉じている（画面はすっきり）", (await past.getByTestId("entry-info").count()) === 0);
+  if (process.env.SHOT_PATH) await page.screenshot({ path: process.env.SHOT_PATH.replace(".png", "-closed.png") });
+  await past.getByRole("button", { name: "説明を見る" }).click();
+  {
+    const info = await past.getByTestId("entry-info").innerText();
+    log("「i」を押すと画面の説明と承認の説明が出る", info.includes("シフトが無い日の勤務を追加します") && info.includes("依頼主の承認待ち"));
+  }
   await page.screenshot({ path: process.env.SHOT_PATH ?? "/tmp/past-work-info.png" });
   const firstOption = await past.getByTestId("past-work-workplace").locator("option").first().innerText();
   log("勤務先は配属されているものが一番上に並び、最初から選ばれている", firstOption === "配属ゴルフ場" && (await past.getByTestId("past-work-workplace").inputValue()) === placedRel);
@@ -109,7 +113,7 @@ try {
   for (const d of picks) await past.getByTestId("past-dates-picker").locator(`button[data-date="${d}"]`).click();
   await past.locator('input[type="time"]').first().fill("19:00");
   await past.locator('input[type="time"]').nth(1).fill("21:30");
-  await past.getByRole("button", { name: /追加して承認済みにする/ }).click();
+  await past.getByRole("button", { name: /追加する/ }).click();
   await past.getByTestId("past-work-message").waitFor({ timeout: 20000 });
   log(
     `過去の勤務を追加すると、選んだ日（${picks.length}日）ぶんシフトと承認済みの業務報告ができる（150分）`,

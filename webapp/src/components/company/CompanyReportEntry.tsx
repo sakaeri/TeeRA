@@ -125,6 +125,8 @@ export function CompanyReportEntryForm({ shiftId, staffIsProxy, onDone }: { shif
     };
   }, [shiftId]);
 
+  const info = useInfoToggle(`スタッフの代わりに入力します。${staffIsProxy ? "" : "スタッフにはお知らせが届きます。"}`);
+
   function submit() {
     setError(null);
     startTransition(async () => {
@@ -147,10 +149,11 @@ export function CompanyReportEntryForm({ shiftId, staffIsProxy, onDone }: { shif
   if (!opts) return <p className="text-xs text-muted">{error ?? "読み込み中…"}</p>;
   return (
     <div className="flex flex-col gap-2.5 rounded-xl border border-primary/30 bg-white p-3" data-testid="company-entry-form">
-      <ApprovalInfo>
-        スタッフの代わりに入力します。
-        {staffIsProxy ? "" : "スタッフにはお知らせが届きます。"}
-      </ApprovalInfo>
+      <div className="-mb-1 flex items-center justify-between">
+        <span className="text-xs font-semibold text-primary">スタッフの代わりに入力</span>
+        {info.button}
+      </div>
+      {info.panel}
       <div className="flex gap-1.5 text-xs" role="radiogroup" aria-label="結果">
         {(
           [
@@ -208,7 +211,7 @@ export function CompanyReportEntryForm({ shiftId, staffIsProxy, onDone }: { shif
         onClick={submit}
         className="w-full rounded-lg bg-primary px-4 py-2.5 text-sm font-semibold text-primary-foreground disabled:opacity-60"
       >
-        {pending ? "入力中…" : "入力して承認済みにする"}
+        {pending ? "入力中…" : "入力する"}
       </button>
     </div>
   );
@@ -218,6 +221,7 @@ type UnsubmittedDay = { shiftId: string; date: string; startTime: string | null;
 
 // スタッフ詳細：未提出の勤務をまとめて入力する（過去分の取り込み用）。時刻はシフトの予定時刻を入れておく
 export function BulkCompanyEntryModal({ days, onClose, onDone }: { days: UnsubmittedDay[]; onClose: () => void; onDone: () => void }) {
+  const info = useInfoToggle("✅を付けた勤務を「出勤」として入力します。時刻はシフトの予定時刻を入れてあります。違う日だけ直してください。");
   const [rows, setRows] = useState(
     days.map((d) => ({ ...d, checked: Boolean(d.startTime && d.endTime), clockIn: d.startTime ?? "", clockOut: d.endTime ?? "", breakMinutes: "0" })),
   );
@@ -249,10 +253,13 @@ export function BulkCompanyEntryModal({ days, onClose, onDone }: { days: Unsubmi
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/30 p-4" onClick={(e) => { e.stopPropagation(); onClose(); }}>
       <div role="dialog" aria-label="未提出の勤務をまとめて入力" className="max-h-popup w-full max-w-lg overflow-y-auto rounded-2xl bg-white p-5 shadow-lg" onClick={(e) => e.stopPropagation()} data-testid="bulk-entry-modal">
         <div className="mb-2 flex items-center justify-between">
-          <h3 className="font-serif-jp text-lg font-bold text-primary">未提出の勤務をまとめて入力</h3>
+          <div className="flex items-center gap-2">
+            <h3 className="font-serif-jp text-lg font-bold text-primary">未提出の勤務をまとめて入力</h3>
+            {info.button}
+          </div>
           <button type="button" onClick={onClose} aria-label="閉じる" className="text-muted hover:text-primary">✕</button>
         </div>
-        <ApprovalInfo className="mb-3">✅を付けた勤務を「出勤」として入力します。時刻はシフトの予定時刻を入れてあります。違う日だけ直してください。</ApprovalInfo>
+        {info.panel}
         {result ? <p className="mb-3 rounded-lg bg-emerald-50 px-3 py-2 text-xs text-emerald-900" data-testid="bulk-entry-result">{result}</p> : null}
         {rows.length === 0 ? (
           <p className="py-4 text-center text-sm text-muted">未提出の勤務はありません。</p>
@@ -276,7 +283,7 @@ export function BulkCompanyEntryModal({ days, onClose, onDone }: { days: Unsubmi
         )}
         {rows.length > 0 ? (
           <button type="button" disabled={pending || chosen.length === 0} onClick={submit} className="mt-3 w-full rounded-lg bg-primary px-4 py-2.5 text-sm font-semibold text-primary-foreground disabled:opacity-60">
-            {pending ? "入力中…" : `✅の${chosen.length}件を入力して承認済みにする`}
+            {pending ? "入力中…" : `✅の${chosen.length}件を入力する`}
           </button>
         ) : null}
       </div>
@@ -284,34 +291,31 @@ export function BulkCompanyEntryModal({ days, onClose, onDone }: { days: Unsubmi
   );
 }
 
-// 説明文の後ろの「i」。押すと、入れた勤務が承認済みになるか依頼主の承認待ちになるかの説明を開く
-function ApprovalInfo({ children, className = "" }: { children: React.ReactNode; className?: string }) {
+// 画面の説明は「i」を押した時だけ出す（画面はすっきりさせる）。button を見出しの横に、panel をその下に置く
+function useInfoToggle(text: React.ReactNode) {
   const [open, setOpen] = useState(false);
-  return (
-    <div className={`text-xs text-muted ${className}`}>
-      <p>
-        {children}
-        <button
-          type="button"
-          aria-label="承認について"
-          aria-expanded={open}
-          onClick={() => setOpen((v) => !v)}
-          className="ml-1 inline-flex h-4 w-4 items-center justify-center rounded-full border border-muted align-[-2px] text-[10px] font-bold leading-none text-muted hover:border-primary hover:text-primary"
-        >
-          i
-        </button>
-      </p>
-      {open ? (
-        <p className="mt-1.5 rounded-lg bg-primary/5 px-3 py-2 text-foreground" data-testid="approval-info">
-          社内・仮の依頼主の勤務はそのまま承認済みになり、依頼主がアカウントを持っている勤務先は依頼主の承認待ちになります。承認済みになると給料明細・請求書に入ります。
-        </p>
-      ) : null}
-    </div>
+  const button = (
+    <button
+      type="button"
+      aria-label="説明を見る"
+      aria-expanded={open}
+      onClick={() => setOpen((v) => !v)}
+      className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full border border-muted text-[11px] font-bold leading-none text-muted hover:border-primary hover:text-primary"
+    >
+      i
+    </button>
   );
+  const panel = open ? (
+    <div className="mb-3 rounded-lg bg-primary/5 px-3 py-2 text-xs leading-relaxed text-foreground" data-testid="entry-info">
+      {text} 社内・仮の依頼主の勤務はそのまま承認済みになり、依頼主がアカウントを持っている勤務先は依頼主の承認待ちになります。承認済みになると給料明細・請求書に入ります。
+    </div>
+  ) : null;
+  return { button, panel };
 }
 
 // スタッフ詳細：シフトが無い過去の勤務を追加する（シフトと承認済みの業務報告を一度に作る）
 export function PastWorkModal({ staffUserId, onClose, onDone }: { staffUserId: string; onClose: () => void; onDone: () => void }) {
+  const info = useInfoToggle("シフトが無い日の勤務を追加します。選んだ日すべてに同じ勤務先・時刻で入ります。日によって時刻が違う時は、追加した後にその日だけ直してください。");
   const [opts, setOpts] = useState<Awaited<ReturnType<typeof getPastWorkOptionsAction>> | null>(null);
   const [dates, setDates] = useState<string[]>([]);
   const [workplace, setWorkplace] = useState("");
@@ -380,10 +384,13 @@ export function PastWorkModal({ staffUserId, onClose, onDone }: { staffUserId: s
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/30 p-4" onClick={(e) => { e.stopPropagation(); onClose(); }}>
       <div role="dialog" aria-label="過去の勤務を追加" className="max-h-popup w-full max-w-sm overflow-y-auto rounded-2xl bg-white p-5 shadow-lg" onClick={(e) => e.stopPropagation()} data-testid="past-work-modal">
         <div className="mb-2 flex items-center justify-between">
-          <h3 className="font-serif-jp text-lg font-bold text-primary">過去の勤務を追加</h3>
+          <div className="flex items-center gap-2">
+            <h3 className="font-serif-jp text-lg font-bold text-primary">過去の勤務を追加</h3>
+            {info.button}
+          </div>
           <button type="button" onClick={onClose} aria-label="閉じる" className="text-muted hover:text-primary">✕</button>
         </div>
-        <ApprovalInfo className="mb-3">シフトが無い日の勤務を追加します。選んだ日すべてに同じ勤務先・時刻で入ります。日によって時刻が違う時は、追加した後にその日だけ直してください。</ApprovalInfo>
+        {info.panel}
         {!opts ? (
           <p className="py-4 text-center text-sm text-muted">読み込み中…</p>
         ) : (
@@ -455,7 +462,7 @@ export function PastWorkModal({ staffUserId, onClose, onDone }: { staffUserId: s
               type="button"
               disabled={pending || dates.length === 0 || !clockIn || !clockOut || missingAmounts(allowanceSelection, opts.allowanceOptions).length > 0}
               onClick={submit} className="w-full rounded-lg bg-primary px-4 py-2.5 text-sm font-semibold text-primary-foreground disabled:opacity-60">
-              {pending ? "追加中…" : dates.length > 1 ? `${dates.length}日分を追加して承認済みにする` : "追加して承認済みにする"}
+              {pending ? "追加中…" : dates.length > 1 ? `${dates.length}日分を追加する` : "追加する"}
             </button>
           </div>
         )}
