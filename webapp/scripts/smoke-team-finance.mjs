@@ -281,6 +281,8 @@ try {
   await page.getByRole("button", { name: "その他の設定" }).click();
   const dd = page.getByRole("dialog", { name: "その他の設定" });
   log("その他の設定に説明が入っている", (await dd.textContent()).includes("売上は依頼主への請求書"));
+  log("その他の設定は右上の✕で閉じる（下の「閉じる」ボタンはない）", (await dd.getByRole("button", { name: "閉じる" }).textContent()).trim() === "✕" && !(await dd.textContent()).includes("閉じる"));
+  if (process.env.SHOT_PATH) await page.screenshot({ path: process.env.SHOT_PATH });
   await dd.getByPlaceholder("例：積立").fill("積立");
   await dd.getByPlaceholder("10").fill("10");
   await dd.getByRole("button", { name: "追加" }).click();

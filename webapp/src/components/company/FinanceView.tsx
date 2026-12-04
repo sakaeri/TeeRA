@@ -1060,7 +1060,17 @@ function FinanceSettings({
         onClick={(e) => e.stopPropagation()}
         className="flex max-h-[90vh] w-full max-w-md flex-col overflow-y-auto rounded-t-2xl bg-white p-5 sm:rounded-2xl"
       >
-        <h2 className="font-serif-jp text-lg font-bold text-primary">その他の設定</h2>
+        <div className="flex items-start justify-between gap-2">
+          <h2 className="font-serif-jp text-lg font-bold text-primary">その他の設定</h2>
+          <button
+            type="button"
+            onClick={onClose}
+            className="-mr-2 -mt-2 flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-base text-muted hover:bg-background"
+            aria-label="閉じる"
+          >
+            ✕
+          </button>
+        </div>
         <p className="mt-2 text-xs text-muted">
           売上は依頼主への請求書（税抜・下書きを含む）、人件費は給料明細の支給合計と受け取ったスタッフの請求書（税抜）です。
         </p>
@@ -1178,11 +1188,6 @@ function FinanceSettings({
           </form>
         ) : null}
         {error ? <p className="mt-2 text-xs text-red-600">{error}</p> : null}
-        <div className="mt-5 flex justify-end">
-          <button type="button" onClick={onClose} className="rounded-lg border border-border px-4 py-2 text-sm">
-            閉じる
-          </button>
-        </div>
       </div>
     </div>
   );
