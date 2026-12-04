@@ -185,6 +185,7 @@ model Company {
   @@index([name])
   shiftDeletionLogs ShiftDeletionLog[]
   teamExpenses      TeamExpense[]
+  staffFinanceTeams StaffFinanceTeam[]
 }
 
 model Team {
@@ -1902,6 +1903,23 @@ model ShiftDeletionLog {
 
 // 収支の「その他の経費」（人件費以外：備品・交通費・本部の費用など）。手で入れる。
 // teamIdがnullなら本部（チームなし）の経費
+// 収支：勤務に結びつかない人件費（月給・手当・有給など）を入れるチーム（管理職など）。
+// fromMonthの月から有効で、各月はその月以前でいちばん新しい記録を使う（最初の記録はそれより前の月にも使う）。
+// target は チームID、"hq"（本部）、"auto"（自動＝勤務がいちばん多いチーム）のどれか
+model StaffFinanceTeam {
+  id          String   @id @default(cuid())
+  companyId   String
+  staffUserId String
+  fromMonth   String // "YYYY-MM"
+  target      String
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+
+  @@unique([companyId, staffUserId, fromMonth])
+}
+
 model TeamExpense {
   id              String   @id @default(cuid())
   companyId       String

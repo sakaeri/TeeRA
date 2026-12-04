@@ -19,10 +19,18 @@ const insertId = (sql) => psql(`with ins as (${sql} returning id) select id from
 // - 同じ月にスタッフの請求書（提出済み）があるスタッフは給料明細を数えない
 // - 経費を追加・直す・削除でき、写真が横の詳細に出る
 // - 年間表示に切り替えられる
+// - 勤務の無い管理職の月給は本部に入り、横の詳細で「月給などのチーム」を選ぶとその月から（最初は過去にも）そのチームへ
 
 const JST_OFFSET_MS = 9 * 60 * 60 * 1000;
 const today = new Date(Date.now() + JST_OFFSET_MS).toISOString().slice(0, 10);
 const thisMonth = today.slice(0, 7);
+const shiftMonth = (m, d) => {
+  const [y, mo] = m.split("-").map(Number);
+  const dt = new Date(Date.UTC(y, mo - 1 + d, 1));
+  return `${dt.getUTCFullYear()}-${String(dt.getUTCMonth() + 1).padStart(2, "0")}`;
+};
+const prevMonth = shiftMonth(thisMonth, -1);
+const nextMonth = shiftMonth(thisMonth, 1);
 const stamp = Date.now();
 
 const browser = await chromium.launch({ executablePath: "/opt/pw-browsers/chromium" });
@@ -174,6 +182,41 @@ try {
   log(
     "削除すると経費も写真も消える",
     psql(`select count(*) from "TeamExpense" where id='${expenseId}';`) === "0" && psql(`select count(*) from "NoteAttachment" where "teamExpenseId"='${expenseId}';`) === "0",
+  );
+
+  // 管理職：勤務が無く月給だけ（先月・今月・来月）→ 最初は本部
+  const boss = newStaff("収支管理職");
+  for (const m of [prevMonth, thisMonth, nextMonth]) {
+    const slip = insertId(
+      `insert into "SalarySlip" (id, "companyId", "staffUserId", "targetMonth", status, "createdAt", "updatedAt") values (gen_random_uuid()::text, '${companyId}', '${boss}', '${m}', 'DRAFT', now(), now())`,
+    );
+    psql(`insert into "SalarySlipLine" (id, "salarySlipId", kind, description, hours, rate, amount) values (gen_random_uuid()::text, '${slip}', 'CUSTOM', '月給', 1, 300000, 300000);`);
+  }
+  const openMonth = async (m) => {
+    await page.goto(`http://localhost:3000/company/finance?month=${m}`);
+    await page.waitForSelector("tbody tr");
+  };
+  await openMonth(thisMonth);
+  log("勤務の無い管理職の月給は本部", (await rowText("本部（チームなし）")).includes("¥20,000¥300,000"), await rowText("本部（チームなし）"));
+  await page.locator("tbody tr", { hasText: "本部（チームなし）" }).click();
+  await page.getByLabel("収支管理職の月給などのチーム").selectOption({ label: "Bチーム" });
+  await page.waitForFunction(() => !document.querySelector("aside")?.textContent?.includes("収支管理職"));
+  log("Bチームを選ぶと今月の月給はBチームへ", (await rowText("Bチーム")).includes("¥335,000"), await rowText("Bチーム"));
+  await openMonth(prevMonth);
+  log("最初に選んだチームは先月にもさかのぼる", (await rowText("Bチーム")).includes("¥300,000"), await rowText("Bチーム"));
+  // 来月からAチームへ
+  await openMonth(nextMonth);
+  await page.locator("tbody tr", { hasText: "Bチーム" }).click();
+  log("詳細に「（◯月から）」が出る", (await page.locator("aside").textContent()).includes("から）"));
+  await page.getByLabel("収支管理職の月給などのチーム").selectOption({ label: "Aチーム" });
+  await page.waitForFunction(() => !document.querySelector("aside")?.textContent?.includes("収支管理職"));
+  log("来月はAチームへ", (await rowText("Aチーム")).includes("¥300,000"), await rowText("Aチーム"));
+  await openMonth(thisMonth);
+  log("今月はBチームのまま（月が固定される）", (await rowText("Bチーム")).includes("¥335,000"), await rowText("Bチーム"));
+  log(
+    "記録は適用開始月ごとに1件",
+    psql(`select string_agg("fromMonth" || '=' || (case when target='${teamA}' then 'A' when target='${teamB}' then 'B' else target end), ',' order by "fromMonth") from "StaffFinanceTeam" where "staffUserId"='${boss}';`) ===
+      `${thisMonth}=B,${nextMonth}=A`,
   );
 
   // 給料明細タブからも収支タブに行ける

@@ -7,7 +7,8 @@ import { prisma } from "@/lib/prisma";
 // ・人件費＝その月の給料明細の支給合計と、受け取ったスタッフの請求書（提出済み・承認済み、税抜）。
 //   勤務ごとにチームを決める：依頼主の勤務はその依頼主の担当チーム（スタッフは複数チームに
 //   入れるが、依頼主は1チームだけなので）、自社の勤務などはシフトのチーム、どちらも無ければ本部。
-//   勤務に結びつかない分（手で足した行・有給など）は、その明細でいちばん金額の多いチームへ
+//   勤務に結びつかない分（月給・手で足した行・有給など）は、その人に決めたチーム（StaffFinanceTeam・
+//   適用開始月つき）へ。決めていなければ、その明細でいちばん金額の多いチームへ（勤務が無ければ本部）
 // ・その他の経費＝手で入れた経費（TeamExpense）
 // teamKey は チームID、本部（チームなし）は HQ_KEY。
 
@@ -24,9 +25,12 @@ export type FinanceRow = {
   hasDraft: boolean;
 };
 
+// 勤務に結びつかない分を入れるチームの設定（その月に効いているもの）
+export type StaffFinanceSetting = { target: string; fromMonth: string } | null;
+
 export type FinanceDetail = {
   clients: { name: string; amount: number; draft: boolean }[];
-  staff: { name: string; amount: number; draft: boolean }[];
+  staff: { staffUserId: string; name: string; amount: number; draft: boolean; viaInvoice: boolean; setting: StaffFinanceSetting }[];
   expenses: {
     id: string;
     date: string;
@@ -77,7 +81,7 @@ export async function computeTeamFinance(params: { companyId: string; months: st
   const [ly, lm] = last.split("-").map(Number);
   const rangeEnd = new Date(Date.UTC(ly, lm, 1));
 
-  const [teams, teamLinks, invoices, slips, staffInvoices, expenses] = await Promise.all([
+  const [teams, teamLinks, invoices, slips, staffInvoices, expenses, financeTeams] = await Promise.all([
     prisma.team.findMany({ where: { companyId }, orderBy: { createdAt: "asc" }, select: { id: true, name: true } }),
     prisma.teamClientRelationship.findMany({ where: { team: { companyId } }, orderBy: { createdAt: "asc" } }),
     prisma.invoice.findMany({
@@ -100,6 +104,7 @@ export async function computeTeamFinance(params: { companyId: string; months: st
       include: { attachments: { select: { id: true, fileName: true, contentType: true }, orderBy: { createdAt: "asc" } } },
       orderBy: [{ date: "desc" }, { createdAt: "desc" }],
     }),
+    prisma.staffFinanceTeam.findMany({ where: { companyId }, orderBy: { fromMonth: "asc" } }),
   ]);
 
   const teamIds = new Set(teams.map((t) => t.id));
@@ -112,11 +117,36 @@ export async function computeTeamFinance(params: { companyId: string; months: st
     return keyOfTeam(clientTeam ?? shift.teamId);
   };
 
+  // スタッフに決めたチーム：その月以前でいちばん新しい記録（無ければいちばん古い記録をさかのぼって使う）
+  const settingsByStaff = new Map<string, { target: string; fromMonth: string }[]>();
+  for (const f of financeTeams) {
+    const list = settingsByStaff.get(f.staffUserId) ?? [];
+    list.push({ target: f.target, fromMonth: f.fromMonth });
+    settingsByStaff.set(f.staffUserId, list);
+  }
+  const settingFor = (staffUserId: string, month: string): StaffFinanceSetting => {
+    const list = settingsByStaff.get(staffUserId);
+    if (!list?.length) return null;
+    return [...list].reverse().find((f) => f.fromMonth <= month) ?? list[0];
+  };
+  // 勤務に結びつかない分の行き先。決めていない（自動）ならnull
+  const unlinkedKeyFor = (staffUserId: string, month: string) => {
+    const setting = settingFor(staffUserId, month);
+    if (!setting || setting.target === "auto") return null;
+    return setting.target === HQ_KEY ? HQ_KEY : keyOfTeam(setting.target);
+  };
+  const mainKey = (byTeam: Map<string, number>) => [...byTeam.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] ?? HQ_KEY;
+  const lastMonth = months[months.length - 1];
+
   const revenue = new Map<string, number>();
   const labor = new Map<string, number>();
   const expenseTotals = new Map<string, number>();
   const drafts = new Set<string>();
-  const details = new Map<string, { clients: Map<string, { amount: number; draft: boolean }>; staff: Map<string, { amount: number; draft: boolean }>; expenses: FinanceDetail["expenses"] }>();
+  type StaffEntry = { name: string; amount: number; draft: boolean; viaInvoice: boolean };
+  const details = new Map<
+    string,
+    { clients: Map<string, { amount: number; draft: boolean }>; staff: Map<string, StaffEntry>; expenses: FinanceDetail["expenses"] }
+  >();
   const detailOf = (key: string) => {
     let d = details.get(key);
     if (!d) {
@@ -128,6 +158,11 @@ export async function computeTeamFinance(params: { companyId: string; months: st
   const addNamed = (m: Map<string, { amount: number; draft: boolean }>, name: string, amount: number, draft: boolean) => {
     const prev = m.get(name) ?? { amount: 0, draft: false };
     m.set(name, { amount: prev.amount + amount, draft: prev.draft || draft });
+  };
+  const addStaff = (key: string, staffUserId: string, name: string, amount: number, draft: boolean, viaInvoice: boolean) => {
+    const m = detailOf(key).staff;
+    const prev = m.get(staffUserId) ?? { name, amount: 0, draft: false, viaInvoice };
+    m.set(staffUserId, { name, amount: prev.amount + amount, draft: prev.draft || draft, viaInvoice: prev.viaInvoice && viaInvoice });
   };
 
   // 売上
@@ -151,16 +186,13 @@ export async function computeTeamFinance(params: { companyId: string; months: st
       if (l.shift) addTo(byTeam, keyOfShift(l.shift), l.amount);
       else unlinked += l.amount;
     }
-    if (unlinked !== 0) {
-      const main = [...byTeam.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] ?? HQ_KEY;
-      addTo(byTeam, main, unlinked);
-    }
+    if (unlinked !== 0) addTo(byTeam, unlinkedKeyFor(slip.staffUserId, slip.targetMonth) ?? mainKey(byTeam), unlinked);
     const draft = slip.status === "DRAFT";
     for (const [key, amount] of byTeam) {
       if (amount === 0) continue;
       addTo(labor, key, amount);
       if (draft) drafts.add(key);
-      addNamed(detailOf(key).staff, slip.staff.name ?? "スタッフ", amount, draft);
+      addStaff(key, slip.staffUserId, slip.staff.name ?? "スタッフ", amount, draft, false);
     }
   }
 
@@ -184,11 +216,14 @@ export async function computeTeamFinance(params: { companyId: string; months: st
       const shift = shiftTeams.get(l.shiftId!);
       addTo(weights, shift ? keyOfShift(shift) : HQ_KEY, Number(l.amount) || 0);
     }
-    const total = si.workSubtotal + si.expensesTotal;
-    for (const [key, amount] of allocate(total, weights)) {
+    // 勤務の分は勤務のチームの割合で、その他の項目（交通費など）は勤務に結びつかない分として分ける
+    const assigned = unlinkedKeyFor(si.staffUserId, si.targetMonth);
+    const byTeam = weights.size > 0 ? allocate(si.workSubtotal, weights) : new Map([[assigned ?? HQ_KEY, si.workSubtotal]]);
+    if (si.expensesTotal !== 0) addTo(byTeam, assigned ?? mainKey(weights), si.expensesTotal);
+    for (const [key, amount] of byTeam) {
       if (amount === 0) continue;
       addTo(labor, key, amount);
-      addNamed(detailOf(key).staff, `${si.staff.name ?? "スタッフ"}（請求書）`, amount, false);
+      addStaff(key, si.staffUserId, si.staff.name ?? "スタッフ", amount, false, true);
     }
   }
 
@@ -226,9 +261,35 @@ export async function computeTeamFinance(params: { companyId: string; months: st
     const d = details.get(row.key);
     detailRecord[row.key] = {
       clients: sortDesc([...(d?.clients ?? new Map()).entries()].map(([name, v]) => ({ name, ...v }))),
-      staff: sortDesc([...(d?.staff ?? new Map()).entries()].map(([name, v]) => ({ name, ...v }))),
+      staff: sortDesc(
+        [...(d?.staff ?? new Map<string, StaffEntry>()).entries()].map(([staffUserId, v]) => ({
+          staffUserId,
+          ...v,
+          setting: settingFor(staffUserId, lastMonth),
+        })),
+      ),
       expenses: d?.expenses ?? [],
     };
   }
   return { rows, details: detailRecord };
+}
+
+// スタッフの「勤務に結びつかない分」を入れるチームを、fromMonthの月から変える（本部の管理者・編集者だけ）
+export async function setStaffFinanceTeam(params: { companyId: string; staffUserId: string; fromMonth: string; target: string }) {
+  if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(params.fromMonth)) throw new Error("invalid_month");
+  const target = params.target;
+  if (target !== "auto" && target !== HQ_KEY) {
+    const team = await prisma.team.findFirst({ where: { id: target, companyId: params.companyId }, select: { id: true } });
+    if (!team) throw new Error("invalid_team");
+  }
+  const staff = await prisma.companyMembership.findFirst({
+    where: { companyId: params.companyId, userId: params.staffUserId },
+    select: { id: true },
+  });
+  if (!staff) throw new Error("invalid_staff");
+  await prisma.staffFinanceTeam.upsert({
+    where: { companyId_staffUserId_fromMonth: { companyId: params.companyId, staffUserId: params.staffUserId, fromMonth: params.fromMonth } },
+    create: { companyId: params.companyId, staffUserId: params.staffUserId, fromMonth: params.fromMonth, target },
+    update: { target },
+  });
 }
