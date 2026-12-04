@@ -117,19 +117,25 @@ try {
     psql(`select count(*) from "StaffNote" where "membershipId"='${membershipId}' and title='請求書' and content='前から書いてあった連絡先のメモ';`) === "1",
   );
 
-  // タイトルを外すと1件に戻る
-  const inGroup = group.locator("[data-testid=note-group-entry]", { hasText: "前から書いてあった連絡先のメモ" });
-  await inGroup.getByRole("button", { name: "タイトルを変える" }).click();
-  await inGroup.getByTestId("note-title-edit").fill("");
-  await inGroup.getByRole("button", { name: "保存" }).click();
+  // 塊のタイトルは塊の下の「タイトルを変える」で塊ごと変わる（メモごとの行には出さない）
+  log("塊の中のメモには「タイトルを変える」が出ない", (await group.locator("[data-testid=note-group-entry]").getByRole("button", { name: /タイトル/ }).count()) === 0);
+  await group.getByRole("button", { name: "タイトルを変える" }).click();
+  await group.getByTestId("note-title-edit").fill("請求まわり");
+  await group.getByRole("button", { name: "保存" }).click();
   await admin.waitForTimeout(1000);
-  log("タイトルを空にすると1件ずつに戻る", (await panel.locator("[data-testid=note-single]").count()) === 2);
+  log(
+    "塊のタイトルを変えると塊のメモ全部が変わる",
+    psql(`select count(*) from "StaffNote" where "membershipId"='${membershipId}' and title='請求まわり';`) === "3" &&
+      psql(`select count(*) from "StaffNote" where "membershipId"='${membershipId}' and title='請求書';`) === "0",
+  );
+  const renamed = panel.locator("[data-testid=note-group]", { hasText: "請求まわり" });
+  log("変えたタイトルで1つの塊のまま（3件）", (await renamed.locator("[data-testid=note-group-entry]").count()) === 3);
 
   // 畳める
-  await group.locator("button[aria-expanded]").click();
-  log("塊は畳める", (await group.locator("[data-testid=note-group-entry]").count()) === 0);
-  await group.locator("button[aria-expanded]").click();
-  log("もう一度押すと開く", (await group.locator("[data-testid=note-group-entry]").count()) === 2);
+  await renamed.locator("button[aria-expanded]").click();
+  log("塊は畳める", (await renamed.locator("[data-testid=note-group-entry]").count()) === 0);
+  await renamed.locator("button[aria-expanded]").click();
+  log("もう一度押すと開く", (await renamed.locator("[data-testid=note-group-entry]").count()) === 3);
 
   // --- 依頼主の社内メモ ---
   const relId = `notegroup-rel-${suffix}`;

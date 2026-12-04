@@ -2022,7 +2022,6 @@ model ManagerNote {
   content      String
   // 書いた人（退職などでユーザーが消えても残すので外部キーにしない）
   authorUserId String?
-  pinned       Boolean  @default(false)
   createdAt    DateTime @default(now())
 
   company     Company          @relation(fields: [companyId], references: [id], onDelete: Cascade)

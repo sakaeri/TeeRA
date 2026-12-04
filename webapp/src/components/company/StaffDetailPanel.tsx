@@ -1271,9 +1271,9 @@ export function StaffDetailPanel({
                     </>
                   )}
                   onDelete={(n) => setDeleteNoteConfirmTarget(n)}
-                  onSetTitle={(n, title) =>
+                  onSetTitle={(targets, title) =>
                     startTransition(async () => {
-                      await setStaffNoteTitleAction(n.id, title);
+                      for (const n of targets) await setStaffNoteTitleAction(n.id, title);
                       await refresh();
                     })
                   }
