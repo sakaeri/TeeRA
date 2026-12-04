@@ -2,7 +2,8 @@
 
 import { revalidatePath } from "next/cache";
 import { requireCompanyAdminOrEditor } from "@/lib/auth/session";
-import { isLeaderOnly } from "@/lib/auth/permissions";
+import { isCompanyScopeAdmin, isLeaderOnly } from "@/lib/auth/permissions";
+import { setStaffFinanceTeam } from "@/lib/domain/teamFinance";
 import { createTeamExpense, deleteTeamExpense, updateTeamExpense, type TeamExpenseInput } from "@/lib/domain/teamExpenses";
 
 async function requireFinanceMember() {
@@ -26,5 +27,13 @@ export async function updateTeamExpenseAction(id: string, input: TeamExpenseInpu
 export async function deleteTeamExpenseAction(id: string) {
   const { membership } = await requireFinanceMember();
   await deleteTeamExpense(membership, id);
+  revalidatePath("/company/finance");
+}
+
+// 月給・手当など勤務に結びつかない人件費を入れるチームを、その月から変える（本部だけ）
+export async function setStaffFinanceTeamAction(staffUserId: string, fromMonth: string, target: string) {
+  const { membership } = await requireFinanceMember();
+  if (!isCompanyScopeAdmin(membership)) throw new Error("forbidden");
+  await setStaffFinanceTeam({ companyId: membership.companyId, staffUserId, fromMonth, target });
   revalidatePath("/company/finance");
 }
