@@ -12,3 +12,8 @@ export function formatQuantity(quantity: number, unit: string | null | undefined
   const n = Math.round(quantity * 100) / 100;
   return isQuantityUnit(unit) ? `${n}${QUANTITY_UNIT_LABEL[unit]}` : String(n);
 }
+
+// 月給・営業手当など、決まった額をそのまま払う行（単位なし・数量1）。数量・単価は出さずに金額だけ載せる
+export function isFixedAmountRow(row: { hours: number; unit?: string | null }) {
+  return !row.unit && row.hours === 1;
+}

@@ -1,5 +1,5 @@
 import { Document, Page, Text, View, StyleSheet, Font } from "@react-pdf/renderer";
-import { formatQuantity } from "@/lib/quantityUnit";
+import { formatQuantity, isFixedAmountRow } from "@/lib/quantityUnit";
 import type { DeductionItem } from "@/lib/domain/payroll";
 
 Font.register({
@@ -171,8 +171,8 @@ export function SalarySlipDocument({ data }: { data: SalarySlipPdfData }) {
           {data.lines.map((l, i) => (
             <View key={i} style={styles.tableRow}>
               <Text style={styles.tableColDescription}>{l.description}</Text>
-              <Text style={styles.tableColQty}>{formatQuantity(l.hours, l.unit)}</Text>
-              <Text style={styles.tableColRate}>{l.rate.toLocaleString()}円</Text>
+              <Text style={styles.tableColQty}>{isFixedAmountRow(l) ? "" : formatQuantity(l.hours, l.unit)}</Text>
+              <Text style={styles.tableColRate}>{isFixedAmountRow(l) ? "" : `${l.rate.toLocaleString()}円`}</Text>
               <Text style={styles.tableColAmount}>{l.amount.toLocaleString()}円</Text>
             </View>
           ))}

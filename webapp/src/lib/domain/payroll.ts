@@ -318,6 +318,8 @@ export function isOvertimeLine(l: { kind?: string }) {
 // 勤務ごとに自動で作り直す行（手当・キャンセル補償・残業）
 // ✕で外した自動の項目を覚えておくキー（手当・残業は勤務と内容ごと、月給は1つ、勤務から入る控除はその控除のid）
 export const MONTHLY_SALARY_KEY = "MONTHLY_SALARY";
+// 手で入れた月給の行（名前で見分ける）
+const MANUAL_MONTHLY_LINE = /月給|基本給/;
 export function extraLineKey(l: { kind?: string | null; shiftId?: string | null; description: string }) {
   return `${l.kind}|${l.shiftId ?? ""}|${l.description}`;
 }
@@ -749,7 +751,7 @@ export async function regenerateShiftLines(params: { companyId: string; staffUse
       }
     } else {
       const manual = await tx.salarySlipLine.findMany({ where: { salarySlipId: slip.id, kind: "CUSTOM", autoKey: null } });
-      const isSalaryName = (d: string) => /月給|基本給/.test(d);
+      const isSalaryName = (d: string) => MANUAL_MONTHLY_LINE.test(d);
       if (!manual.some((l) => isSalaryName(l.description) && l.amount !== 0)) {
         // 前の月から0円で引き継いだ「月給」の行は、自動の行に置き換える
         const zeroIds = manual.filter((l) => isSalaryName(l.description) && l.amount === 0).map((l) => l.id);
@@ -874,22 +876,36 @@ async function findPreviousSalarySlip(params: { companyId: string; staffUserId: 
   });
 }
 
-// 前月に手入力したカスタム項目（kind: CUSTOM）を、数量0で新しい月に
-// コピーしておく。毎月同じ項目を入れ直す手間を省くための引き継ぎで、
-// 不要なら翌月側で消せばよい（前月の行自体は変更しない）。
-async function carryOverCustomLines(salarySlipId: string, prevSlip: Awaited<ReturnType<typeof findPreviousSalarySlip>>) {
+// 前月に手入力したカスタム項目（kind: CUSTOM）を、前月と同じ数量・金額で新しい月に
+// コピーしておく（控除と同じく全額引き継ぐ。営業手当など毎月決まった額の手当がそのまま入る）。
+// その月に要らないものは✕で消すか数量を直す（前月の行自体は変更しない）。
+// 月給の契約の人の「月給」「基本給」は契約から自動で入るので引き継がない。
+async function carryOverCustomLines(
+  salarySlipId: string,
+  prevSlip: Awaited<ReturnType<typeof findPreviousSalarySlip>>,
+  opts: { monthlyContract: boolean },
+) {
   if (!prevSlip || prevSlip.lines.length === 0) return;
+  const lines = prevSlip.lines.filter((l) => !(opts.monthlyContract && MANUAL_MONTHLY_LINE.test(l.description)));
+  if (lines.length === 0) return;
 
   await prisma.salarySlipLine.createMany({
-    data: prevSlip.lines.map((l) => ({
+    data: lines.map((l) => ({
       salarySlipId,
       kind: "CUSTOM" as const,
       description: l.description,
-      hours: 0,
+      hours: l.hours,
       rate: l.rate,
-      amount: 0,
+      amount: l.amount,
     })),
   });
+}
+
+// 対象月の締めの時点の雇用契約が月給か
+async function isMonthlyContractAt(companyId: string, staffUserId: string, targetMonth: string) {
+  const { end } = await payrollPeriod(companyId, targetMonth);
+  const contract = pickContractForDate(await contractsWithWageVersions(companyId, staffUserId), new Date(end.getTime() - 24 * 3600e3));
+  return contract?.template.wageType === "MONTHLY";
 }
 
 export async function getOrCreateSalarySlip(params: {
@@ -933,7 +949,9 @@ export async function getOrCreateSalarySlip(params: {
         lineOrder: (prevSlip?.lineOrder ?? []) as never,
       },
     });
-    await carryOverCustomLines(slip.id, prevSlip);
+    await carryOverCustomLines(slip.id, prevSlip, {
+      monthlyContract: prevSlip ? await isMonthlyContractAt(params.companyId, params.staffUserId, params.targetMonth) : false,
+    });
   }
 
   const { unresolved, invoicedCount } = await regenerateShiftLines(params);
