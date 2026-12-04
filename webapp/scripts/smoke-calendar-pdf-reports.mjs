@@ -9,8 +9,8 @@ import { extractMagicLinkFromLog } from "./_lib/magicLinkAuth.mjs";
 // ・日付が過ぎたのに報告がまだのものは「（未報告）」付き（未定なら「未報告」）
 // ・今日以降で報告がまだのものは予定の時間のまま
 
-function log(label, ok) {
-  console.log(`${ok ? "OK  " : "FAIL"} ${label}`);
+function log(label, ok, detail) {
+  console.log(`${ok ? "OK  " : "FAIL"} ${label}${!ok && detail !== undefined ? ` — ${detail}` : ""}`);
   if (!ok) process.exitCode = 1;
 }
 function psql(sql) {
@@ -88,7 +88,7 @@ try {
   log("出勤の報告は報告の実際の時間（08:05〜15:20）", after("出勤太郎").includes("08:05〜15:20"));
   log("欠勤の報告は「欠勤」", after("欠勤花子").includes("欠勤"));
   log("取消の報告は「取消」", after("取消次郎").includes("取消"));
-  log("過去で報告がまだなら「（未報告）」付き", after("未報告三郎").includes("09:00〜17:00（未報告）"));
+  log("過去で報告がまだなら「（未報告）」付き", after("未報告三郎").includes("09:00〜17:00（未報告）"), after("未報告三郎"));
   log("過去で時間未定のまま報告がまだなら「未報告」", after("未報告未定子").includes("未報告") && !after("未報告未定子").includes("未定 "));
   log("シフト表の上に合計（件数・人数）が出る", /合計 ?5件・5人/.test(past));
 
@@ -101,6 +101,10 @@ try {
   const actual = (await pdfText(await actualRes.body())).replace(/\s+/g, " ");
   log("実績表のタイトルは「実績表」", actual.includes("実績表"));
   log("実績表に承認済みの出勤が実際の時間で載る", actual.includes("出勤太郎") && actual.includes("08:05〜15:20"));
+  {
+    const row = actual.slice(actual.indexOf("出勤太郎"), actual.indexOf("出勤太郎") + 40);
+    log("絞り込みなしの実績表は「スタッフ／時間／業務内容／依頼主」の4列", row.includes("08:05〜15:20") && row.includes("確認") && row.includes("自社"), row);
+  }
   log("実績表にキャンセル料のある取消が載る", actual.includes("料金五郎") && actual.includes("キャンセル") && !actual.includes("取消（キャンセル料あり）"));
   log(
     "実績表に欠勤・料金なしの取消・未報告は載らない",

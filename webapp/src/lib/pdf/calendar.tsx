@@ -42,6 +42,11 @@ const styles = StyleSheet.create({
   colStaff: { width: "40%" },
   colTime: { width: "30%" },
   colSource: { width: "30%" },
+  // 4列（スタッフ／時間／業務内容／依頼主）の時
+  colStaff4: { width: "22%", paddingRight: 4 },
+  colTime4: { width: "30%", paddingRight: 4 },
+  colTask4: { width: "20%", paddingRight: 4 },
+  colSource4: { width: "28%" },
   empty: { color: "#6b7d76", paddingVertical: 20, textAlign: "center" },
 });
 
@@ -80,7 +85,8 @@ export type CalendarPdfData = {
   title?: string;
   shifts: CalendarPdfShift[];
   // 依頼主/派遣会社で絞り込んでいる時は、全行が同じ勤務先になり冗長な
-  // ため、代わりに業務内容を出す方が参考になる（chat相談で決定）。
+  // ため、勤務先の代わりに業務内容を出す（スタッフ／時間／業務内容の3列）。
+  // それ以外（チームで絞り込み・絞り込みなし）は「スタッフ／時間／業務内容／依頼主」の4列
   thirdColumn?: "workplace" | "task";
   // 一覧の下に出す注記
   note?: string;
@@ -156,15 +162,22 @@ export function CalendarPdfDocument({ data }: { data: CalendarPdfData }) {
                 </Text>
                 <Text>{byDate.get(date)!.length}件</Text>
               </View>
-              {byDate.get(date)!.map((s, i) => (
-                <View key={i} style={styles.row}>
-                  <Text style={styles.colStaff}>{s.staffName}</Text>
-                  <Text style={styles.colTime}>{timeLabel(s, data.issuedAt)}</Text>
-                  <Text style={styles.colSource}>
-                    {s.cancelled && data.thirdColumn === "task" ? "" : data.thirdColumn === "task" ? (s.taskName ?? "―") : (s.clientName ?? "自社")}
-                  </Text>
-                </View>
-              ))}
+              {byDate.get(date)!.map((s, i) =>
+                data.thirdColumn === "task" ? (
+                  <View key={i} style={styles.row}>
+                    <Text style={styles.colStaff}>{s.staffName}</Text>
+                    <Text style={styles.colTime}>{timeLabel(s, data.issuedAt)}</Text>
+                    <Text style={styles.colSource}>{s.cancelled ? "" : (s.taskName ?? "―")}</Text>
+                  </View>
+                ) : (
+                  <View key={i} style={styles.row}>
+                    <Text style={styles.colStaff4}>{s.staffName}</Text>
+                    <Text style={styles.colTime4}>{timeLabel(s, data.issuedAt)}</Text>
+                    <Text style={styles.colTask4}>{s.cancelled ? "" : (s.taskName ?? "―")}</Text>
+                    <Text style={styles.colSource4}>{s.clientName ?? "自社"}</Text>
+                  </View>
+                ),
+              )}
             </View>
           );
         })}
