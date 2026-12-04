@@ -13,6 +13,7 @@ type Notice = {
   body: string;
   attachments: NoteAttachmentView[];
   edited: boolean;
+  pinned: boolean;
   createdAt: string;
   read: boolean;
 };
@@ -24,6 +25,7 @@ function formatDate(iso: string) {
 
 // スタッフの「お知らせ」。会社名・タイトル・掲載日を新しい順に並べ、未読は太字。
 // 押すと本文と添付が開いて既読になる。会社で絞り込み、すべて既読にもできる。
+// 会社が「固定して残す」にしたお知らせ（ルール・手順などの資料）は、いちばん上に出し続ける。
 export function StaffNoticesList({ notices, initialOpenId }: { notices: Notice[]; initialOpenId: string | null }) {
   const [, startTransition] = useTransition();
   const [companyId, setCompanyId] = useState("");
@@ -46,7 +48,8 @@ export function StaffNoticesList({ notices, initialOpenId }: { notices: Notice[]
     for (const n of notices) map.set(n.companyId, n.companyName);
     return [...map.entries()].map(([id, name]) => ({ id, name }));
   }, [notices]);
-  const visible = notices.filter((n) => !companyId || n.companyId === companyId);
+  const filtered = notices.filter((n) => !companyId || n.companyId === companyId);
+  const visible = [...filtered.filter((n) => n.pinned), ...filtered.filter((n) => !n.pinned)];
   const unreadCount = visible.filter((n) => !readIds.has(n.id)).length;
 
   function open(n: Notice) {
@@ -104,7 +107,7 @@ export function StaffNoticesList({ notices, initialOpenId }: { notices: Notice[]
             const unread = !readIds.has(n.id);
             const isOpen = openId === n.id;
             return (
-              <li key={n.id}>
+              <li key={n.id} className={n.pinned ? "bg-accent/5" : undefined}>
                 <button type="button" onClick={() => open(n)} aria-expanded={isOpen} className="flex w-full flex-col gap-0.5 px-4 py-3 text-left">
                   <span className="flex items-center justify-between gap-2 text-xs text-muted">
                     <span className="min-w-0 truncate">{n.companyName}</span>
@@ -112,6 +115,7 @@ export function StaffNoticesList({ notices, initialOpenId }: { notices: Notice[]
                   </span>
                   <span className={`flex items-center gap-1.5 text-sm ${unread ? "font-bold text-foreground" : "text-foreground/80"}`}>
                     {unread ? <span aria-label="未読" className="h-2 w-2 shrink-0 rounded-full bg-red-600" /> : null}
+                    {n.pinned ? <span className="shrink-0 text-xs" aria-label="固定">📌</span> : null}
                     <span className="min-w-0 break-words">{n.title}</span>
                   </span>
                 </button>

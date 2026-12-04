@@ -12,10 +12,28 @@ import { noteAttachmentView, type NoteAttachmentInput } from "@/lib/noteAttachme
 // ・OWN        自社スタッフのみ（派遣会社から来ている人を除く）
 // ・TEAMS      選んだチームのメンバー
 // ・INDIVIDUAL 個別に選んだスタッフ
+// ・MANAGERS   管理者だけ＝本部の管理者・編集者とチームのマネージャー（管理職のルールなど）。
+//              スタッフのお知らせには入れず、ダッシュボードのお知らせで読む（プッシュ通知は届く）
+// 固定（pinned）にすると、会社側の一覧とスタッフのお知らせのいちばん上に出し続ける（資料として残す）。
 // 自社スタッフ＝スタッフ・兼務の管理者（仮アカウントは除く）。派遣スタッフ＝派遣会社から
 // 自社に配属されているスタッフと、所属タグ（TeeRAを使っていない派遣会社）の付いたスタッフ。
-export type AnnouncementAudience = "ALL" | "OWN" | "TEAMS" | "INDIVIDUAL";
-export const ANNOUNCEMENT_AUDIENCES: AnnouncementAudience[] = ["ALL", "OWN", "TEAMS", "INDIVIDUAL"];
+export type AnnouncementAudience = "ALL" | "OWN" | "TEAMS" | "INDIVIDUAL" | "MANAGERS";
+export const ANNOUNCEMENT_AUDIENCES: AnnouncementAudience[] = ["ALL", "OWN", "TEAMS", "INDIVIDUAL", "MANAGERS"];
+
+// 「管理者だけ」の宛先：本部の管理者・編集者と、どこかのチームのマネージャー
+export async function listManagerRecipientIds(companyId: string) {
+  const [admins, managers] = await Promise.all([
+    prisma.companyMembership.findMany({
+      where: { companyId, role: { in: ["COMPANY_ADMIN", "COMPANY_EDITOR"] }, user: { isProxy: false } },
+      select: { userId: true },
+    }),
+    prisma.teamMembership.findMany({
+      where: { role: "TEAM_MANAGER", team: { companyId } },
+      select: { userId: true },
+    }),
+  ]);
+  return [...new Set([...admins, ...managers].map((m) => m.userId))];
+}
 
 // 宛先の候補（個別に選ぶとき・宛先の判定に使う）
 export async function listAnnouncementCandidates(companyId: string) {
@@ -77,13 +95,15 @@ export async function createCompanyAnnouncement(params: {
   body: string;
   attachments: NoteAttachmentInput[];
   createdByUserId: string;
+  pinned?: boolean;
 }) {
   const title = params.title.trim();
   const body = params.body.trim();
   if (!title) throw new Error("title_required");
   const attachments = validateNoteAttachments(params.attachments);
 
-  const recipientIds = await listAnnouncementRecipientIds(params);
+  const forManagers = params.audience === "MANAGERS";
+  const recipientIds = forManagers ? await listManagerRecipientIds(params.companyId) : await listAnnouncementRecipientIds(params);
   if (recipientIds.length === 0) throw new Error("no_recipients");
   const announcement = await prisma.$transaction(async (tx) => {
     const created = await tx.companyAnnouncement.create({
@@ -95,10 +115,12 @@ export async function createCompanyAnnouncement(params: {
         title,
         body,
         pushed: true,
+        pinned: Boolean(params.pinned),
         createdByUserId: params.createdByUserId,
         attachments: { create: attachments },
       },
     });
+    if (forManagers) return created;
     await tx.staffNotice.createMany({
       data: recipientIds.map((staffUserId) => ({
         companyId: params.companyId,
@@ -111,7 +133,13 @@ export async function createCompanyAnnouncement(params: {
   });
 
   const company = await prisma.company.findUniqueOrThrow({ where: { id: params.companyId }, select: { name: true } });
-  await sendPushToUsers(recipientIds, { title: `${company.name}からのお知らせ`, body: title, url: "/staff/notices" });
+  // 管理者だけのお知らせは、出した本人には通知しない
+  const pushIds = forManagers ? recipientIds.filter((id) => id !== params.createdByUserId) : recipientIds;
+  await sendPushToUsers(pushIds, {
+    title: `${company.name}からのお知らせ`,
+    body: title,
+    url: forManagers ? "/company?announce=list" : "/staff/notices",
+  });
   return { announcement, recipientCount: recipientIds.length };
 }
 
@@ -123,6 +151,7 @@ export async function updateCompanyAnnouncement(params: {
   title: string;
   body: string;
   attachments: NoteAttachmentInput[];
+  pinned?: boolean;
 }) {
   const title = params.title.trim();
   const body = params.body.trim();
@@ -140,7 +169,7 @@ export async function updateCompanyAnnouncement(params: {
   await prisma.$transaction([
     prisma.companyAnnouncement.update({
       where: { id: current.id },
-      data: { title, body, editedAt: new Date() },
+      data: { title, body, editedAt: new Date(), ...(params.pinned === undefined ? {} : { pinned: params.pinned }) },
     }),
     prisma.staffNotice.updateMany({
       where: { companyAnnouncementId: current.id },
@@ -157,15 +186,17 @@ const AUDIENCE_LABEL: Record<string, string> = {
   OWN: "自社スタッフのみ",
   TEAMS: "チーム",
   INDIVIDUAL: "個別",
+  MANAGERS: "管理者だけ",
 };
 
-// 会社側の一覧（新しい順）。teamIdsは見る人がマネージャーのとき、そのチーム宛ての分だけに絞る
+// 会社側の一覧（固定を先に、あとは新しい順）。restrictToTeamIdsは見る人がマネージャーのとき、
+// そのチーム宛ての分と「管理者だけ」の分だけに絞る（管理者だけの分はマネージャーは読むだけ）
 export async function listCompanyAnnouncements(companyId: string, restrictToTeamIds?: string[] | null) {
   const [rows, teams] = await Promise.all([
     prisma.companyAnnouncement.findMany({
       where: { companyId },
       include: { attachments: { orderBy: { createdAt: "asc" } }, notices: { select: { staffUserId: true } } },
-      orderBy: { createdAt: "desc" },
+      orderBy: [{ pinned: "desc" }, { createdAt: "desc" }],
       take: 50,
     }),
     prisma.team.findMany({ where: { companyId }, select: { id: true, name: true } }),
@@ -174,6 +205,7 @@ export async function listCompanyAnnouncements(companyId: string, restrictToTeam
   return rows
     .filter((r) => {
       if (!restrictToTeamIds) return true;
+      if (r.audience === "MANAGERS") return true;
       const ids = (r.teamIds as string[]) ?? [];
       return r.audience === "TEAMS" && ids.length > 0 && ids.every((id) => restrictToTeamIds.includes(id));
     })
@@ -184,6 +216,8 @@ export async function listCompanyAnnouncements(companyId: string, restrictToTeam
           ? ids.map((id) => teamName.get(id) ?? "削除したチーム").join("・")
           : r.audience === "INDIVIDUAL"
             ? `個別（${r.notices.length}人）`
+            : r.audience === "MANAGERS"
+              ? "管理者だけ（本部・マネージャー）"
             : (AUDIENCE_LABEL[r.audience] ?? "全スタッフ");
       return {
         id: r.id,
@@ -192,6 +226,9 @@ export async function listCompanyAnnouncements(companyId: string, restrictToTeam
         audienceLabel,
         createdAt: r.createdAt.toISOString(),
         edited: Boolean(r.editedAt),
+        pinned: r.pinned,
+        // マネージャーが直せるのは自分のチーム宛ての分だけ
+        canEdit: !restrictToTeamIds || r.audience === "TEAMS",
         attachments: r.attachments.map((a) => ({
           url: a.url,
           fileName: a.fileName,

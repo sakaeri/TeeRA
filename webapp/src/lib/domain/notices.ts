@@ -39,6 +39,7 @@ export async function listAllStaffNotices(staffUserId: string, options: { take?:
       body: a ? a.body : plainBody,
       attachments: a ? a.attachments.map((x) => noteAttachmentView(x)) : [],
       edited: Boolean(a?.editedAt),
+      pinned: Boolean(a?.pinned),
       createdAt: n.createdAt.toISOString(),
       read: Boolean(n.readAt),
     };

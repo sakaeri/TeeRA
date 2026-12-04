@@ -926,6 +926,7 @@ export async function createCompanyAnnouncementAction(input: {
   teamIds: string[];
   staffUserIds: string[];
   attachments: NoteAttachmentInput[];
+  pinned?: boolean;
 }) {
   const audience = ANNOUNCEMENT_AUDIENCES.includes(input.audience) ? input.audience : "ALL";
   const teamIds = Array.isArray(input.teamIds) ? input.teamIds.map(String) : [];
@@ -944,6 +945,7 @@ export async function createCompanyAnnouncementAction(input: {
     body: String(input.body ?? ""),
     attachments: Array.isArray(input.attachments) ? input.attachments : [],
     createdByUserId: userId,
+    pinned: input.pinned === true,
   });
   revalidatePath("/company");
   return { recipientCount: result.recipientCount };
@@ -960,7 +962,7 @@ async function assertCanEditAnnouncement(announcementId: string) {
 
 export async function updateCompanyAnnouncementAction(
   announcementId: string,
-  input: { title: string; body: string; attachments: NoteAttachmentInput[] },
+  input: { title: string; body: string; attachments: NoteAttachmentInput[]; pinned?: boolean },
 ) {
   const { membership } = await assertCanEditAnnouncement(announcementId);
   await updateCompanyAnnouncement({
@@ -969,6 +971,7 @@ export async function updateCompanyAnnouncementAction(
     title: String(input.title ?? ""),
     body: String(input.body ?? ""),
     attachments: Array.isArray(input.attachments) ? input.attachments : [],
+    pinned: typeof input.pinned === "boolean" ? input.pinned : undefined,
   });
   revalidatePath("/company");
 }

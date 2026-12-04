@@ -82,9 +82,9 @@ export default async function CompanyDashboardPage({ searchParams }: PageProps<"
   const duePaidLeaveGrants = dashboardData.duePaidLeaveGrants;
 
   const currentUserName = audience.find((a) => a.userId === userId)?.name ?? "";
-  // 「お知らせを作成」（?announce=1）からはお知らせのタブを開く
+  // 「お知らせを作成」（?announce=1）と、管理者だけのお知らせの通知（?announce=list）からはお知らせのタブを開く
   const initialTab =
-    open === "promoOrders" ? ("promoOrders" as const) : sp.announce === "1" ? ("announcements" as const) : undefined;
+    open === "promoOrders" ? ("promoOrders" as const) : sp.announce === "1" || sp.announce === "list" ? ("announcements" as const) : undefined;
   // "expiring"は契約満了間近ポップアップが契約書未確認ポップアップに統合
   // される前の旧リンク（やることリストの履歴等）向けの後方互換。
   const initialOpenPopup =
