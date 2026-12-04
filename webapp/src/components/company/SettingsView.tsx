@@ -771,41 +771,22 @@ function HowToSection() {
             <thead>
               <tr className="border-b border-border text-left text-muted">
                 <th className="py-2 pr-4 font-semibold">役職</th>
-                <th className="py-2 pr-4 font-semibold">シフト作成・管理</th>
-                <th className="py-2 pr-4 font-semibold">給与計算・請求書・契約書</th>
-                <th className="py-2 pr-4 font-semibold">スタッフ・取引先の追加</th>
-                <th className="py-2 font-semibold">会社全体の設定</th>
+                {PERMISSION_LABELS.map((label) => (
+                  <th key={label} className="py-2 pr-4 font-semibold last:pr-0">{label}</th>
+                ))}
               </tr>
             </thead>
             <tbody>
-              <tr className="border-b border-border/60">
-                <td className="py-2 pr-4 font-semibold text-primary">本部管理者</td>
-                <td className="py-2 pr-4">○（全社）</td>
-                <td className="py-2 pr-4">○（全社）</td>
-                <td className="py-2 pr-4">○（スタッフ・取引先・派遣会社とも）</td>
-                <td className="py-2">○</td>
-              </tr>
-              <tr className="border-b border-border/60">
-                <td className="py-2 pr-4 font-semibold text-primary">チームマネージャー</td>
-                <td className="py-2 pr-4">○（自チーム内）</td>
-                <td className="py-2 pr-4">○（自チーム内）</td>
-                <td className="py-2 pr-4">○（スタッフのみ、自チームに追加）</td>
-                <td className="py-2">✕</td>
-              </tr>
-              <tr className="border-b border-border/60">
-                <td className="py-2 pr-4 font-semibold text-primary">チームリーダー</td>
-                <td className="py-2 pr-4">○（自チーム内）</td>
-                <td className="py-2 pr-4">✕（閲覧も不可）</td>
-                <td className="py-2 pr-4">✕</td>
-                <td className="py-2">✕</td>
-              </tr>
-              <tr>
-                <td className="py-2 pr-4 font-semibold text-primary">スタッフ</td>
-                <td className="py-2 pr-4">自分のシフト提出のみ</td>
-                <td className="py-2 pr-4">✕</td>
-                <td className="py-2 pr-4">✕</td>
-                <td className="py-2">✕</td>
-              </tr>
+              {ROLE_PERMISSIONS.map((r) => (
+                <tr key={r.role} className="border-b border-border/60 last:border-b-0">
+                  <td className="py-2 pr-4 font-semibold text-primary">{r.role}</td>
+                  {r.items.map(([mark, scope], i) => (
+                    <td key={PERMISSION_LABELS[i]} className="py-2 pr-4 last:pr-0">
+                      <PermissionValue mark={mark} scope={scope} />
+                    </td>
+                  ))}
+                </tr>
+              ))}
             </tbody>
           </table>
         </div>
@@ -825,16 +806,14 @@ function HowToSection() {
 // printPageBreak: 使い方マニュアルを印刷した時、この項目から新しいページに
 // する（1ページ3項目に固定するため、④⑦⑩⑬⑯⑲と㉑（通知の一覧・権限表・ホーム画面追加を同じページに）の前で改ページ）。
 // 権限ごとの機能（印刷したマニュアルの表と同じ内容）。ポップアップでは役職を選ぶと、その役職の分だけを出す
-const ROLE_PERMISSIONS: { role: string; tab: string; items: [string, string][]; notes?: string[] }[] = [
+type PermissionMark = "○" | "△" | "✕";
+const PERMISSION_LABELS = ["シフト作成・管理", "給与計算・請求書・契約書", "スタッフの追加", "取引先・派遣会社の追加", "会社全体の設定"] as const;
+// items は PERMISSION_LABELS と同じ順。[記号, 範囲（小さく添える）]
+const ROLE_PERMISSIONS: { role: string; tab: string; items: [PermissionMark, string?][]; notes?: string[] }[] = [
   {
     role: "本部管理者",
     tab: "本部管理者",
-    items: [
-      ["シフト作成・管理", "○（全社）"],
-      ["給与計算・請求書・契約書", "○（全社）"],
-      ["スタッフ・取引先の追加", "○（スタッフ・取引先・派遣会社とも）"],
-      ["会社全体の設定", "○"],
-    ],
+    items: [["○", "全社"], ["○", "全社"], ["○", "全社"], ["○"], ["○"]],
     notes: [
       "本部管理者を全員外す操作（最後の1人の降格・削除など）はできません。",
       "取引先・派遣会社の新規作成は本部管理者のみ行えます。仮アカウントを作成する際にチームを指定すれば、作成後すぐにそのチームに紐付けられます。",
@@ -843,34 +822,29 @@ const ROLE_PERMISSIONS: { role: string; tab: string; items: [string, string][]; 
   {
     role: "チームマネージャー",
     tab: "マネージャー",
-    items: [
-      ["シフト作成・管理", "○（自チーム内）"],
-      ["給与計算・請求書・契約書", "○（自チーム内）"],
-      ["スタッフ・取引先の追加", "○（スタッフのみ、自チームに追加）"],
-      ["会社全体の設定", "✕"],
-    ],
+    items: [["○", "自チーム"], ["○", "自チーム"], ["○", "自チーム"], ["✕"], ["✕"]],
   },
   {
     role: "チームリーダー",
     tab: "リーダー",
-    items: [
-      ["シフト作成・管理", "○（自チーム内）"],
-      ["給与計算・請求書・契約書", "✕（閲覧も不可）"],
-      ["スタッフ・取引先の追加", "✕"],
-      ["会社全体の設定", "✕"],
-    ],
+    items: [["○", "自チーム"], ["✕", "閲覧も不可"], ["✕"], ["✕"], ["✕"]],
   },
   {
     role: "スタッフ",
     tab: "スタッフ",
-    items: [
-      ["シフト作成・管理", "自分のシフト提出のみ"],
-      ["給与計算・請求書・契約書", "✕"],
-      ["スタッフ・取引先の追加", "✕"],
-      ["会社全体の設定", "✕"],
-    ],
+    items: [["△", "自分のシフト提出のみ"], ["✕"], ["✕"], ["✕"], ["✕"]],
   },
 ];
+
+// ○✕を大きく、範囲は横に小さく
+function PermissionValue({ mark, scope }: { mark: PermissionMark; scope?: string }) {
+  return (
+    <span className="inline-flex items-baseline gap-1.5 whitespace-nowrap">
+      <span className={`text-base font-bold leading-none print:text-[11px] ${mark === "✕" ? "text-muted" : "text-primary"}`}>{mark}</span>
+      {scope ? <span className="text-xs text-muted print:text-[9px]">{scope}</span> : null}
+    </span>
+  );
+}
 
 function RolePermissionsTabs() {
   const [role, setRole] = useState(ROLE_PERMISSIONS[0].role);
@@ -894,10 +868,12 @@ function RolePermissionsTabs() {
         ))}
       </div>
       <dl className="divide-y divide-border/60 rounded-lg border border-border text-sm">
-        {current.items.map(([label, value]) => (
-          <div key={label} className="flex items-start justify-between gap-3 px-3 py-2">
-            <dt className="shrink-0 text-muted">{label}</dt>
-            <dd className="text-right font-semibold text-primary">{value}</dd>
+        {current.items.map(([mark, scope], i) => (
+          <div key={PERMISSION_LABELS[i]} className="flex items-center justify-between gap-3 px-3 py-2">
+            <dt className="text-muted">{PERMISSION_LABELS[i]}</dt>
+            <dd>
+              <PermissionValue mark={mark} scope={scope} />
+            </dd>
           </div>
         ))}
       </dl>
