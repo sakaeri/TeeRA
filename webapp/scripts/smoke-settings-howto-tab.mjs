@@ -35,7 +35,7 @@ try {
   await page.getByRole("button", { name: "権限ごとの機能" }).click();
   const roles = page.getByTestId("role-permissions");
   log("権限ごとの機能はポップアップ（最初は本部管理者）", (await roles.innerText()).includes("○（全社）"));
-  await roles.getByRole("tab", { name: "チームリーダー" }).click();
+  await roles.getByRole("tab", { name: "リーダー" }).click();
   const leaderText = await roles.innerText();
   log("役職を押すとその役職の分だけ出る", leaderText.includes("✕（閲覧も不可）") && !leaderText.includes("○（全社）"));
   await page.getByRole("dialog").getByRole("button", { name: "閉じる" }).click();

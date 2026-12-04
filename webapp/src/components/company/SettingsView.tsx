@@ -387,11 +387,12 @@ function HowToSection() {
       <h1 className="hidden font-serif-jp text-lg font-bold text-primary print:mb-2 print:block">TeeRA 使い方マニュアル</h1>
       {/* 上のボタンと項目のメニュー（印刷には出さない） */}
       <div className="print-hide flex flex-col gap-4">
-        <div className="flex flex-wrap gap-2">
+        {/* スマホでは「印刷」で1行、「権限」「ホーム」を半分ずつで1行 */}
+        <div className="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap">
           <button
             type="button"
             onClick={printManual}
-            className="rounded-lg bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground"
+            className="col-span-2 rounded-lg bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground"
           >
             🖨 使い方マニュアルを印刷する
           </button>
@@ -824,9 +825,10 @@ function HowToSection() {
 // printPageBreak: 使い方マニュアルを印刷した時、この項目から新しいページに
 // する（1ページ3項目に固定するため、④⑦⑩⑬⑯⑲と㉑（通知の一覧・権限表・ホーム画面追加を同じページに）の前で改ページ）。
 // 権限ごとの機能（印刷したマニュアルの表と同じ内容）。ポップアップでは役職を選ぶと、その役職の分だけを出す
-const ROLE_PERMISSIONS: { role: string; items: [string, string][]; notes?: string[] }[] = [
+const ROLE_PERMISSIONS: { role: string; tab: string; items: [string, string][]; notes?: string[] }[] = [
   {
     role: "本部管理者",
+    tab: "本部管理者",
     items: [
       ["シフト作成・管理", "○（全社）"],
       ["給与計算・請求書・契約書", "○（全社）"],
@@ -840,6 +842,7 @@ const ROLE_PERMISSIONS: { role: string; items: [string, string][]; notes?: strin
   },
   {
     role: "チームマネージャー",
+    tab: "マネージャー",
     items: [
       ["シフト作成・管理", "○（自チーム内）"],
       ["給与計算・請求書・契約書", "○（自チーム内）"],
@@ -849,6 +852,7 @@ const ROLE_PERMISSIONS: { role: string; items: [string, string][]; notes?: strin
   },
   {
     role: "チームリーダー",
+    tab: "リーダー",
     items: [
       ["シフト作成・管理", "○（自チーム内）"],
       ["給与計算・請求書・契約書", "✕（閲覧も不可）"],
@@ -858,6 +862,7 @@ const ROLE_PERMISSIONS: { role: string; items: [string, string][]; notes?: strin
   },
   {
     role: "スタッフ",
+    tab: "スタッフ",
     items: [
       ["シフト作成・管理", "自分のシフト提出のみ"],
       ["給与計算・請求書・契約書", "✕"],
@@ -872,7 +877,7 @@ function RolePermissionsTabs() {
   const current = ROLE_PERMISSIONS.find((r) => r.role === role) ?? ROLE_PERMISSIONS[0];
   return (
     <div data-testid="role-permissions">
-      <div role="tablist" className="mb-3 flex flex-wrap gap-1.5">
+      <div role="tablist" className="mb-3 grid grid-cols-4 gap-1.5">
         {ROLE_PERMISSIONS.map((r) => (
           <button
             key={r.role}
@@ -880,9 +885,9 @@ function RolePermissionsTabs() {
             role="tab"
             aria-selected={r.role === role}
             onClick={() => setRole(r.role)}
-            className={`rounded-full px-3 py-1.5 text-xs font-semibold ${r.role === role ? "bg-primary text-primary-foreground" : "border border-border bg-white text-primary"}`}
+            className={`whitespace-nowrap rounded-full px-1 py-1.5 text-xs font-semibold ${r.role === role ? "bg-primary text-primary-foreground" : "border border-border bg-white text-primary"}`}
           >
-            {r.role}
+            {r.tab}
           </button>
         ))}
       </div>
