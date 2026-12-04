@@ -62,6 +62,7 @@ try {
     `insert into "SalarySlip" (id, "companyId", "staffUserId", "targetMonth", status, deductions, "createdAt", "updatedAt") values (gen_random_uuid()::text, '${companyId}', '${staffId}', '${prev}', 'DRAFT', jsonb_build_array(jsonb_build_object('id','fixed-0','label','社会保険料','amount',30000), jsonb_build_object('id','fixed-3','label','所得税','amount',5000)), now(), now()) returning id;`,
   );
   psql(`insert into "SalarySlipLine" (id, "salarySlipId", kind, description, hours, rate, amount) values (gen_random_uuid()::text, '${prevSlip}', 'CUSTOM', '月給', 1, 250000, 250000);`);
+  psql(`insert into "SalarySlipLine" (id, "salarySlipId", kind, description, hours, rate, amount) values (gen_random_uuid()::text, '${prevSlip}', 'CUSTOM', '営業手当', 1, 80000, 80000);`);
 
   // 今月：依頼主の勤務1件（手当・食堂利用つき）
   const s = psql(
@@ -79,6 +80,10 @@ try {
     // 「まとめる」の表示では、行の▽を開くと✕が出る
     while ((await admin.getByText("▽1件ずつ").count()) > 0) await admin.getByText("▽1件ずつ").first().click();
   };
+  await admin.goto(`http://localhost:3000/company/payroll?month=${month}&staff=${staffId}`);
+  await admin.getByText("勤務内訳").first().waitFor({ timeout: 20000 });
+  const salaryRow = (await admin.getByTestId("salary-line-group-label").filter({ hasText: /^月給$/ }).locator("xpath=..").innerText()).replace(/\s+/g, "");
+  log("月給の行は「1×250,000円」と出さず金額だけ", !salaryRow.includes("×"), salaryRow);
   await open();
   const slipId = psql(`select id from "SalarySlip" where "staffUserId"='${staffId}' and "targetMonth"='${month}';`);
   const lines = () => psql(`select coalesce(string_agg(description||':'||amount, ',' order by description), '') from "SalarySlipLine" where "salarySlipId"='${slipId}';`);
@@ -87,6 +92,8 @@ try {
   log("勤務ごとの行は入らず、手当は入る", !first.includes("勤務") && first.includes("帯同手当:1000"), first);
   log("月給の人の勤務には単価未設定の案内を出さない", !(await admin.locator("body").innerText()).includes("単価が決まらず"));
   log("勤務から入る控除（食堂利用）が入る", (await admin.getByTestId("auto-deduction").count()) === 1);
+  log("手で入れた手当（営業手当）は前の月の金額のまま引き継ぐ", first.includes("営業手当:80000"), first);
+  log("手で入れた「月給」は引き継がず、契約の月給の行だけ", (first.match(/月給:/g) ?? []).length === 1, first);
 
   // ✕で消す：手当・食堂利用・所得税
   await admin.getByRole("button", { name: new RegExp("帯同手当を消す") }).click();

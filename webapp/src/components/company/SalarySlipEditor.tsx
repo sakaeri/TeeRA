@@ -5,6 +5,7 @@ import { MonthCancellations, type MonthCancellation } from "@/components/company
 import { RateFixList } from "@/components/company/RateFixList";
 import { PdfLink } from "@/components/PdfLink";
 import { applyLineOrder } from "@/lib/invoiceLineGrouping";
+import { isFixedAmountRow } from "@/lib/quantityUnit";
 import { useEffect, useState, useTransition } from "react";
 import {
   addCustomLineAction,
@@ -1176,10 +1177,13 @@ function SalaryLineGroups({
                   <span className="block text-sm font-semibold" data-testid="salary-line-group-label">
                     {g.description}
                   </span>
-                  <span className="block text-xs text-muted">
-                    {g.hours}
-                    {unitLabel(g.unit)} × {g.rate.toLocaleString()}円・{members.length}件
-                  </span>
+                  {/* 月給・営業手当など決まった額の行（数量1）は「1 × 150,000円」と出さず、金額だけにする */}
+                  {isFixedAmountRow(g) && members.length === 1 ? null : (
+                    <span className="block text-xs text-muted">
+                      {g.hours}
+                      {unitLabel(g.unit)} × {g.rate.toLocaleString()}円・{members.length}件
+                    </span>
+                  )}
                 </span>
                 <span className="shrink-0 text-sm font-semibold">{g.amount.toLocaleString()}円</span>
                 <span className="shrink-0 text-xs text-muted">{open ? "▲閉じる" : "▽1件ずつ"}</span>
