@@ -428,7 +428,7 @@ function HowToSection() {
           <div
             role="dialog"
             aria-label={popup === "roles" ? "権限ごとの機能" : "ホーム画面に追加"}
-            className="max-h-[85vh] w-full max-w-md overflow-y-auto rounded-2xl bg-white p-5 shadow-lg"
+            className={`max-h-[85vh] w-full overflow-y-auto rounded-2xl bg-white p-5 shadow-lg ${popup === "roles" ? "max-w-xl" : "max-w-md"}`}
             onClick={(e) => e.stopPropagation()}
           >
             <div className="mb-3 flex items-center justify-between">
@@ -877,7 +877,7 @@ function RolePermissionsTabs() {
   const current = ROLE_PERMISSIONS.find((r) => r.role === role) ?? ROLE_PERMISSIONS[0];
   return (
     <div data-testid="role-permissions">
-      <div role="tablist" className="mb-3 grid grid-cols-4 gap-1.5 sm:flex sm:flex-wrap">
+      <div role="tablist" className="mb-3 grid grid-cols-4 gap-1.5">
         {ROLE_PERMISSIONS.map((r) => (
           <button
             key={r.role}
@@ -885,7 +885,7 @@ function RolePermissionsTabs() {
             role="tab"
             aria-selected={r.role === role}
             onClick={() => setRole(r.role)}
-            className={`whitespace-nowrap rounded-full px-1 py-1.5 sm:px-3 text-xs font-semibold ${r.role === role ? "bg-primary text-primary-foreground" : "border border-border bg-white text-primary"}`}
+            className={`whitespace-nowrap rounded-full px-1 py-1.5 sm:px-2 text-xs font-semibold ${r.role === role ? "bg-primary text-primary-foreground" : "border border-border bg-white text-primary"}`}
           >
             {/* スマホは短い名前、PCは正式な名前 */}
             <span className="sm:hidden">{r.tab}</span>
