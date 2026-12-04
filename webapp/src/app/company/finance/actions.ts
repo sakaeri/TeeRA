@@ -1,6 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { normalizeFiscalStartMonth } from "@/lib/fiscalYear";
 import { prisma } from "@/lib/prisma";
 import { requireCompanyAdminOrEditor } from "@/lib/auth/session";
 import { isCompanyScopeAdmin, isLeaderOnly } from "@/lib/auth/permissions";
@@ -80,5 +81,13 @@ export async function setFinanceSocialInsuranceAction(enabled: boolean) {
   const { membership } = await requireFinanceMember();
   if (!isCompanyScopeAdmin(membership)) throw new Error("forbidden");
   await prisma.company.update({ where: { id: membership.companyId }, data: { financeEmployerSocialInsurance: enabled === true } });
+  revalidatePath("/company/finance");
+}
+
+// 収支の「年間」の年度初めの月（本部の管理者だけ）
+export async function setFinanceFiscalStartMonthAction(month: number) {
+  const { membership } = await requireFinanceMember();
+  if (!isCompanyScopeAdmin(membership)) throw new Error("forbidden");
+  await prisma.company.update({ where: { id: membership.companyId }, data: { financeFiscalStartMonth: normalizeFiscalStartMonth(month) } });
   revalidatePath("/company/finance");
 }

@@ -1,4 +1,5 @@
 import "server-only";
+import { fiscalYearMonths } from "@/lib/fiscalYear";
 import { prisma } from "@/lib/prisma";
 
 // 収支：チームごとの売上・人件費・その他の経費・利益。
@@ -68,8 +69,9 @@ export function employerSocialInsuranceOf(deductions: unknown): number {
   }, 0);
 }
 
-export function monthsOf(params: { month?: string; year?: number }): string[] {
-  if (params.year) return Array.from({ length: 12 }, (_, i) => `${params.year}-${String(i + 1).padStart(2, "0")}`);
+// year は年度（fiscalStartMonth 始まりの12か月。1なら1月〜12月）
+export function monthsOf(params: { month?: string; year?: number; fiscalStartMonth?: number }): string[] {
+  if (params.year) return fiscalYearMonths(params.year, params.fiscalStartMonth ?? 1);
   return [params.month!];
 }
 

@@ -15,7 +15,7 @@ import Link from "next/link";
 import { PdfLink } from "@/components/PdfLink";
 import { IssueHistory } from "@/components/company/IssueHistory";
 import { DraftSlipActions } from "@/components/company/DraftSlipActions";
-import { approvedStaffInvoiceStaffIds, checkStaffInvoiceRates, hasContractorStaff, listReceivedStaffInvoices, staffInvoiceOpenCost, sanitizeExpenses } from "@/lib/domain/staffInvoices";
+import { approvedStaffInvoiceStaffIds, checkStaffInvoiceRates, hasContractorStaff, listReceivedStaffInvoices, listStaffInvoiceMessages, staffInvoiceOpenCost, sanitizeExpenses } from "@/lib/domain/staffInvoices";
 import type { ComputedWorkLine } from "@/lib/domain/payroll";
 import { ReceivedStaffInvoiceList, ReceivedStaffInvoiceView, type ReceivedInvoiceDetail } from "@/components/company/ReceivedStaffInvoices";
 
@@ -257,6 +257,7 @@ export default async function PayrollPage({
   const openedWorkplaces = await resolveWorkplaceNamesByShiftId(openedWorkLines.map((l) => l.shiftId));
   // 確認待ちの請求書は、今の単価と合っているかを確かめる（単価を直した時は差し戻して出し直してもらう）
   const rateCheck = openedInvoice && openedInvoice.status === "SUBMITTED" ? await checkStaffInvoiceRates(openedInvoice) : null;
+  const openedMessages = openedInvoice ? await listStaffInvoiceMessages(openedInvoice.id, "COMPANY", company.name) : [];
   const invoiceDetail: ReceivedInvoiceDetail | null = openedInvoice
     ? {
         id: openedInvoice.id,
@@ -293,6 +294,7 @@ export default async function PayrollPage({
         expensesTotal: openedInvoice.expensesTotal,
         total: openedInvoice.total,
         returnReason: openedInvoice.returnReason,
+        messages: openedMessages,
         staffUserId: openedInvoice.staffUserId,
         rateChanged: rateCheck?.changed ?? [],
         rateUnresolved: rateCheck?.unresolved ?? [],

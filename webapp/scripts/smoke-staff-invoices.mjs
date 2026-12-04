@@ -231,6 +231,7 @@ try {
   const editor2 = staff.getByTestId("staff-invoice-editor");
   await editor2.waitFor();
   log("差し戻しの理由が見える", (await editor2.innerText()).includes("交通費の区間を書いてください"));
+  log("スタッフの画面にも差し戻しのやりとりが出る", (await editor2.getByTestId("work-report-thread").count()) === 1);
   log("源泉徴収が反映されている（会社の設定）", (await editor2.innerText()).includes("源泉徴収税"));
   await editor2.getByRole("button", { name: /交通費（電車）/ }).click();
   await staff.getByTestId("staff-invoice-item-form").getByLabel("項目名").fill("交通費（東京→品川 往復）");
@@ -248,6 +249,18 @@ try {
   await admin.getByTestId("received-staff-invoices").getByRole("button", { name: /委託太郎/ }).click();
   await admin.getByTestId("received-staff-invoice").waitFor();
   log("再提出された請求書は追加なしで開ける", psql(`select "teeBalance" from "Company" where id='${companyId}';`) === "4");
+  const thread = admin.getByTestId("received-staff-invoice").getByTestId("work-report-thread");
+  const threadText = await thread.innerText();
+  log("会社の画面に差し戻しのやりとりが出る（理由）", threadText.includes("差し戻し") && threadText.includes("交通費の区間を書いてください"), threadText);
+  log(
+    "出し直した時に何を変えたかが出る",
+    threadText.includes("その他の項目を追加：交通費（東京→品川 往復）") && threadText.includes("その他の項目を削除：交通費（電車）"),
+    threadText,
+  );
+  log(
+    "やりとりがDBに残る（差し戻し→出し直し）",
+    psql(`select string_agg(kind, ',' order by "createdAt") from "StaffInvoiceMessage" where "staffInvoiceId"='${invoiceId}';`) === "REJECT,RESUBMIT",
+  );
   admin.once("dialog", (d) => d.accept());
   await admin.getByRole("button", { name: "承認する" }).click();
   await admin.getByText("承認しました").waitFor();
