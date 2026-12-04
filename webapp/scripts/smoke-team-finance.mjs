@@ -1,0 +1,179 @@
+import { chromium } from "playwright-core";
+import { execSync } from "node:child_process";
+import { extractMagicLinkFromLog } from "./_lib/magicLinkAuth.mjs";
+
+function log(label, ok, extra = "") {
+  console.log(`${ok ? "OK  " : "FAIL"} ${label}${ok ? "" : ` ${extra}`}`);
+  if (!ok) process.exitCode = 1;
+}
+function psql(sql) {
+  return execSync(`PGPASSWORD=postgres psql -h localhost -U postgres -d teera -t -A -c "${sql.replace(/"/g, '\\"')}"`)
+    .toString()
+    .trim();
+}
+const insertId = (sql) => psql(`with ins as (${sql} returning id) select id from ins;`);
+
+// 収支タブの検証:
+// - 売上は依頼主の担当チームへ（担当なしは本部）。下書きの請求書は「未発行あり」
+// - 人件費は勤務のチームへ。勤務に結びつかない行はその明細でいちばん多いチームへ
+// - 同じ月にスタッフの請求書（提出済み）があるスタッフは給料明細を数えない
+// - 経費を追加・直す・削除でき、写真が横の詳細に出る
+// - 年間表示に切り替えられる
+
+const JST_OFFSET_MS = 9 * 60 * 60 * 1000;
+const today = new Date(Date.now() + JST_OFFSET_MS).toISOString().slice(0, 10);
+const thisMonth = today.slice(0, 7);
+const stamp = Date.now();
+
+const browser = await chromium.launch({ executablePath: "/opt/pw-browsers/chromium" });
+const page = await (await browser.newContext()).newPage();
+const companyName = `収支確認株式会社${stamp}`;
+
+try {
+  await page.goto("http://localhost:3000/register");
+  await page.fill("#name", "収支確認管理者");
+  await page.fill("#email", `tf-admin-${stamp}@example.com`);
+  await page.click("button[type=submit]");
+  await page.waitForTimeout(400);
+  await page.goto(extractMagicLinkFromLog());
+  await page.waitForURL("http://localhost:3000/register/company");
+  await page.fill("#name", companyName);
+  await page.click("button[type=submit]");
+  await page.waitForURL("http://localhost:3000/company");
+  const companyId = psql(`select id from "Company" where name='${companyName}';`);
+  psql(`update "Company" set "agencyEnabled" = true where id = '${companyId}';`);
+
+  const teamA = insertId(`insert into "Team" (id, "companyId", name, "createdAt") values (gen_random_uuid()::text, '${companyId}', 'Aチーム', now() - interval '1 minute')`);
+  const teamB = insertId(`insert into "Team" (id, "companyId", name, "createdAt") values (gen_random_uuid()::text, '${companyId}', 'Bチーム', now())`);
+
+  // 売上：Aチーム担当の依頼主（下書き 100,000円）と、担当なしの依頼主（発行済み 20,000円 → 本部）
+  const relA = insertId(
+    `insert into "CompanyRelationship" (id, "ownerCompanyId", "agencyCompanyId", "proxyName", status, "createdAt") values (gen_random_uuid()::text, '${companyId}', '${companyId}', 'A担当の依頼主', 'ACTIVE', now())`,
+  );
+  psql(`insert into "TeamClientRelationship" (id, "teamId", "companyRelationshipId", "createdAt") values (gen_random_uuid()::text, '${teamA}', '${relA}', now());`);
+  const relHq = insertId(
+    `insert into "CompanyRelationship" (id, "ownerCompanyId", "agencyCompanyId", "proxyName", status, "createdAt") values (gen_random_uuid()::text, '${companyId}', '${companyId}', '担当なしの依頼主', 'ACTIVE', now())`,
+  );
+  const invA = insertId(
+    `insert into "Invoice" (id, "issuingCompanyId", "companyRelationshipId", "periodLabel", status, "createdAt", "updatedAt") values (gen_random_uuid()::text, '${companyId}', '${relA}', '${thisMonth}', 'DRAFT', now(), now())`,
+  );
+  const invHq = insertId(
+    `insert into "Invoice" (id, "issuingCompanyId", "companyRelationshipId", "periodLabel", status, "createdAt", "updatedAt") values (gen_random_uuid()::text, '${companyId}', '${relHq}', '${thisMonth}', 'ISSUED', now(), now())`,
+  );
+  for (const [inv, amount] of [[invA, 60000], [invA, 40000], [invHq, 20000]]) {
+    psql(
+      `insert into "InvoiceLine" (id, "invoiceId", "staffName", description, hours, rate, amount, "taxRatePercent") values (gen_random_uuid()::text, '${inv}', 'x', 'x', 1, ${amount}, ${amount}, 10);`,
+    );
+  }
+
+  const newStaff = (name) => {
+    const id = insertId(`insert into "User" (id, email, "passwordHash", name, "updatedAt") values (gen_random_uuid()::text, 'tf-${name}-${stamp}@example.com', 'x', '${name}', now())`);
+    psql(`insert into "CompanyMembership" (id, "userId", "companyId", role, "createdAt") values (gen_random_uuid()::text, '${id}', '${companyId}', 'STAFF', now());`);
+    return id;
+  };
+  const newShift = (staff, team) =>
+    insertId(
+      `insert into "Shift" (id, "companyId", "teamId", "staffUserId", source, date, "startTime", "endTime", "createdVia", "updatedAt") values (gen_random_uuid()::text, '${companyId}', '${team}', '${staff}', 'INHOUSE', '${today}', '09:00', '18:00', 'ASSIGN', now())`,
+    );
+
+  // 人件費：給料スタッフ（Bチームの勤務 30,000円 ＋ 手で足した行 5,000円 → どちらもBチーム）
+  const s1 = newStaff("収支給料スタッフ");
+  const shift1 = newShift(s1, teamB);
+  const slip1 = insertId(
+    `insert into "SalarySlip" (id, "companyId", "staffUserId", "targetMonth", status, "createdAt", "updatedAt") values (gen_random_uuid()::text, '${companyId}', '${s1}', '${thisMonth}', 'ISSUED', now(), now())`,
+  );
+  psql(`insert into "SalarySlipLine" (id, "salarySlipId", "shiftId", kind, description, hours, rate, amount) values (gen_random_uuid()::text, '${slip1}', '${shift1}', 'SHIFT', 'x', 8, 30000, 30000);`);
+  psql(`insert into "SalarySlipLine" (id, "salarySlipId", kind, description, hours, rate, amount) values (gen_random_uuid()::text, '${slip1}', 'CUSTOM', 'x', 1, 5000, 5000);`);
+  psql(`insert into "SalarySlipIssue" (id, "salarySlipId", snapshot, "chargedTee", "issuedAt") values (gen_random_uuid()::text, '${slip1}', '{}'::jsonb, true, now());`);
+
+  // 請求書スタッフ：同じ月の給料明細（9,999円）は数えず、提出済みの請求書（Aチームの勤務 12,000円）を数える
+  const s2 = newStaff("収支請求書スタッフ");
+  const shift2 = newShift(s2, teamA);
+  const slip2 = insertId(
+    `insert into "SalarySlip" (id, "companyId", "staffUserId", "targetMonth", status, "createdAt", "updatedAt") values (gen_random_uuid()::text, '${companyId}', '${s2}', '${thisMonth}', 'DRAFT', now(), now())`,
+  );
+  psql(`insert into "SalarySlipLine" (id, "salarySlipId", "shiftId", kind, description, hours, rate, amount) values (gen_random_uuid()::text, '${slip2}', '${shift2}', 'SHIFT', 'x', 1, 9999, 9999);`);
+  psql(
+    `insert into "StaffInvoice" (id, "companyId", "staffUserId", "targetMonth", status, "workLines", "workSubtotal", total, "createdAt", "updatedAt") values (gen_random_uuid()::text, '${companyId}', '${s2}', '${thisMonth}', 'SUBMITTED', jsonb_build_array(jsonb_build_object('shiftId', '${shift2}', 'amount', 12000)), 12000, 12000, now(), now());`,
+  );
+
+  await page.goto(`http://localhost:3000/company/finance?month=${thisMonth}`);
+  await page.waitForSelector("text=Aチーム");
+  const rowText = async (name) => (await page.locator("tbody tr", { hasText: name }).textContent()).replace(/\s+/g, "");
+  log("収支タブが選ばれている", (await page.locator("a", { hasText: "収支" }).first().getAttribute("class")).includes("border-accent"));
+  let a = await rowText("Aチーム");
+  log("Aチーム：売上100,000・人件費12,000（請求書の方だけ）", a.includes("¥100,000") && a.includes("¥12,000") && !a.includes("9,999"), a);
+  log("Aチーム：下書きの請求書があるので「未発行あり」", a.includes("未発行あり"), a);
+  const b = await rowText("Bチーム");
+  log("Bチーム：人件費35,000で赤字", b.includes("¥35,000") && b.includes("−¥35,000"), b);
+  const hq = await rowText("本部（チームなし）");
+  log("担当なしの依頼主は本部", hq.includes("¥20,000"), hq);
+
+  // 経費を追加（Aチームの横の詳細から）
+  await page.locator("tbody tr", { hasText: "Aチーム" }).click();
+  const panel = page.locator("aside");
+  await panel.waitFor();
+  const panelText = (await panel.textContent()).replace(/\s+/g, "");
+  log("詳細：依頼主・スタッフの内訳", panelText.includes("A担当の依頼主") && panelText.includes("収支請求書スタッフ（請求書）"), panelText);
+  await panel.locator("button", { hasText: "＋経費を追加" }).click();
+  const form = page.locator("form[aria-label='経費を追加']");
+  await form.locator("input[inputmode=numeric]").fill("3,000");
+  await form.locator("input[placeholder='例：駐車場代']").fill("駐車場代");
+  log("チームは開いていたAチームが選ばれている", (await form.locator("select").inputValue()) === teamA);
+  await form.locator("textarea").fill("現場の近くのコインパーキング");
+  await form.locator("button[type=submit]").click();
+  await form.waitFor({ state: "detached" });
+  await page.waitForFunction(() => document.querySelector("aside")?.textContent?.includes("駐車場代"));
+  a = await rowText("Aチーム");
+  log("経費を足すと利益が減る（100,000−12,000−3,000＝85,000）", a.includes("¥3,000") && a.includes("¥85,000"), a);
+
+  // 写真（ローカルではBlobが使えないのでDBに入れる）が詳細に出る
+  const expenseId = psql(`select id from "TeamExpense" where "companyId"='${companyId}' and name='駐車場代';`);
+  psql(
+    `insert into "NoteAttachment" (id, "teamExpenseId", url, "fileName", "contentType", size, "createdAt") values (gen_random_uuid()::text, '${expenseId}', 'https://example.invalid/x.png', 'レシート.png', 'image/png', 100, now());`,
+  );
+  await page.reload();
+  await page.locator("tbody tr", { hasText: "Aチーム" }).click();
+  await page.locator("aside img[alt='レシート.png']").waitFor();
+  log("経費の写真が詳細に出る", true);
+
+  // 直す（金額とチームを変える）→ Bチームへ移る
+  await page.locator("aside button", { hasText: "直す" }).click();
+  const edit = page.locator("form[aria-label='経費を直す']");
+  log("写真は直す画面にも残っている", (await edit.textContent()).includes("レシート.png"));
+  await edit.locator("input[inputmode=numeric]").fill("4000");
+  await edit.locator("select").selectOption(teamB);
+  await edit.locator("button[type=submit]").click();
+  await edit.waitFor({ state: "detached" });
+  await page.waitForFunction(() => document.querySelector("tbody")?.textContent?.includes("−¥39,000"));
+  const att = psql(`select count(*) from "NoteAttachment" where "teamExpenseId"='${expenseId}';`);
+  log("直すとBチームの経費になり、写真も残る", att === "1");
+
+  // 年間表示
+  await page.locator("aside button[aria-label='閉じる']").click();
+  await page.locator("a", { hasText: "年間" }).click();
+  await page.waitForURL(/year=/);
+  await page.waitForSelector(`text=${thisMonth.slice(0, 4)}年`);
+  const yb = await rowText("Bチーム");
+  log("年間表示でも同じ月の分が入る", yb.includes("¥4,000") && yb.includes("¥35,000"), yb);
+
+  // 削除
+  await page.locator("tbody tr", { hasText: "Bチーム" }).click();
+  page.once("dialog", (d) => d.accept());
+  await page.locator("aside button", { hasText: "削除" }).click();
+  await page.waitForFunction(() => document.querySelector("aside")?.textContent?.includes("まだ経費はありません"));
+  log(
+    "削除すると経費も写真も消える",
+    psql(`select count(*) from "TeamExpense" where id='${expenseId}';`) === "0" && psql(`select count(*) from "NoteAttachment" where "teamExpenseId"='${expenseId}';`) === "0",
+  );
+
+  // 給料明細タブからも収支タブに行ける
+  await page.goto(`http://localhost:3000/company/payroll?month=${thisMonth}`);
+  await page.locator("a[href='/company/finance']", { hasText: "収支" }).first().waitFor();
+  log("給料明細ページにも収支タブがある", true);
+} catch (err) {
+  console.error(err);
+  process.exitCode = 1;
+} finally {
+  await browser.close();
+}
