@@ -37,6 +37,7 @@ import {
   getStaffMonthDetail,
   addStaffNote,
   deleteStaffNote,
+  setStaffNoteTitle,
   updateMembershipIdDocument,
   updateMembershipBankInfo,
   updateStaffAgencyTag,
@@ -55,6 +56,7 @@ import { updateReportApprovalTiming, updateInvoiceClosingDay,
   getClientMonthDetail,
   addRelationshipNote,
   deleteRelationshipNote,
+  setRelationshipNoteTitle,
   deleteCompanyRelationship,
   assertRelationshipParty,
   unplaceStaff,
@@ -637,11 +639,26 @@ async function assertCanManageTeamRoles(
   if (!targetInTeam) throw new Error("forbidden");
 }
 
-export async function addStaffNoteAction(membershipId: string, content: string, attachments: NoteAttachmentInput[] = []) {
+export async function addStaffNoteAction(
+  membershipId: string,
+  content: string,
+  attachments: NoteAttachmentInput[] = [],
+  title: string | null = null,
+) {
   const { userId, membership } = await requireCompanyAdminOrEditor();
   if (!canManageCompanySettings(membership)) throw new Error("forbidden");
   await assertMembershipOwnedByCompany(membershipId, membership.companyId);
-  await addStaffNote({ membershipId, authorUserId: userId, content, attachments });
+  await addStaffNote({ membershipId, authorUserId: userId, content, title, attachments });
+  revalidatePath("/company/roster");
+}
+
+// メモのタイトルだけを付け直す（同じタイトルの塊にまとめる／外す）
+export async function setStaffNoteTitleAction(noteId: string, title: string | null) {
+  const { membership } = await requireCompanyAdminOrEditor();
+  if (!canManageCompanySettings(membership)) throw new Error("forbidden");
+  const note = await prisma.staffNote.findFirstOrThrow({ where: { id: noteId }, include: { membership: true } });
+  if (note.membership.companyId !== membership.companyId) throw new Error("forbidden");
+  await setStaffNoteTitle(noteId, title);
   revalidatePath("/company/roster");
 }
 
@@ -820,6 +837,7 @@ export async function addRelationshipNoteAction(
   content: string,
   visibleToStaff: boolean,
   attachments: NoteAttachmentInput[] = [],
+  title: string | null = null,
 ) {
   const { userId, membership } = await requireCompanyAdminOrEditor();
   if (!canManageCompanySettings(membership)) throw new Error("forbidden");
@@ -830,8 +848,16 @@ export async function addRelationshipNoteAction(
     authorUserId: userId,
     content,
     visibleToStaff,
+    title,
     attachments,
   });
+  revalidatePath("/company/roster");
+}
+
+export async function setRelationshipNoteTitleAction(noteId: string, title: string | null) {
+  const { membership } = await requireCompanyAdminOrEditor();
+  if (!canManageCompanySettings(membership)) throw new Error("forbidden");
+  await setRelationshipNoteTitle(noteId, membership.companyId, title);
   revalidatePath("/company/roster");
 }
 

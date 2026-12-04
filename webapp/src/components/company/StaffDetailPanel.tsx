@@ -8,6 +8,7 @@ import type { OvertimeRule } from "@/lib/overtime";
 import { BulkCompanyEntryModal, PastWorkModal } from "@/components/company/CompanyReportEntry";
 import { StatNumber } from "@/components/company/StatNumber";
 import { NoteAttachmentList, NoteAttachmentPicker } from "@/components/NoteAttachments";
+import { GroupedNoteList, NoteTitleInput, noteTitles } from "@/components/company/GroupedNoteList";
 import type { NoteAttachmentInput, NoteAttachmentView } from "@/lib/noteAttachments";
 import { useEffect, useState, useTransition } from "react";
 import { WorkReportDetailModal } from "@/components/company/WorkReportDetailModal";
@@ -16,6 +17,7 @@ import Link from "next/link";
 import {
   getStaffMonthDetailAction,
   addStaffNoteAction,
+  setStaffNoteTitleAction,
   deleteStaffNoteAction,
   inviteProxyUpgradeAction,
   updateStaffIdDocumentAction,
@@ -110,6 +112,7 @@ const NEW_TASK_SENTINEL = "__new_task__";
 
 type StaffNote = {
   id: string;
+  title: string | null;
   content: string;
   authorName: string;
   createdAt: string;
@@ -273,6 +276,7 @@ export function StaffDetailPanel({
   const [loadError, setLoadError] = useState(false);
   const [showNoteForm, setShowNoteForm] = useState(false);
   const [newNoteContent, setNewNoteContent] = useState("");
+  const [newNoteTitle, setNewNoteTitle] = useState("");
   const [newNoteAttachments, setNewNoteAttachments] = useState<NoteAttachmentInput[]>([]);
   const [noteUploading, setNoteUploading] = useState(false);
   const [hireDateInput, setHireDateInput] = useState("");
@@ -1248,37 +1252,36 @@ export function StaffDetailPanel({
                 <div className="flex items-center justify-end">
                   <button
                     type="button"
-                    onClick={() => setShowNoteForm(true)}
+                    onClick={() => {
+                      setNewNoteTitle("");
+                      setShowNoteForm(true);
+                    }}
                     className="shrink-0 rounded-lg bg-primary px-3 py-1.5 text-xs font-semibold text-primary-foreground"
                   >
                     ＋メモ作成
                   </button>
                 </div>
-                <ul className="flex flex-col gap-2">
-                  {data.staffNotes.map((n) => (
-                    <li key={n.id} className="rounded-lg border border-border p-3 text-sm">
+                <GroupedNoteList
+                  notes={data.staffNotes}
+                  pending={pending}
+                  renderBody={(n) => (
+                    <>
                       {n.content ? <p className="whitespace-pre-wrap wrap-anywhere">{n.content}</p> : null}
                       <NoteAttachmentList attachments={n.attachments} />
-                      <div className="mt-2 flex items-center justify-between text-xs text-muted">
-                        <span>
-                          {n.createdAt} {n.authorName}
-                        </span>
-                        <button
-                          type="button"
-                          disabled={pending}
-                          onClick={() => setDeleteNoteConfirmTarget(n)}
-                          aria-label="削除"
-                          className="hover:text-red-600 disabled:opacity-60"
-                        >
-                          ✕
-                        </button>
-                      </div>
-                    </li>
-                  ))}
-                  {data.staffNotes.length === 0 ? (
-                    <p className="py-6 text-center text-sm text-muted">メモはまだありません。</p>
-                  ) : null}
-                </ul>
+                    </>
+                  )}
+                  onDelete={(n) => setDeleteNoteConfirmTarget(n)}
+                  onSetTitle={(n, title) =>
+                    startTransition(async () => {
+                      await setStaffNoteTitleAction(n.id, title);
+                      await refresh();
+                    })
+                  }
+                  onContinue={(title) => {
+                    setNewNoteTitle(title);
+                    setShowNoteForm(true);
+                  }}
+                />
               </div>
             ) : null}
           </>
@@ -1327,6 +1330,7 @@ export function StaffDetailPanel({
                 ✕
               </button>
             </div>
+            <NoteTitleInput value={newNoteTitle} onChange={setNewNoteTitle} titles={noteTitles(data.staffNotes)} />
             <textarea
               value={newNoteContent}
               onChange={(e) => setNewNoteContent(e.target.value)}
@@ -1344,9 +1348,10 @@ export function StaffDetailPanel({
               disabled={pending || noteUploading || (!newNoteContent.trim() && newNoteAttachments.length === 0)}
               onClick={() =>
                 startTransition(async () => {
-                  await addStaffNoteAction(data.membershipId, newNoteContent, newNoteAttachments);
+                  await addStaffNoteAction(data.membershipId, newNoteContent, newNoteAttachments, newNoteTitle);
                   setNewNoteAttachments([]);
                   setNewNoteContent("");
+                  setNewNoteTitle("");
                   setShowNoteForm(false);
                   await refresh();
                 })

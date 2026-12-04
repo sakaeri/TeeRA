@@ -9,6 +9,7 @@ import { RateRoundingPicker, roundingValue } from "@/components/company/RateRoun
 import { RateOvertimeEditor } from "@/components/company/RateOvertimeEditor";
 import type { OvertimeRule } from "@/lib/overtime";
 import { NoteAttachmentList, NoteAttachmentPicker } from "@/components/NoteAttachments";
+import { GroupedNoteList, NoteTitleInput, noteTitles } from "@/components/company/GroupedNoteList";
 import type { NoteAttachmentInput, NoteAttachmentView } from "@/lib/noteAttachments";
 import { useEffect, useState, useTransition } from "react";
 import { PdfLink } from "@/components/PdfLink";
@@ -17,6 +18,7 @@ import Link from "next/link";
 import {
   getClientMonthDetailAction,
   addRelationshipNoteAction,
+  setRelationshipNoteTitleAction,
   deleteRelationshipNoteAction,
   updateRelationshipWorkplaceInfoAction,
   updateClientAddressPhoneAction,
@@ -77,6 +79,7 @@ type PlacementRate = {
 
 type RelationshipNote = {
   id: string;
+  title: string | null;
   content: string;
   authorName: string;
   visibleToStaff: boolean;
@@ -197,6 +200,7 @@ export function ClientDetailPanel({
   const [showAgencyInviteModal, setShowAgencyInviteModal] = useState(false);
   const [showNoteForm, setShowNoteForm] = useState(false);
   const [newNoteContent, setNewNoteContent] = useState("");
+  const [newNoteTitle, setNewNoteTitle] = useState("");
   const [newNoteAttachments, setNewNoteAttachments] = useState<NoteAttachmentInput[]>([]);
   const [noteUploading, setNoteUploading] = useState(false);
   const [newNoteVisibleToStaff, setNewNoteVisibleToStaff] = useState(false);
@@ -1072,15 +1076,20 @@ export function ClientDetailPanel({
                   <div className="mb-2 flex items-center justify-end">
                     <button
                       type="button"
-                      onClick={() => setShowNoteForm(true)}
+                      onClick={() => {
+                        setNewNoteTitle("");
+                        setShowNoteForm(true);
+                      }}
                       className="shrink-0 rounded-lg bg-primary px-3 py-1.5 text-xs font-semibold text-primary-foreground"
                     >
                       ＋メモ作成
                     </button>
                   </div>
-                  <ul className="flex flex-col gap-2">
-                    {data.relationshipNotes.map((n) => (
-                      <li key={n.id} className="rounded-lg border border-border p-3 text-sm">
+                  <GroupedNoteList
+                    notes={data.relationshipNotes}
+                    pending={pending}
+                    renderBody={(n) => (
+                      <>
                         {n.visibleToStaff ? (
                           <span className="mb-1 inline-block rounded-full bg-accent/20 px-2 py-0.5 text-xs font-semibold text-accent">
                             スタッフに共有中
@@ -1088,26 +1097,20 @@ export function ClientDetailPanel({
                         ) : null}
                         {n.content ? <p className="whitespace-pre-wrap wrap-anywhere">{n.content}</p> : null}
                         <NoteAttachmentList attachments={n.attachments} />
-                        <div className="mt-2 flex items-center justify-between text-xs text-muted">
-                          <span>
-                            {n.createdAt} {n.authorName}
-                          </span>
-                          <button
-                            type="button"
-                            disabled={pending}
-                            onClick={() => setDeleteNoteConfirmTarget(n)}
-                            aria-label="削除"
-                            className="hover:text-red-600 disabled:opacity-60"
-                          >
-                            ✕
-                          </button>
-                        </div>
-                      </li>
-                    ))}
-                    {data.relationshipNotes.length === 0 ? (
-                      <p className="py-6 text-center text-sm text-muted">メモはまだありません。</p>
-                    ) : null}
-                  </ul>
+                      </>
+                    )}
+                    onDelete={(n) => setDeleteNoteConfirmTarget(n)}
+                    onSetTitle={(n, title) =>
+                      startTransition(async () => {
+                        await setRelationshipNoteTitleAction(n.id, title);
+                        await refresh();
+                      })
+                    }
+                    onContinue={(title) => {
+                      setNewNoteTitle(title);
+                      setShowNoteForm(true);
+                    }}
+                  />
                 </div>
               </div>
             ) : null}
@@ -1191,6 +1194,7 @@ export function ClientDetailPanel({
                 ✕
               </button>
             </div>
+            <NoteTitleInput value={newNoteTitle} onChange={setNewNoteTitle} titles={noteTitles(data.relationshipNotes)} />
             <textarea
               value={newNoteContent}
               onChange={(e) => setNewNoteContent(e.target.value)}
@@ -1223,9 +1227,11 @@ export function ClientDetailPanel({
                     newNoteContent,
                     newNoteVisibleToStaff,
                     newNoteAttachments,
+                    newNoteTitle,
                   );
                   setNewNoteAttachments([]);
                   setNewNoteContent("");
+                  setNewNoteTitle("");
                   setNewNoteVisibleToStaff(false);
                   setShowNoteForm(false);
                   await refresh();

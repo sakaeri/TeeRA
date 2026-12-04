@@ -3,7 +3,7 @@ import { normalizeRounding } from "@/lib/timeRounding";
 import { overtimeRuleFrom } from "@/lib/overtime";
 import { normalizeClosingDay } from "@/lib/closingPeriod";
 import { deleteNoteAttachmentFiles, validateNoteAttachments } from "@/lib/domain/noteAttachments";
-import { noteAttachmentView, type NoteAttachmentInput } from "@/lib/noteAttachments";
+import { normalizeNoteTitle, noteAttachmentView, type NoteAttachmentInput } from "@/lib/noteAttachments";
 import { randomBytes } from "node:crypto";
 import { prisma } from "@/lib/prisma";
 import { reportDisplay } from "@/lib/workReportDisplay";
@@ -565,6 +565,7 @@ export async function getClientMonthDetail(params: {
     taggedStaff: taggedStaff.map((m) => ({ membershipId: m.id, userId: m.userId, name: m.user.name })),
     relationshipNotes: relationshipNotes.map((n) => ({
       id: n.id,
+      title: n.title,
       content: n.content,
       authorName: n.author.name,
       visibleToStaff: n.visibleToStaff,
@@ -652,6 +653,7 @@ export async function addRelationshipNote(params: {
   authorUserId: string;
   content: string;
   visibleToStaff: boolean;
+  title?: string | null;
   attachments?: NoteAttachmentInput[];
 }) {
   const content = params.content.trim();
@@ -662,11 +664,18 @@ export async function addRelationshipNote(params: {
       companyRelationshipId: params.companyRelationshipId,
       companyId: params.companyId,
       authorUserId: params.authorUserId,
+      title: normalizeNoteTitle(params.title),
       content,
       visibleToStaff: params.visibleToStaff,
       attachments: { create: attachments },
     },
   });
+}
+
+// メモのタイトルだけを付け直す（本文は変えない）。自社のメモに限る
+export async function setRelationshipNoteTitle(id: string, companyId: string, title: string | null) {
+  const note = await prisma.relationshipNote.findFirstOrThrow({ where: { id, companyId } });
+  return prisma.relationshipNote.update({ where: { id: note.id }, data: { title: normalizeNoteTitle(title) } });
 }
 
 export async function deleteRelationshipNote(id: string, companyId: string) {
