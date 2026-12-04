@@ -1363,6 +1363,8 @@ model SalarySlip {
   // しまう（isManuallyEditedは既存行の上書き防止であって、削除済みの
   // shiftIdを覚えておく仕組みではなかったため）。
   excludedShiftIds     Json             @default("[]")
+  // ✕で外した自動の項目（手当・残業・月給・勤務から入る控除）。作り直しても戻らないように覚えておく
+  excludedLineKeys     Json             @default("[]")
   // PDFの勤務内訳を「勤務先（業務）×単価」ごとに1行にまとめる（falseならシフト1件ずつ）
   groupShiftLines      Boolean          @default(true)
   // PDFの勤務内訳に勤務先を載せる（falseなら業務内容だけ。同じ業務内容・単価なら勤務先が違ってもまとめる）
@@ -1403,6 +1405,8 @@ model SalarySlipLine {
   // されていない）のSHIFT行は、単価未設定の解消などを反映するため
   // 従来通り毎回作り直す。
   isManuallyEdited Boolean            @default(false)
+  // 自動で入れた行の印（"MONTHLY_SALARY"＝月給の人の月給の行。種類はCUSTOMのまま）
+  autoKey          String?
 
   salarySlip SalarySlip @relation(fields: [salarySlipId], references: [id], onDelete: Cascade)
   shift      Shift?     @relation(fields: [shiftId], references: [id], onDelete: SetNull)
