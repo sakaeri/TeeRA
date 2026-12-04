@@ -7,6 +7,7 @@ import { FinanceTabs } from "@/components/company/FinanceTabs";
 import { FinanceView } from "@/components/company/FinanceView";
 import { computeTeamFinance, monthsOf } from "@/lib/domain/teamFinance";
 import { listExpensePresets } from "@/lib/domain/teamExpenses";
+import { listProfitDeductions } from "@/lib/domain/profitDeductions";
 import { todayJstParts, earliestAllowedMonth, cutoffMonthString } from "@/lib/date";
 
 function currentMonth() {
@@ -44,6 +45,7 @@ export default async function FinancePage({ searchParams }: PageProps<"/company/
   });
 
   const presets = await listExpensePresets(membership.companyId);
+  const deductions = await listProfitDeductions(membership.companyId);
 
   const atHistoryCutoff = minMonth !== null && (yearParam ? Number(minMonth.slice(0, 4)) >= yearParam : monthParam === minMonth);
 
@@ -68,6 +70,7 @@ export default async function FinancePage({ searchParams }: PageProps<"/company/
         teams={teams}
         canUseHq={isAdmin}
         presets={presets}
+        deductions={deductions}
       />
     </main>
   );

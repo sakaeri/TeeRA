@@ -186,6 +186,7 @@ model Company {
   shiftDeletionLogs ShiftDeletionLog[]
   teamExpenses      TeamExpense[]
   expensePresets    ExpensePreset[]
+  profitDeductions  ProfitDeduction[]
   staffFinanceTeams StaffFinanceTeam[]
 }
 
@@ -1952,4 +1953,18 @@ model TeamExpense {
   attachments NoteAttachment[]
 
   @@index([companyId, date])
+}
+
+// 収支で「利益から◯％」を引く項目（会社ごとに名前と率を決める。例：積立・本部への上納など）
+model ProfitDeduction {
+  id        String   @id @default(cuid())
+  companyId String
+  name      String
+  // 率（1％＝100。小数第2位まで）
+  rateBp    Int
+  createdAt DateTime @default(now())
+
+  company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+
+  @@index([companyId])
 }
