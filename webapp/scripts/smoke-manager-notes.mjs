@@ -3,8 +3,7 @@ import { execSync } from "node:child_process";
 import { extractMagicLinkFromLog } from "./_lib/magicLinkAuth.mjs";
 
 // ホームの下のタブ：「やること」「お知らせ」「管理メモ」「販促品」
-// ・管理メモ：同じタイトルで塊にまとまる・続きを書く・固定（塊ごと）・削除。マネージャーも書ける。スタッフ・リーダーだけの人は見られない
-// ・以前の「管理者だけ」のお知らせは、タイトルのまま管理メモに移る（お知らせからは消える）
+// ・管理メモ：同じタイトルで塊にまとまる・続きを書く・塊ごとタイトルを変える・削除（固定はない）。マネージャーも書ける。スタッフ・リーダーだけの人は見られない
 // ・解決済みは「やること」の下に畳む／注文履歴は「販促品」の中で切り替える
 
 function log(label, ok, detail) {
@@ -58,14 +57,6 @@ try {
   const membershipId = psql(`select id from "CompanyMembership" where "userId"='${staffUserId}' and "companyId"='${companyId}';`);
 
   void membershipId;
-  const adminUserId = psql(`select id from "User" where email='mgrnote-admin-${suffix}@example.com';`);
-
-  // 以前の「管理者だけ」のお知らせ → 管理メモへ（マイグレーションを流し直す。何度流しても同じ）
-  psql(`insert into "CompanyAnnouncement" (id, "companyId", audience, title, body, pinned, "createdByUserId", "createdAt") values ('mgrann-${suffix}', '${companyId}', 'MANAGERS', '寮情報', 'A寮：〇〇町', true, '${adminUserId}', now() - interval '3 day');`);
-  execSync(`PGOPTIONS='-c client_min_messages=warning' PGPASSWORD=postgres psql -h localhost -U postgres -d teera -q -v ON_ERROR_STOP=1 -f prisma/migrations/20261204340000_manager_note/migration.sql`);
-  execSync(`PGOPTIONS='-c client_min_messages=warning' PGPASSWORD=postgres psql -h localhost -U postgres -d teera -q -v ON_ERROR_STOP=1 -f prisma/migrations/20261204340000_manager_note/migration.sql`);
-  log("管理者だけのお知らせは管理メモに移る（タイトル・固定もそのまま）", psql(`select count(*) from "ManagerNote" where "companyId"='${companyId}' and title='寮情報' and pinned;`) === "1");
-  log("移したお知らせはお知らせから消える", psql(`select count(*) from "CompanyAnnouncement" where id='mgrann-${suffix}';`) === "0");
 
   await admin.goto("http://localhost:3000/company");
   await admin.locator("[data-dashboard-tabs]").getByText("管理メモ", { exact: true }).waitFor();
@@ -73,8 +64,6 @@ try {
   log("タブは「やること・お知らせ・管理メモ・販促品」", tabs.join(",") === "やること,お知らせ,管理メモ,販促品", tabs.join(","));
   await admin.locator("[data-dashboard-tabs]").getByText("管理メモ", { exact: true }).click();
   const panel = admin.getByTestId("manager-notes");
-  const group = panel.locator("[data-testid=note-group]", { hasText: "寮情報" }).or(panel.locator("[data-testid=note-single]", { hasText: "A寮" }));
-  log("移した寮情報が管理メモに出る（📌 固定）", (await group.first().innerText()).includes("固定"));
 
   async function write({ title, content, viaContinue }, page = admin) {
     const p = page.getByTestId("manager-notes");
@@ -87,29 +76,28 @@ try {
     await form.waitFor({ state: "detached" });
     await page.getByText(content).first().waitFor();
   }
+  await write({ title: "寮情報", content: "A寮：〇〇町" });
   await write({ content: "A寮の鍵は事務所の金庫", viaContinue: "寮情報" });
   await write({ title: "給与の締め", content: "毎月20日締め" });
   const dorm = panel.locator("[data-testid=note-group]", { hasText: "寮情報" });
   const entries = await dorm.locator("[data-testid=note-group-entry]").allInnerTexts();
   log("続きを書くと同じ塊に古い順で入る", entries.length === 2 && entries[0].includes("A寮：") && entries[1].includes("金庫"), JSON.stringify(entries));
-  log("固定の塊に続きを書いたメモも固定になる", psql(`select count(*) from "ManagerNote" where "companyId"='${companyId}' and title='寮情報' and not pinned;`) === "0");
-  const first = panel.locator("[data-testid=note-group], [data-testid=note-single]").first();
-  log("固定した塊がいちばん上（新しく書いた塊より上）", (await first.innerText()).includes("寮情報"));
+  log("固定のボタンは出ない", (await panel.getByRole("button", { name: /固定/ }).count()) === 0);
+  log("最後に書いた塊がいちばん上", (await panel.locator("[data-testid=note-group], [data-testid=note-single]").first().innerText()).includes("給与の締め"));
 
-  // 給与の締めを固定 → 寮情報の固定を外す
-  await panel.locator("[data-testid=note-group], [data-testid=note-single]", { hasText: "給与の締め" }).first().getByRole("button", { name: /固定/ }).first().click();
+  // 塊ごとタイトルを変える
+  await dorm.getByRole("button", { name: "タイトルを変える" }).click();
+  await dorm.getByTestId("note-title-edit").fill("寮");
+  await dorm.getByRole("button", { name: "保存" }).click();
   await admin.waitForTimeout(1000);
-  await dorm.getByRole("button", { name: "固定を外す" }).click();
-  await admin.waitForTimeout(1000);
-  log("固定は塊ごと付け外しできる", psql(`select count(*) from "ManagerNote" where "companyId"='${companyId}' and title='寮情報' and pinned;`) === "0" && psql(`select count(*) from "ManagerNote" where "companyId"='${companyId}' and title='給与の締め' and pinned;`) === "1");
-  log("固定を付け替えると上に来る", (await panel.locator("[data-testid=note-group], [data-testid=note-single]").first().innerText()).includes("給与の締め"));
+  log("塊ごとタイトルが変わる", psql(`select count(*) from "ManagerNote" where "companyId"='${companyId}' and title='寮';`) === "2");
 
   // マネージャーも見られて書ける
   const teamId = psql(`insert into "Team" (id, "companyId", name) values (gen_random_uuid()::text, '${companyId}', '管理メモ班') returning id;`);
   psql(`insert into "TeamMembership" (id, "teamId", "userId", role) values (gen_random_uuid()::text, '${teamId}', '${staffUserId}', 'TEAM_MANAGER');`);
   await staff.goto("http://localhost:3000/company");
   await staff.locator("[data-dashboard-tabs]").getByText("管理メモ", { exact: true }).click();
-  log("マネージャーにも管理メモが見える", (await staff.getByTestId("manager-notes").innerText()).includes("寮情報"));
+  log("マネージャーにも管理メモが見える", (await staff.getByTestId("manager-notes").innerText()).includes("給与の締め"));
   await write({ title: "給与の締め", content: "マネージャーからの追記" }, staff);
   log("マネージャーも書ける", psql(`select count(*) from "ManagerNote" where "companyId"='${companyId}' and "authorUserId"='${staffUserId}';`) === "1");
 

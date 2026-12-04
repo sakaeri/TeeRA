@@ -27,7 +27,6 @@ export async function listManagerNotes(companyId: string) {
     id: n.id,
     title: n.title,
     content: n.content,
-    pinned: n.pinned,
     authorName: (n.authorUserId ? authors.get(n.authorUserId) : null) ?? "",
     createdAt: n.createdAt.toISOString().slice(0, 10),
     attachments: n.attachments.map(noteAttachmentView),
@@ -45,32 +44,17 @@ export async function addManagerNote(params: {
   const attachments = validateNoteAttachments(params.attachments);
   if (!content && attachments.length === 0) throw new Error("empty_content");
   const title = normalizeNoteTitle(params.title);
-  // 固定している塊に続きを書いたら、そのメモも固定にそろえる
-  const pinned = title
-    ? Boolean(await prisma.managerNote.findFirst({ where: { companyId: params.companyId, title, pinned: true }, select: { id: true } }))
-    : false;
   return prisma.managerNote.create({
-    data: { companyId: params.companyId, authorUserId: params.authorUserId, title, content, pinned, attachments: { create: attachments } },
+    data: { companyId: params.companyId, authorUserId: params.authorUserId, title, content, attachments: { create: attachments } },
   });
 }
 
-export async function setManagerNoteTitle(params: { companyId: string; noteId: string; title: string | null }) {
-  const note = await prisma.managerNote.findFirstOrThrow({ where: { id: params.noteId, companyId: params.companyId } });
-  const title = normalizeNoteTitle(params.title);
-  const pinned = title
-    ? Boolean(await prisma.managerNote.findFirst({ where: { companyId: params.companyId, title, pinned: true, id: { not: note.id } }, select: { id: true } }))
-    : note.pinned;
-  return prisma.managerNote.update({ where: { id: note.id }, data: { title, pinned } });
-}
-
-// 固定・固定を外す。タイトルの塊なら塊ごと、タイトルなしのメモはその1件
-export async function setManagerNotePinned(params: { companyId: string; noteId: string; pinned: boolean }) {
-  const note = await prisma.managerNote.findFirstOrThrow({ where: { id: params.noteId, companyId: params.companyId } });
-  if (note.title) {
-    await prisma.managerNote.updateMany({ where: { companyId: params.companyId, title: note.title }, data: { pinned: params.pinned } });
-  } else {
-    await prisma.managerNote.update({ where: { id: note.id }, data: { pinned: params.pinned } });
-  }
+// タイトルを付ける・変える（塊ならその塊のメモをまとめて）
+export async function setManagerNoteTitle(params: { companyId: string; noteIds: string[]; title: string | null }) {
+  await prisma.managerNote.updateMany({
+    where: { id: { in: params.noteIds }, companyId: params.companyId },
+    data: { title: normalizeNoteTitle(params.title) },
+  });
 }
 
 export async function deleteManagerNote(params: { companyId: string; noteId: string }) {

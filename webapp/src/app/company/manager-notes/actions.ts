@@ -7,7 +7,6 @@ import {
   addManagerNote,
   canUseManagerNotes,
   deleteManagerNote,
-  setManagerNotePinned,
   setManagerNoteTitle,
 } from "@/lib/domain/managerNotes";
 
@@ -24,15 +23,9 @@ export async function addManagerNoteAction(input: { title: string | null; conten
   revalidatePath("/company");
 }
 
-export async function setManagerNoteTitleAction(noteId: string, title: string | null) {
+export async function setManagerNoteTitleAction(noteIds: string[], title: string | null) {
   const { companyId } = await requireManagerNotes();
-  await setManagerNoteTitle({ companyId, noteId, title });
-  revalidatePath("/company");
-}
-
-export async function setManagerNotePinnedAction(noteId: string, pinned: boolean) {
-  const { companyId } = await requireManagerNotes();
-  await setManagerNotePinned({ companyId, noteId, pinned });
+  await setManagerNoteTitle({ companyId, noteIds, title });
   revalidatePath("/company");
 }
 

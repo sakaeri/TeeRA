@@ -1112,9 +1112,9 @@ export function ClientDetailPanel({
                       </>
                     )}
                     onDelete={(n) => setDeleteNoteConfirmTarget(n)}
-                    onSetTitle={(n, title) =>
+                    onSetTitle={(targets, title) =>
                       startTransition(async () => {
-                        await setRelationshipNoteTitleAction(n.id, title);
+                        for (const n of targets) await setRelationshipNoteTitleAction(n.id, title);
                         await refresh();
                       })
                     }

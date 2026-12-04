@@ -8,7 +8,6 @@ import type { NoteAttachmentInput, NoteAttachmentView } from "@/lib/noteAttachme
 import {
   addManagerNoteAction,
   deleteManagerNoteAction,
-  setManagerNotePinnedAction,
   setManagerNoteTitleAction,
 } from "@/app/company/manager-notes/actions";
 
@@ -16,7 +15,6 @@ export type ManagerNoteView = {
   id: string;
   title: string | null;
   content: string;
-  pinned: boolean;
   authorName: string;
   createdAt: string;
   attachments: NoteAttachmentView[];
@@ -70,9 +68,8 @@ export function ManagerNotesPanel({ notes }: { notes: ManagerNoteView[] }) {
           </>
         )}
         onDelete={(n) => setDeleteTarget(n)}
-        onSetTitle={(n, t) => run(() => setManagerNoteTitleAction(n.id, t))}
+        onSetTitle={(targets, t) => run(() => setManagerNoteTitleAction(targets.map((n) => n.id), t))}
         onContinue={(t) => openForm(t)}
-        onTogglePin={(n, pinned) => run(() => setManagerNotePinnedAction(n.id, pinned))}
       />
 
       {formOpen ? (
