@@ -110,6 +110,9 @@ try {
   await staff.waitForTimeout(1500);
   log("やりとりが起きた順に残る", msgs() === "COMPANY:REJECT,STAFF:RESUBMIT,COMPANY:CORRECT,STAFF:CONFIRM", msgs());
 
+  // 機能を入れる前の差し戻し（取り込んだもの）は、承認済みになった後はいつ・誰がを出さない
+  psql(`insert into "WorkReportMessage" (id, "workReportId", author, kind, body, "userId", "createdAt") values ('wrm_rej_${reportId}', '${reportId}', 'COMPANY', 'REJECT', '以前の理由', '${staffUserId}', now() - interval '1 day');`);
+
   // 5. 会社の業務報告の詳細で、▽を開くとチャットのように見える
   await admin.goto("http://localhost:3000/company/roster");
   await admin.locator("tbody tr", { hasText: "やりとり太郎" }).click();
@@ -119,7 +122,7 @@ try {
   await historyRow.click();
   const thread = admin.getByTestId("work-report-thread");
   await thread.waitFor({ timeout: 15000 });
-  log("最初は畳まれている（▽差し戻しのやりとり（4件））", (await thread.innerText()).includes("▽ 差し戻しのやりとり（4件）"), await thread.innerText());
+  log("最初は畳まれている（▽差し戻しのやりとり（5件））", (await thread.innerText()).includes("▽ 差し戻しのやりとり（5件）"), await thread.innerText());
   await thread.getByRole("button").click();
   const text = (await thread.innerText()).replace(/\s+/g, "");
   log(
@@ -127,7 +130,8 @@ try {
     text.includes("休憩を入れてください") && text.includes("休憩を入れました") && text.includes("業務内容：キャディ→作業") && text.includes("これで合っています"),
     text,
   );
-  log("会社の発言は右、スタッフの発言は左", (await thread.locator("li[data-author=COMPANY].items-end").count()) === 2 && (await thread.locator("li[data-author=STAFF].items-start").count()) === 2);
+  log("以前の差し戻しは「以前の差し戻し（日時の記録なし）」で、書いた人の名前を出さない", text.includes("以前の差し戻し（日時の記録なし）") && !text.includes("会社（やりとり太郎）"), text);
+  log("会社の発言は右、スタッフの発言は左", (await thread.locator("li[data-author=COMPANY].items-end").count()) === 3 && (await thread.locator("li[data-author=STAFF].items-start").count()) === 2);
 
   console.log(process.exitCode ? "WORKREPORT THREAD SMOKE TEST HAD FAILURES" : "WORKREPORT THREAD SMOKE TEST PASSED");
 } catch (err) {

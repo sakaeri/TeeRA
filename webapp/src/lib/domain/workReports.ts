@@ -984,6 +984,12 @@ function formatJstClock(date: Date) {
 // 差し戻した後は承認待ち一覧から消えてしまい、理由を確認する場所が
 // 無かったため、経緯（提出・時間修正・承認/差し戻し）とあわせて返す。
 // 理由・修正の記録は最新の1回分しか保存していない。
+// やりとりの機能を入れる前の差し戻し（最後の差し戻し理由だけ取り込んだもの）。今も差し戻し中でなければ、
+// いつ・誰が差し戻したかは残っていない（承認者・承認日時はその後の承認で上書きされている）
+export function isLegacyRejectMessage(messageId: string, approvalStatus: string | null | undefined) {
+  return messageId.startsWith("wrm_rej_") && approvalStatus !== "REJECTED";
+}
+
 export async function getWorkReportDetail(shiftId: string) {
   const shift = await prisma.shift.findUniqueOrThrow({
     where: { id: shiftId },
@@ -1000,14 +1006,18 @@ export async function getWorkReportDetail(shiftId: string) {
   const messageUsers = messageUserIds.length
     ? new Map((await prisma.user.findMany({ where: { id: { in: messageUserIds } }, select: { id: true, name: true } })).map((u) => [u.id, u.name]))
     : new Map<string, string>();
-  const messages = (r?.messages ?? []).map((m) => ({
-    id: m.id,
-    author: m.author as "COMPANY" | "STAFF",
-    kind: m.kind,
-    body: m.body,
-    at: formatJstDateTime(m.createdAt),
-    by: (m.userId ? messageUsers.get(m.userId) : null) ?? (m.author === "STAFF" ? shift.staff.name : null),
-  }));
+  const messages = (r?.messages ?? []).map((m) => {
+    const legacy = isLegacyRejectMessage(m.id, r?.approvalStatus);
+    return {
+      id: m.id,
+      author: m.author as "COMPANY" | "STAFF",
+      kind: m.kind,
+      body: m.body,
+      at: legacy ? null : formatJstDateTime(m.createdAt),
+      by: legacy ? null : ((m.userId ? messageUsers.get(m.userId) : null) ?? (m.author === "STAFF" ? shift.staff.name : null)),
+      legacy,
+    };
+  });
   const revoker = r?.approvalRevokedByUserId
     ? await prisma.user.findUnique({ where: { id: r.approvalRevokedByUserId }, select: { name: true } })
     : null;

@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 
-export type WorkReportThreadMessage = { id: string; author: "COMPANY" | "STAFF"; kind: string; body: string; at: string; by: string | null };
+export type WorkReportThreadMessage = { id: string; author: "COMPANY" | "STAFF"; kind: string; body: string; at: string | null; by: string | null; legacy?: boolean };
 
 // 業務報告の差し戻しのやりとりを、チャットのように出す（ふだんは▽で畳んでおく）。
 // 自分の側（会社が見る時は会社、スタッフが見る時はスタッフ）が右
@@ -22,7 +22,9 @@ export function WorkReportThread({ messages, viewer, defaultOpen = false }: { me
               <li key={m.id} className={`flex flex-col ${mine ? "items-end" : "items-start"}`} data-author={m.author}>
                 <span className="mb-0.5 text-[10px] text-muted">
                   {m.author === "COMPANY" ? "会社" : "スタッフ"}
-                  {m.by ? `（${m.by}）` : ""}　{m.at}
+                  {m.by ? `（${m.by}）` : ""}
+                  {/* 機能を入れる前の差し戻しは、いつ・誰が差し戻したかが残っていない */}
+                  {m.legacy ? "　以前の差し戻し（日時の記録なし）" : m.at ? `　${m.at}` : ""}
                 </span>
                 <p
                   className={`max-w-[85%] whitespace-pre-wrap break-words rounded-2xl px-3 py-2 text-xs ${

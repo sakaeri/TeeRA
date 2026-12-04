@@ -1,6 +1,6 @@
 import { isMonthlyApproval } from "@/lib/reportApprovalTiming";
 import { requireCompanyStaffRole, listMyMemberships } from "@/lib/auth/session";
-import { listOwnShiftsNeedingReport } from "@/lib/domain/workReports";
+import { isLegacyRejectMessage, listOwnShiftsNeedingReport } from "@/lib/domain/workReports";
 import { listKnownTaskNames, listTaskNamesByWorkplace } from "@/lib/domain/contracts";
 import { StaffTimecardView } from "@/components/staff/StaffTimecardView";
 import { prisma } from "@/lib/prisma";
@@ -104,14 +104,18 @@ export default async function StaffTimecardPage({ searchParams }: PageProps<"/st
           approvalStatus: s.workReport?.approvalStatus ?? null,
           monthlyApproval: isMonthlyApproval(s.companyRelationship),
           rejectionReason: s.workReport?.rejectionReason ?? null,
-          messages: (s.workReport?.messages ?? []).map((m) => ({
-            id: m.id,
-            author: m.author as "COMPANY" | "STAFF",
-            kind: m.kind,
-            body: m.body,
-            at: formatJstMonthDayTime(m.createdAt),
-            by: m.author === "COMPANY" ? s.company.name : null,
-          })),
+          messages: (s.workReport?.messages ?? []).map((m) => {
+            const legacy = isLegacyRejectMessage(m.id, s.workReport?.approvalStatus);
+            return {
+              id: m.id,
+              author: m.author as "COMPANY" | "STAFF",
+              kind: m.kind,
+              body: m.body,
+              at: legacy ? null : formatJstMonthDayTime(m.createdAt),
+              by: m.author === "COMPANY" ? s.company.name : null,
+              legacy,
+            };
+          }),
           computedMinutes: s.workReport?.computedMinutes ?? 0,
           submittedAt: s.workReport?.submittedAt?.toISOString() ?? null,
           allowances: allowanceCtx.byShift.get(s.id) ?? [],
