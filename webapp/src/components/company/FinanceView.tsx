@@ -37,7 +37,12 @@ function addMonths(monthStr: string, delta: number) {
 
 type Expense = FinanceDetail["expenses"][number];
 type TeamOption = { id: string; name: string };
-type Preset = { id: string; teamId: string | null; name: string; amount: number };
+type Preset = {
+  id: string;
+  teamId: string | null;
+  name: string;
+  amount: number;
+};
 type Deduction = { id: string; name: string; rateBp: number };
 
 function percentLabel(rateBp: number) {
@@ -46,7 +51,10 @@ function percentLabel(rateBp: number) {
 
 // 利益から◯％を引く。利益が0以下なら引かない（1円未満は切り捨て）
 function deductionsOf(profit: number, deductions: Deduction[]) {
-  const items = deductions.map((d) => ({ ...d, amount: profit > 0 ? Math.floor((profit * d.rateBp) / 10000) : 0 }));
+  const items = deductions.map((d) => ({
+    ...d,
+    amount: profit > 0 ? Math.floor((profit * d.rateBp) / 10000) : 0,
+  }));
   return { items, after: profit - items.reduce((s, it) => s + it.amount, 0) };
 }
 
@@ -91,22 +99,28 @@ export function FinanceView({
   deductions: Deduction[];
   includeSocialInsurance: boolean;
 }) {
-  const router = useRouter();
-  const [insurancePending, startInsurance] = useTransition();
-  // 押したらすぐチェックを変える（保存して数字を読み直すまで待たせない）
-  const [insuranceOn, setInsuranceOn] = useState(includeSocialInsurance);
-  const [deductionOpen, setDeductionOpen] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(false);
   const [openKey, setOpenKey] = useState<string | null>(null);
-  const [form, setForm] = useState<{ expense: Expense | null; teamKey: string } | null>(null);
+  const [form, setForm] = useState<{
+    expense: Expense | null;
+    teamKey: string;
+  } | null>(null);
   const year = Number(targetMonth.slice(0, 4));
   const month = Number(targetMonth.slice(5, 7));
 
   const total = rows.reduce(
-    (s, r) => ({ revenue: s.revenue + r.revenue, labor: s.labor + r.labor, expenses: s.expenses + r.expenses, profit: s.profit + r.profit }),
+    (s, r) => ({
+      revenue: s.revenue + r.revenue,
+      labor: s.labor + r.labor,
+      expenses: s.expenses + r.expenses,
+      profit: s.profit + r.profit,
+    }),
     { revenue: 0, labor: 0, expenses: 0, profit: 0 },
   );
-  // 差引後はチームごとに計算して足す（赤字のチームからは引かないので、全体の利益から計算すると合わない）
-  const totalAfter = rows.reduce((s, r) => s + deductionsOf(r.profit, deductions).after, 0);
+  // 利益は、引く項目があれば引いた後の額を出す。チームごとに計算して足す
+  // （赤字のチームからは引かないので、全体の利益から計算すると合わない）
+  const profitOf = (profit: number) => deductionsOf(profit, deductions).after;
+  const totalProfit = rows.reduce((s, r) => s + profitOf(r.profit), 0);
   const hasDeductions = deductions.length > 0;
   const anyDraft = rows.some((r) => r.hasDraft);
   const openRow = rows.find((r) => r.key === openKey) ?? null;
@@ -117,16 +131,13 @@ export function FinanceView({
   const prevDisabled = minMonth !== null && (mode === "year" ? year - 1 < Number(minMonth.slice(0, 4)) : targetMonth <= minMonth);
   const monthHref = `/company/finance?month=${todayMonth.startsWith(`${year}-`) ? todayMonth : `${year}-12`}`;
   const canAddExpense = canUseHq || teams.length > 0;
-  const defaultTeamKey = (key: string | null) => (key && key !== HQ_KEY ? key : canUseHq ? HQ_KEY : teams[0]?.id ?? HQ_KEY);
+  const defaultTeamKey = (key: string | null) => (key && key !== HQ_KEY ? key : canUseHq ? HQ_KEY : (teams[0]?.id ?? HQ_KEY));
 
   return (
     <div>
       <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
         <div className="flex rounded-lg border border-border bg-white p-0.5 text-sm">
-          <Link
-            href={monthHref}
-            className={`rounded-md px-3 py-1 font-semibold ${mode === "month" ? "bg-primary text-white" : "text-muted"}`}
-          >
+          <Link href={monthHref} className={`rounded-md px-3 py-1 font-semibold ${mode === "month" ? "bg-primary text-white" : "text-muted"}`}>
             月別
           </Link>
           <Link
@@ -151,38 +162,37 @@ export function FinanceView({
             <Chevron dir="right" />
           </Link>
         </div>
-        {canAddExpense ? (
+        <div className="flex items-center gap-2">
           <button
             type="button"
-            onClick={() => setForm({ expense: null, teamKey: defaultTeamKey(null) })}
-            className="rounded-lg border border-primary bg-white px-3 py-1.5 text-sm font-semibold text-primary hover:bg-primary/5"
+            onClick={() => setSettingsOpen(true)}
+            className="rounded-lg border border-border bg-white px-3 py-1.5 text-sm font-semibold text-muted hover:bg-background hover:text-primary"
           >
-            ＋経費を追加
+            その他の設定
           </button>
-        ) : (
-          <span />
-        )}
+          {canAddExpense ? (
+            <button
+              type="button"
+              onClick={() => setForm({ expense: null, teamKey: defaultTeamKey(null) })}
+              className="rounded-lg border border-primary bg-white px-3 py-1.5 text-sm font-semibold text-primary hover:bg-primary/5"
+            >
+              ＋経費を追加
+            </button>
+          ) : null}
+        </div>
       </div>
 
-      <div className={`mb-6 grid grid-cols-2 gap-2 ${hasDeductions ? "sm:grid-cols-5" : "sm:grid-cols-4"}`}>
+      <div className="mb-6 grid grid-cols-2 gap-2 sm:grid-cols-4">
         <SummaryCard label="売上（税抜）" value={yen(total.revenue)} note={anyDraft ? "未発行あり" : undefined} />
         <SummaryCard label="人件費" value={yen(total.labor)} />
         <SummaryCard label="その他の経費" value={yen(total.expenses)} />
         <SummaryCard
           label="利益"
-          value={yen(total.profit)}
-          note={`利益率 ${rate(total.profit, total.revenue)}`}
+          value={yen(totalProfit)}
+          note={`利益率 ${rate(totalProfit, total.revenue)}${hasDeductions ? `（${deductions.map((d) => `${d.name}${percentLabel(d.rateBp)}`).join("・")}を引いた額）` : ""}`}
           strong
-          negative={total.profit < 0}
+          negative={totalProfit < 0}
         />
-        {hasDeductions ? (
-          <SummaryCard
-            label="差し引き後"
-            value={yen(totalAfter)}
-            note={deductions.map((d) => `${d.name} ${percentLabel(d.rateBp)}`).join("・")}
-            negative={totalAfter < 0}
-          />
-        ) : null}
       </div>
 
       {rows.length === 0 ? (
@@ -197,16 +207,11 @@ export function FinanceView({
                 <th className="px-3 py-2 text-right font-semibold">人件費</th>
                 <th className="px-3 py-2 text-right font-semibold">経費</th>
                 <th className="px-3 py-2 text-right font-semibold">利益</th>
-                {hasDeductions ? <th className="px-3 py-2 text-right font-semibold">差し引き後</th> : null}
               </tr>
             </thead>
             <tbody>
               {rows.map((r) => (
-                <tr
-                  key={r.key}
-                  onClick={() => setOpenKey(r.key)}
-                  className="cursor-pointer border-b border-border last:border-0 hover:bg-primary/5"
-                >
+                <tr key={r.key} onClick={() => setOpenKey(r.key)} className="cursor-pointer border-b border-border last:border-0 hover:bg-primary/5">
                   <td className="px-3 py-2.5 font-semibold text-primary">
                     <span className="underline decoration-dotted underline-offset-2">{r.name}</span>
                     {r.hasDraft ? (
@@ -216,56 +221,24 @@ export function FinanceView({
                   <td className="px-3 py-2.5 text-right tabular-nums">{yen(r.revenue)}</td>
                   <td className="px-3 py-2.5 text-right tabular-nums">{yen(r.labor)}</td>
                   <td className="px-3 py-2.5 text-right tabular-nums">{yen(r.expenses)}</td>
-                  <td className={`px-3 py-2.5 text-right font-semibold tabular-nums ${r.profit < 0 ? "text-red-600" : ""}`}>
-                    {yen(r.profit)}
-                    <span className="block text-[10px] font-normal text-muted">{rate(r.profit, r.revenue)}</span>
+                  <td className={`px-3 py-2.5 text-right font-semibold tabular-nums ${profitOf(r.profit) < 0 ? "text-red-600" : ""}`}>
+                    {yen(profitOf(r.profit))}
+                    <span className="block text-[10px] font-normal text-muted">{rate(profitOf(r.profit), r.revenue)}</span>
                   </td>
-                  {hasDeductions ? (
-                    <td className={`px-3 py-2.5 text-right tabular-nums ${deductionsOf(r.profit, deductions).after < 0 ? "text-red-600" : ""}`}>
-                      {yen(deductionsOf(r.profit, deductions).after)}
-                    </td>
-                  ) : null}
                 </tr>
               ))}
             </tbody>
           </table>
         </div>
       )}
-      <p className="mt-3 text-xs text-muted">
-        売上は依頼主への請求書（税抜・下書きを含む）、人件費は給料明細の支給合計と受け取ったスタッフの請求書（税抜）です。
-        {includeSocialInsurance
-          ? "会社負担の社会保険料は、給料明細の社会保険料・厚生年金の控除と同じ額を足しています（雇用保険などは入らない概算です）。"
-          : "会社が負担する社会保険料は含みません。"}
-        {hasDeductions ? "差し引き後は、チームごとの利益から下の項目を引いた額です（赤字のチームからは引きません）。" : null}
-      </p>
-      {canUseHq ? (
-        <label className="mt-2 flex items-center gap-2 text-xs text-foreground">
-          <input
-            type="checkbox"
-            checked={insuranceOn}
-            disabled={insurancePending}
-            onChange={(e) => {
-              const enabled = e.target.checked;
-              setInsuranceOn(enabled);
-              startInsurance(async () => {
-                try {
-                  await setFinanceSocialInsuranceAction(enabled);
-                  router.refresh();
-                } catch {
-                  setInsuranceOn(!enabled);
-                }
-              });
-            }}
-          />
-          会社負担の社会保険料を人件費に入れる
-        </label>
+      {settingsOpen ? (
+        <FinanceSettings
+          canEdit={canUseHq}
+          deductions={deductions}
+          includeSocialInsurance={includeSocialInsurance}
+          onClose={() => setSettingsOpen(false)}
+        />
       ) : null}
-      {canUseHq ? (
-        <button type="button" onClick={() => setDeductionOpen(true)} className="mt-2 text-xs font-semibold text-primary underline">
-          {hasDeductions ? "利益から引く項目を変える" : "＋利益から◯％を引く項目を設定"}
-        </button>
-      ) : null}
-      {deductionOpen ? <DeductionSettings deductions={deductions} onClose={() => setDeductionOpen(false)} /> : null}
 
       {openRow ? (
         <DetailPanel
@@ -277,7 +250,10 @@ export function FinanceView({
           allTeams={teams}
           staffSplits={(id) =>
             rows
-              .map((r) => ({ name: r.name, amount: details[r.key]?.staff.find((x) => x.staffUserId === id)?.amount ?? 0 }))
+              .map((r) => ({
+                name: r.name,
+                amount: details[r.key]?.staff.find((x) => x.staffUserId === id)?.amount ?? 0,
+              }))
               .filter((x) => x.amount !== 0)
           }
           canAdd={openRow.key === HQ_KEY ? canUseHq : teams.some((t) => t.id === openRow.key)}
@@ -302,7 +278,19 @@ export function FinanceView({
   );
 }
 
-function SummaryCard({ label, value, note, strong, negative }: { label: string; value: string; note?: string; strong?: boolean; negative?: boolean }) {
+function SummaryCard({
+  label,
+  value,
+  note,
+  strong,
+  negative,
+}: {
+  label: string;
+  value: string;
+  note?: string;
+  strong?: boolean;
+  negative?: boolean;
+}) {
   return (
     <div className={`rounded-lg border px-3 py-2.5 ${strong ? "border-primary/40 bg-primary/5" : "border-border bg-white"}`}>
       <p className="text-xs text-muted">{label}</p>
@@ -378,11 +366,19 @@ function DetailPanel({
             <Stat label="売上" value={yen(row.revenue)} />
             <Stat label="人件費" value={yen(row.labor)} />
             <Stat label="その他の経費" value={yen(row.expenses)} />
-            <Stat label={`利益（${rate(row.profit, row.revenue)}）`} value={yen(row.profit)} negative={row.profit < 0} />
+            <Stat
+              label={`利益（${rate(deductionsOf(row.profit, deductions).after, row.revenue)}）`}
+              value={yen(deductionsOf(row.profit, deductions).after)}
+              negative={deductionsOf(row.profit, deductions).after < 0}
+            />
           </div>
           {deductions.length > 0 ? (
             <section aria-label="利益から引く項目">
               <ul className="flex flex-col divide-y divide-border rounded-lg border border-border text-sm">
+                <li className="flex items-center justify-between gap-2 px-3 py-1.5 text-muted">
+                  <span>引く前の利益</span>
+                  <span className="tabular-nums">{yen(row.profit)}</span>
+                </li>
                 {deductionsOf(row.profit, deductions).items.map((d) => (
                   <li key={d.id} className="flex items-center justify-between gap-2 px-3 py-1.5">
                     <span className="min-w-0 truncate">
@@ -391,12 +387,6 @@ function DetailPanel({
                     <span className="shrink-0 tabular-nums">−{yen(d.amount)}</span>
                   </li>
                 ))}
-                <li className="flex items-center justify-between gap-2 bg-background px-3 py-1.5 font-semibold">
-                  <span>差し引き後</span>
-                  <span className={`tabular-nums ${deductionsOf(row.profit, deductions).after < 0 ? "text-red-600" : "text-primary"}`}>
-                    {yen(deductionsOf(row.profit, deductions).after)}
-                  </span>
-                </li>
               </ul>
               {row.profit <= 0 ? <p className="mt-1 text-[11px] text-muted">利益が出ていないので引いていません。</p> : null}
             </section>
@@ -525,7 +515,6 @@ function StaffBreakdown({
                     {it.viaInvoice ? <span className="ml-1 text-[10px] text-muted">（請求書）</span> : null}
                     {it.draft ? <span className="ml-1 text-[10px] text-amber-700">（未発行あり）</span> : null}
                   </span>
-                  <span className="block truncate text-[11px] text-muted">月給など：{settingLabel(it.setting)}</span>
                   {it.socialInsurance > 0 ? (
                     <span className="block truncate text-[11px] text-muted">うち会社負担の社会保険料 {yen(it.socialInsurance)}</span>
                   ) : null}
@@ -537,7 +526,13 @@ function StaffBreakdown({
         </ul>
       )}
       {open ? (
-        <StaffDetail staff={open} edit={edit} splits={splitsOf(open.staffUserId)} settingLabel={settingLabel(open.setting)} onClose={() => setOpenId(null)} />
+        <StaffDetail
+          staff={open}
+          edit={edit}
+          splits={splitsOf(open.staffUserId)}
+          settingLabel={settingLabel(open.setting)}
+          onClose={() => setOpenId(null)}
+        />
       ) : null}
     </section>
   );
@@ -625,7 +620,8 @@ function StaffDetail({
                 <option value={HQ_KEY}>本部</option>
               </select>
               <p className="mt-1 text-[11px] text-muted">
-                今：{settingLabel}。変えると{monthLabel(edit.month)}から変わり、次の月以降もそのまま使います（前の月は変わりません）。
+                今：{settingLabel}。変えると{monthLabel(edit.month)}
+                から変わり、次の月以降もそのまま使います（前の月は変わりません）。
               </p>
             </>
           ) : (
@@ -771,10 +767,21 @@ function ExpenseForm({
     if (!name.trim()) return setError("名前を入れてください。");
     if (!Number.isFinite(value) || value <= 0) return setError("金額を入れてください。");
     setError(null);
-    const input = { date, name, amount: value, teamId: teamKey === HQ_KEY ? null : teamKey, memo, attachments: added };
+    const input = {
+      date,
+      name,
+      amount: value,
+      teamId: teamKey === HQ_KEY ? null : teamKey,
+      memo,
+      attachments: added,
+    };
     startTransition(async () => {
       try {
-        if (expense) await updateTeamExpenseAction(expense.id, { ...input, keepAttachmentIds: kept.map((a) => a.id) });
+        if (expense)
+          await updateTeamExpenseAction(expense.id, {
+            ...input,
+            keepAttachmentIds: kept.map((a) => a.id),
+          });
         else await createTeamExpenseAction(input);
         router.refresh();
         onClose();
@@ -861,13 +868,28 @@ function ExpenseForm({
           ) : null}
           <label className="text-xs font-semibold text-muted">
             名前
-            <input required value={name} onChange={(e) => setName(e.target.value)} placeholder="例：駐車場代" maxLength={100} className={`${INPUT} mt-1`} />
+            <input
+              required
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+              placeholder="例：駐車場代"
+              maxLength={100}
+              className={`${INPUT} mt-1`}
+            />
           </label>
           {canSavePreset ? (
             <button
               type="button"
               disabled={presetPending}
-              onClick={() => presetAction(() => addExpensePresetAction({ teamId: teamKey === HQ_KEY ? null : teamKey, name: name.trim(), amount: amountValue }))}
+              onClick={() =>
+                presetAction(() =>
+                  addExpensePresetAction({
+                    teamId: teamKey === HQ_KEY ? null : teamKey,
+                    name: name.trim(),
+                    amount: amountValue,
+                  }),
+                )
+              }
               className="-mt-1 self-start text-xs font-semibold text-primary disabled:opacity-50"
             >
               ＋この名前と金額を「よく使う項目」に保存
@@ -894,9 +916,7 @@ function ExpenseForm({
                 ))}
               </ul>
             ) : null}
-            {kept.length < 5 ? (
-              <NoteAttachmentPicker value={added} onChange={setAdded} onUploadingChange={setUploading} />
-            ) : null}
+            {kept.length < 5 ? <NoteAttachmentPicker value={added} onChange={setAdded} onUploadingChange={setUploading} /> : null}
           </div>
           <label className="text-xs font-semibold text-muted">
             メモ（なくてもOK）
@@ -922,9 +942,21 @@ function ExpenseForm({
 }
 
 // 利益から◯％を引く項目の設定（本部の管理者だけ）。会社ごとに名前と率を決める
-function DeductionSettings({ deductions, onClose }: { deductions: Deduction[]; onClose: () => void }) {
+function FinanceSettings({
+  canEdit,
+  deductions,
+  includeSocialInsurance,
+  onClose,
+}: {
+  canEdit: boolean;
+  deductions: Deduction[];
+  includeSocialInsurance: boolean;
+  onClose: () => void;
+}) {
   const router = useRouter();
   const [pending, startTransition] = useTransition();
+  // 押したらすぐチェックを変える（保存して数字を読み直すまで待たせない）
+  const [insuranceOn, setInsuranceOn] = useState(includeSocialInsurance);
   const [name, setName] = useState("");
   const [percent, setPercent] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -957,13 +989,47 @@ function DeductionSettings({ deductions, onClose }: { deductions: Deduction[]; o
     <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/40 sm:items-center" onClick={onClose}>
       <div
         role="dialog"
-        aria-label="利益から引く項目"
+        aria-label="その他の設定"
         onClick={(e) => e.stopPropagation()}
         className="flex max-h-[90vh] w-full max-w-md flex-col overflow-y-auto rounded-t-2xl bg-white p-5 sm:rounded-2xl"
       >
-        <h2 className="font-serif-jp text-lg font-bold text-primary">利益から引く項目</h2>
-        <p className="mt-1 text-xs text-muted">
-          積立や本部への納付など、チームの利益から決まった割合を引いて見たいときに使います。各チームの利益から引き、赤字のチームからは引きません。
+        <h2 className="font-serif-jp text-lg font-bold text-primary">その他の設定</h2>
+        <p className="mt-2 text-xs text-muted">
+          売上は依頼主への請求書（税抜・下書きを含む）、人件費は給料明細の支給合計と受け取ったスタッフの請求書（税抜）です。
+        </p>
+
+        <h3 className="mt-5 text-sm font-bold text-primary">会社負担の社会保険料</h3>
+        {canEdit ? (
+          <label className="mt-2 flex items-center gap-2 text-sm">
+            <input
+              type="checkbox"
+              checked={insuranceOn}
+              disabled={pending}
+              onChange={(e) => {
+                const enabled = e.target.checked;
+                setInsuranceOn(enabled);
+                run(async () => {
+                  try {
+                    await setFinanceSocialInsuranceAction(enabled);
+                  } catch (err) {
+                    setInsuranceOn(!enabled);
+                    throw err;
+                  }
+                }, "変えられませんでした。");
+              }}
+            />
+            会社負担の社会保険料を人件費に入れる
+          </label>
+        ) : (
+          <p className="mt-1 text-sm">{includeSocialInsurance ? "人件費に入れています" : "人件費に入れていません"}</p>
+        )}
+        <p className="mt-1 text-[11px] text-muted">
+          入れると、給料明細の社会保険料・厚生年金の控除と同じ額を足します（雇用保険などは入らない概算です）。業務委託の請求書には足しません。
+        </p>
+
+        <h3 className="mt-5 text-sm font-bold text-primary">利益から引く項目</h3>
+        <p className="mt-1 text-[11px] text-muted">
+          積立や本部への納付など、決まった割合を引いた額を「利益」として出します。チームごとの利益から引き、赤字のチームからは引きません。
         </p>
         {deductions.length > 0 ? (
           <ul className="mt-3 flex flex-col divide-y divide-border rounded-lg border border-border text-sm">
@@ -971,32 +1037,42 @@ function DeductionSettings({ deductions, onClose }: { deductions: Deduction[]; o
               <li key={d.id} className="flex items-center justify-between gap-2 py-1 pr-1 pl-3">
                 <span className="min-w-0 truncate">{d.name}</span>
                 <span className="ml-auto shrink-0 tabular-nums">{percentLabel(d.rateBp)}</span>
-                <button
-                  type="button"
-                  disabled={pending}
-                  onClick={() => run(() => deleteProfitDeductionAction(d.id), "外せませんでした。")}
-                  aria-label={`${d.name}を外す`}
-                  className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-muted hover:bg-red-50 hover:text-red-600 disabled:opacity-50"
-                >
-                  ✕
-                </button>
+                {canEdit ? (
+                  <button
+                    type="button"
+                    disabled={pending}
+                    onClick={() => run(() => deleteProfitDeductionAction(d.id), "外せませんでした。")}
+                    aria-label={`${d.name}を外す`}
+                    className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-muted hover:bg-red-50 hover:text-red-600 disabled:opacity-50"
+                  >
+                    ✕
+                  </button>
+                ) : null}
               </li>
             ))}
           </ul>
+        ) : (
+          <p className="mt-2 text-xs text-muted">ありません。</p>
+        )}
+        {canEdit ? (
+          <form onSubmit={add} className="mt-3 flex items-end gap-2" aria-label="利益から引く項目を追加">
+            <label className="min-w-0 flex-1 text-xs font-semibold text-muted">
+              名前
+              <input value={name} onChange={(e) => setName(e.target.value)} placeholder="例：積立" maxLength={50} className={`${INPUT} mt-1`} />
+            </label>
+            <label className="w-24 text-xs font-semibold text-muted">
+              率（％）
+              <input value={percent} onChange={(e) => setPercent(e.target.value)} inputMode="decimal" placeholder="10" className={`${INPUT} mt-1`} />
+            </label>
+            <button
+              type="submit"
+              disabled={pending}
+              className="shrink-0 rounded-lg bg-primary px-3 py-2 text-sm font-semibold text-white disabled:opacity-50"
+            >
+              追加
+            </button>
+          </form>
         ) : null}
-        <form onSubmit={add} className="mt-3 flex items-end gap-2" aria-label="利益から引く項目を追加">
-          <label className="min-w-0 flex-1 text-xs font-semibold text-muted">
-            名前
-            <input value={name} onChange={(e) => setName(e.target.value)} placeholder="例：積立" maxLength={50} className={`${INPUT} mt-1`} />
-          </label>
-          <label className="w-24 text-xs font-semibold text-muted">
-            率（％）
-            <input value={percent} onChange={(e) => setPercent(e.target.value)} inputMode="decimal" placeholder="10" className={`${INPUT} mt-1`} />
-          </label>
-          <button type="submit" disabled={pending} className="shrink-0 rounded-lg bg-primary px-3 py-2 text-sm font-semibold text-white disabled:opacity-50">
-            追加
-          </button>
-        </form>
         {error ? <p className="mt-2 text-xs text-red-600">{error}</p> : null}
         <div className="mt-5 flex justify-end">
           <button type="button" onClick={onClose} className="rounded-lg border border-border px-4 py-2 text-sm">

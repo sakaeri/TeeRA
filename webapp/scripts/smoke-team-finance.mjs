@@ -19,7 +19,7 @@ const insertId = (sql) => psql(`with ins as (${sql} returning id) select id from
 // - 同じ月にスタッフの請求書（提出済み）があるスタッフは給料明細を数えない
 // - 経費を追加・直す・削除でき、一覧は「経費名・金額・✕」の1行、行を押すと詳細（写真）と「直す」
 // - よく使う項目をチームごとに保存して、押すと名前と金額が入る・✕で外せる
-// - 利益から◯％を引く項目（差し引き後の列・詳細・赤字のチームからは引かない）
+// - 利益から◯％を引く項目（利益は引いた額だけを出す・詳細・赤字のチームからは引かない）・説明と設定は「その他の設定」
 // - 会社負担の社会保険料を人件費に入れる（選べる）
 // - 人件費は1行（名前・小さくチーム・金額）、押すと詳細でチームを変えられる
 // - 年間表示に切り替えられる
@@ -233,7 +233,7 @@ try {
   await page.locator("tbody tr", { hasText: "本部（チームなし）" }).click();
   const bossRow = page.getByRole("button", { name: "収支管理職の人件費の詳細" });
   const bossRowText = (await bossRow.textContent()).replace(/\s+/g, "");
-  log("人件費は「名前・小さくチーム・金額」の1行", bossRowText.includes("月給など：自動") && bossRowText.includes("¥300,000") && (await page.locator("aside select").count()) === 0, bossRowText);
+  log("人件費は「名前・金額」の1行（チーム名は出さない）", !bossRowText.includes("月給など") && bossRowText.includes("¥300,000") && (await page.locator("aside select").count()) === 0, bossRowText);
   await bossRow.click();
   const staffDialog = page.getByRole("dialog", { name: "人件費の詳細" });
   log("行を押すと詳細が開き、チームごとの金額が出る", (await staffDialog.textContent()).includes("本部（チームなし）"), await staffDialog.textContent());
@@ -245,8 +245,8 @@ try {
   // 来月からAチームへ
   await openMonth(nextMonth);
   await page.locator("tbody tr", { hasText: "Bチーム" }).click();
-  log("行の小さい字に「Bチーム（◯月から）」が出る", (await page.getByRole("button", { name: "収支管理職の人件費の詳細" }).textContent()).includes("Bチーム（"));
   await page.getByRole("button", { name: "収支管理職の人件費の詳細" }).click();
+  log("詳細に「Bチーム（◯月から）」が出る", (await page.getByRole("dialog", { name: "人件費の詳細" }).textContent()).includes("Bチーム（"));
   await page.getByRole("dialog", { name: "人件費の詳細" }).getByLabel("収支管理職の月給などのチーム").selectOption({ label: "Aチーム" });
   await page.waitForFunction(() => !document.querySelector("aside")?.textContent?.includes("収支管理職"));
   log("来月はAチームへ", (await rowText("Aチーム")).includes("¥300,000"), await rowText("Aチーム"));
@@ -259,8 +259,10 @@ try {
   );
 
   // 利益から◯％を引く項目（会社ごとに名前と率）
-  await page.getByRole("button", { name: "＋利益から◯％を引く項目を設定" }).click();
-  const dd = page.getByRole("dialog", { name: "利益から引く項目" });
+  log("説明や設定は表の下に出さない", !(await page.locator("main").textContent()).includes("売上は依頼主への請求書"));
+  await page.getByRole("button", { name: "その他の設定" }).click();
+  const dd = page.getByRole("dialog", { name: "その他の設定" });
+  log("その他の設定に説明が入っている", (await dd.textContent()).includes("売上は依頼主への請求書"));
   await dd.getByPlaceholder("例：積立").fill("積立");
   await dd.getByPlaceholder("10").fill("10");
   await dd.getByRole("button", { name: "追加" }).click();
@@ -268,18 +270,19 @@ try {
   log("利益から引く項目を保存できる（10%＝1000）", psql(`select name || '=' || "rateBp" from "ProfitDeduction" where "companyId"='${companyId}';`) === "積立=1000");
   await dd.getByRole("button", { name: "閉じる" }).click();
   const aRow = await rowText("Aチーム");
-  log("差し引き後：Aチーム81,000から10%を引いて72,900", aRow.includes("¥81,000") && aRow.endsWith("¥72,900"), aRow);
+  log("利益は差し引いた額だけを出す：Aチーム81,000から10%を引いて72,900", !aRow.includes("¥81,000") && aRow.includes("¥72,900"), aRow);
+  log("差し引き後の列・カードは別に出さない", !(await page.locator("main").textContent()).includes("差し引き後"));
   const bRow = await rowText("Bチーム");
   const bTds = await page.locator("tbody tr", { hasText: "Bチーム" }).locator("td").allTextContents();
-  log("赤字のBチームからは引かない", bTds[4].startsWith(bTds[5]) && bTds[5].startsWith("−"), bRow);
+  log("赤字のBチームからは引かない", bTds[4].startsWith("−¥335,000"), bRow);
   await page.locator("tbody tr", { hasText: "Aチーム" }).click();
   const dpanel = (await page.locator("aside").textContent()).replace(/\s+/g, "");
-  log("詳細に「積立（10%）−¥8,100」と差し引き後が出る", dpanel.includes("積立（10%）−¥8,100") && dpanel.includes("差し引き後¥72,900"), dpanel);
+  log("詳細に引く前の利益と「積立（10%）−¥8,100」が出る", dpanel.includes("積立（10%）−¥8,100") && dpanel.includes("引く前の利益¥81,000") && dpanel.includes("¥72,900"), dpanel);
   await page.locator("aside button[aria-label='閉じる']").click();
-  await page.getByRole("button", { name: "利益から引く項目を変える" }).click();
+  await page.getByRole("button", { name: "その他の設定" }).click();
   await dd.getByRole("button", { name: "積立を外す" }).click();
   await dd.getByRole("button", { name: "積立を外す" }).waitFor({ state: "detached" });
-  log("✕で外すと差し引き後の列が消える", psql(`select count(*) from "ProfitDeduction" where "companyId"='${companyId}';`) === "0");
+  log("✕で外せる", psql(`select count(*) from "ProfitDeduction" where "companyId"='${companyId}';`) === "0");
   await dd.getByRole("button", { name: "閉じる" }).click();
 
   // 会社負担の社会保険料（選んだときだけ、給料明細の社会保険料・厚生年金の控除と同額を人件費に足す）
@@ -288,8 +291,10 @@ try {
   );
   await page.reload();
   log("最初は社会保険料を入れない", (await rowText("Bチーム")).includes("¥335,000"), await rowText("Bチーム"));
-  await page.getByLabel("会社負担の社会保険料を人件費に入れる").check();
+  await page.getByRole("button", { name: "その他の設定" }).click();
+  await dd.getByLabel("会社負担の社会保険料を人件費に入れる").check();
   await page.waitForFunction(() => document.querySelector("tbody")?.textContent?.includes("¥377,000"));
+  await dd.getByRole("button", { name: "閉じる" }).click();
   log("入れると社会保険料15,000＋厚生年金27,000を足す（所得税は足さない）", (await rowText("Bチーム")).includes("¥377,000"), await rowText("Bチーム"));
   await page.locator("tbody tr", { hasText: "Bチーム" }).click();
   log(
@@ -297,8 +302,10 @@ try {
     (await page.getByRole("button", { name: "収支管理職の人件費の詳細" }).textContent()).replace(/\s+/g, "").includes("うち会社負担の社会保険料¥42,000"),
   );
   await page.locator("aside button[aria-label='閉じる']").click();
-  await page.getByLabel("会社負担の社会保険料を人件費に入れる").uncheck();
+  await page.getByRole("button", { name: "その他の設定" }).click();
+  await dd.getByLabel("会社負担の社会保険料を人件費に入れる").uncheck();
   await page.waitForFunction(() => document.querySelector("tbody")?.textContent?.includes("¥335,000"));
+  await dd.getByRole("button", { name: "閉じる" }).click();
   log("外すと元に戻る", psql(`select "financeEmployerSocialInsurance" from "Company" where id='${companyId}';`) === "f");
 
   // 給料明細タブからも収支タブに行ける
