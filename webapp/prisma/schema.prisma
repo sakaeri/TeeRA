@@ -1357,6 +1357,8 @@ model SalarySlip {
   // 支払日・備考: 契約書とは独立した手入力欄（自由記述）。前月に入力済みなら
   // 翌月のデフォルト値として引き継ぐ（控除/カスタム項目と同じ考え方）。
   paymentDay           String?
+  // PDFの発行日（"YYYY-MM-DD"）。空なら発行した日
+  issueDate            String?
   note                 String?
   // 管理者がSHIFT行を「削除」した対象のshiftId一覧。削除しただけだと、次の
   // regenerateShiftLinesでその月の承認済み実績としてまた自動生成されて
@@ -1417,7 +1419,11 @@ model SalarySlipLine {
 // 1 Tee; subsequent re-issues of the SAME month are free (chat25/27/29).
 model SalarySlipIssue {
   id                 String   @id @default(cuid())
-  salarySlipId       String
+  // 発行後に明細ごと削除した時はnull（無料枠の数え方に使うので、発行の記録は残す）
+  salarySlipId       String?
+  // 無料枠を数えるための会社・対象月（明細を削除しても数えられるように持っておく）
+  companyId          String?
+  targetMonth        String?
   snapshot           Json
   chargedTee         Boolean // false on free re-issue
   countsAgainstQuota Boolean  @default(false) // true if it consumed the plan's monthly free-PDF quota instead of Tee
@@ -1425,7 +1431,9 @@ model SalarySlipIssue {
   // 会社が発行履歴から「削除」した過去の発行分（画面に出さないだけ。無料枠・Teeの数え方に使うので記録は残す）
   hiddenAt           DateTime?
 
-  salarySlip SalarySlip @relation(fields: [salarySlipId], references: [id], onDelete: Cascade)
+  salarySlip SalarySlip? @relation(fields: [salarySlipId], references: [id], onDelete: SetNull)
+
+  @@index([companyId, targetMonth])
 }
 
 // 業務委託のスタッフから会社へ出す請求書（スタッフ1人×会社×対象月で1件）。

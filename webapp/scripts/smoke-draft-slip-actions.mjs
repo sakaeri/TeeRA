@@ -79,7 +79,7 @@ try {
   const rows = admin.getByTestId("draft-slip-row");
   await rows.first().waitFor();
   log("一度も発行していない下書きに「✕」が出る", (await rows.filter({ hasText: "下書きさん" }).getByTestId("delete-draft").count()) === 1);
-  log("修正中の下書きには「修正をやめる」が出る（✕は出ない）", (await rows.filter({ hasText: "修正中さん" }).getByTestId("cancel-revision").count()) === 1 && (await rows.filter({ hasText: "修正中さん" }).getByTestId("delete-draft").count()) === 0);
+  log("修正中の下書きには「修正をやめる」と✕（明細ごと削除）が出る", (await rows.filter({ hasText: "修正中さん" }).getByTestId("cancel-revision").count()) === 1 && (await rows.filter({ hasText: "修正中さん" }).getByTestId("delete-draft").count()) === 1);
 
   // ✕で消す
   await rows.filter({ hasText: "下書きさん" }).getByTestId("delete-draft").click();

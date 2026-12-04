@@ -91,6 +91,7 @@ export default async function PayrollPage({
     lines: { id: string; kind: string; description: string; hours: number; rate: number; amount: number }[];
     deductions: { id: string; label: string; amount: number }[];
     paymentDay: string | null;
+    issueDate: string | null;
     groupShiftLines: boolean;
     showWorkplace: boolean;
     pdfGroups: { orderKey: string; description: string; hours: number; unit: string | null; rate: number; amount: number; memberIds: string[] }[];
@@ -180,6 +181,7 @@ export default async function PayrollPage({
       })),
       deductions: slip.deductions as { id: string; label: string; amount: number }[],
       paymentDay: slip.paymentDay,
+      issueDate: slip.issueDate,
       groupShiftLines: slip.groupShiftLines,
       showWorkplace: slip.showWorkplace,
       // 「まとめる」の時の、PDFと同じまとめた行（▲▼で並べ替える。並び順は lineOrder）と、その中の明細の行

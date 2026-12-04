@@ -14,6 +14,7 @@ import {
   updateDeductionsAction,
   updatePaidLeaveAction,
   setSalarySlipPaymentDayAction,
+  setSalarySlipIssueDateAction,
   setSalarySlipNoteAction,
   setSalarySlipGroupShiftLinesAction,
   setSalarySlipShowWorkplaceAction,
@@ -68,6 +69,7 @@ export function SalarySlipEditor({
     lines: Line[];
     deductions: Deduction[];
     paymentDay: string | null;
+    issueDate?: string | null;
     note: string | null;
     groupShiftLines: boolean;
     showWorkplace: boolean;
@@ -887,17 +889,34 @@ function PaymentInfoSection({
   isEditable,
   startTransition,
 }: {
-  slip: { id: string; paymentDay: string | null; note: string | null };
+  slip: { id: string; paymentDay: string | null; issueDate?: string | null; note: string | null };
   isEditable: boolean;
   startTransition: (fn: () => void | Promise<void>) => void;
 }) {
   const [paymentDay, setPaymentDay] = useState(slip.paymentDay ?? "");
+  const [issueDate, setIssueDate] = useState(slip.issueDate ?? "");
   const [note, setNote] = useState(slip.note ?? "");
 
   return (
     <section className="rounded-2xl border border-border bg-white/60 p-6">
-      <h2 className="mb-3 font-serif-jp text-lg font-bold text-primary">支払日・備考</h2>
+      <h2 className="mb-3 font-serif-jp text-lg font-bold text-primary">発行日・支払日・備考</h2>
       <div className="flex flex-col gap-3">
+        <label className="flex flex-col gap-1 text-xs">
+          発行日
+          <input
+            type="date"
+            aria-label="発行日"
+            value={isDateString(issueDate) ? issueDate : ""}
+            disabled={!isEditable}
+            onChange={(e) => {
+              const value = e.target.value;
+              setIssueDate(value);
+              if (isEditable) startTransition(() => setSalarySlipIssueDateAction(slip.id, value));
+            }}
+            className="rounded-lg border border-border bg-white px-2 py-1.5 text-sm"
+          />
+          <span className="text-muted">PDFに載る発行日です。空のままなら、発行した日が入ります。</span>
+        </label>
         <label className="flex flex-col gap-1 text-xs">
           支払日
           <input
