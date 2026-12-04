@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 import { requireCompanyAdminOrEditor } from "@/lib/auth/session";
 import { isCompanyScopeAdmin, isLeaderOnly } from "@/lib/auth/permissions";
 import { setStaffFinanceTeam } from "@/lib/domain/teamFinance";
+import { addProfitDeduction, deleteProfitDeduction } from "@/lib/domain/profitDeductions";
 import {
   addExpensePreset,
   createTeamExpense,
@@ -55,5 +56,20 @@ export async function addExpensePresetAction(input: { teamId: string | null; nam
 export async function deleteExpensePresetAction(id: string) {
   const { membership } = await requireFinanceMember();
   await deleteExpensePreset(membership, id);
+  revalidatePath("/company/finance");
+}
+
+// 利益から◯％を引く項目（本部の管理者だけ）
+export async function addProfitDeductionAction(input: { name: string; percent: number }) {
+  const { membership } = await requireFinanceMember();
+  if (!isCompanyScopeAdmin(membership)) throw new Error("forbidden");
+  await addProfitDeduction(membership.companyId, input);
+  revalidatePath("/company/finance");
+}
+
+export async function deleteProfitDeductionAction(id: string) {
+  const { membership } = await requireFinanceMember();
+  if (!isCompanyScopeAdmin(membership)) throw new Error("forbidden");
+  await deleteProfitDeduction(membership.companyId, id);
   revalidatePath("/company/finance");
 }

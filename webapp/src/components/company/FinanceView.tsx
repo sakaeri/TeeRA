@@ -12,6 +12,8 @@ import {
   addExpensePresetAction,
   deleteExpensePresetAction,
   setStaffFinanceTeamAction,
+  addProfitDeductionAction,
+  deleteProfitDeductionAction,
   updateTeamExpenseAction,
 } from "@/app/company/finance/actions";
 
@@ -35,6 +37,17 @@ function addMonths(monthStr: string, delta: number) {
 type Expense = FinanceDetail["expenses"][number];
 type TeamOption = { id: string; name: string };
 type Preset = { id: string; teamId: string | null; name: string; amount: number };
+type Deduction = { id: string; name: string; rateBp: number };
+
+function percentLabel(rateBp: number) {
+  return `${rateBp / 100}%`;
+}
+
+// 利益から◯％を引く。利益が0以下なら引かない（1円未満は切り捨て）
+function deductionsOf(profit: number, deductions: Deduction[]) {
+  const items = deductions.map((d) => ({ ...d, amount: profit > 0 ? Math.floor((profit * d.rateBp) / 10000) : 0 }));
+  return { items, after: profit - items.reduce((s, it) => s + it.amount, 0) };
+}
 
 const NAV_BUTTON = "rounded-full p-1.5 text-muted hover:bg-background hover:text-primary";
 
@@ -62,6 +75,7 @@ export function FinanceView({
   teams,
   canUseHq,
   presets,
+  deductions,
 }: {
   mode: "month" | "year";
   targetMonth: string;
@@ -72,7 +86,9 @@ export function FinanceView({
   teams: TeamOption[];
   canUseHq: boolean;
   presets: Preset[];
+  deductions: Deduction[];
 }) {
+  const [deductionOpen, setDeductionOpen] = useState(false);
   const [openKey, setOpenKey] = useState<string | null>(null);
   const [form, setForm] = useState<{ expense: Expense | null; teamKey: string } | null>(null);
   const year = Number(targetMonth.slice(0, 4));
@@ -82,6 +98,9 @@ export function FinanceView({
     (s, r) => ({ revenue: s.revenue + r.revenue, labor: s.labor + r.labor, expenses: s.expenses + r.expenses, profit: s.profit + r.profit }),
     { revenue: 0, labor: 0, expenses: 0, profit: 0 },
   );
+  // 差引後はチームごとに計算して足す（赤字のチームからは引かないので、全体の利益から計算すると合わない）
+  const totalAfter = rows.reduce((s, r) => s + deductionsOf(r.profit, deductions).after, 0);
+  const hasDeductions = deductions.length > 0;
   const anyDraft = rows.some((r) => r.hasDraft);
   const openRow = rows.find((r) => r.key === openKey) ?? null;
   const periodLabel = mode === "year" ? `${year}年` : `${year}年${month}月`;
@@ -138,7 +157,7 @@ export function FinanceView({
         )}
       </div>
 
-      <div className="mb-6 grid grid-cols-2 gap-2 sm:grid-cols-4">
+      <div className={`mb-6 grid grid-cols-2 gap-2 ${hasDeductions ? "sm:grid-cols-5" : "sm:grid-cols-4"}`}>
         <SummaryCard label="売上（税抜）" value={yen(total.revenue)} note={anyDraft ? "未発行あり" : undefined} />
         <SummaryCard label="人件費" value={yen(total.labor)} />
         <SummaryCard label="その他の経費" value={yen(total.expenses)} />
@@ -149,6 +168,14 @@ export function FinanceView({
           strong
           negative={total.profit < 0}
         />
+        {hasDeductions ? (
+          <SummaryCard
+            label="差し引き後"
+            value={yen(totalAfter)}
+            note={deductions.map((d) => `${d.name} ${percentLabel(d.rateBp)}`).join("・")}
+            negative={totalAfter < 0}
+          />
+        ) : null}
       </div>
 
       {rows.length === 0 ? (
@@ -163,6 +190,7 @@ export function FinanceView({
                 <th className="px-3 py-2 text-right font-semibold">人件費</th>
                 <th className="px-3 py-2 text-right font-semibold">経費</th>
                 <th className="px-3 py-2 text-right font-semibold">利益</th>
+                {hasDeductions ? <th className="px-3 py-2 text-right font-semibold">差し引き後</th> : null}
               </tr>
             </thead>
             <tbody>
@@ -185,6 +213,11 @@ export function FinanceView({
                     {yen(r.profit)}
                     <span className="block text-[10px] font-normal text-muted">{rate(r.profit, r.revenue)}</span>
                   </td>
+                  {hasDeductions ? (
+                    <td className={`px-3 py-2.5 text-right tabular-nums ${deductionsOf(r.profit, deductions).after < 0 ? "text-red-600" : ""}`}>
+                      {yen(deductionsOf(r.profit, deductions).after)}
+                    </td>
+                  ) : null}
                 </tr>
               ))}
             </tbody>
@@ -194,12 +227,20 @@ export function FinanceView({
       <p className="mt-3 text-xs text-muted">
         売上は依頼主への請求書（税抜・下書きを含む）、人件費は給料明細の支給合計と受け取ったスタッフの請求書（税抜）です。
         会社が負担する社会保険料は含みません。
+        {hasDeductions ? "差し引き後は、チームごとの利益から下の項目を引いた額です（赤字のチームからは引きません）。" : null}
       </p>
+      {canUseHq ? (
+        <button type="button" onClick={() => setDeductionOpen(true)} className="mt-2 text-xs font-semibold text-primary underline">
+          {hasDeductions ? "利益から引く項目を変える" : "＋利益から◯％を引く項目を設定"}
+        </button>
+      ) : null}
+      {deductionOpen ? <DeductionSettings deductions={deductions} onClose={() => setDeductionOpen(false)} /> : null}
 
       {openRow ? (
         <DetailPanel
           row={openRow}
           detail={details[openRow.key]}
+          deductions={deductions}
           periodLabel={periodLabel}
           staffTeamEdit={canUseHq && mode === "month" ? { month: targetMonth, teams } : null}
           allTeams={teams}
@@ -243,6 +284,7 @@ function SummaryCard({ label, value, note, strong, negative }: { label: string; 
 function DetailPanel({
   row,
   detail,
+  deductions,
   periodLabel,
   staffTeamEdit,
   allTeams,
@@ -254,6 +296,7 @@ function DetailPanel({
 }: {
   row: FinanceRow;
   detail: FinanceDetail | undefined;
+  deductions: Deduction[];
   periodLabel: string;
   // 本部が月別で見ているときだけ、月給などを入れるチームを変えられる
   staffTeamEdit: { month: string; teams: TeamOption[] } | null;
@@ -306,6 +349,27 @@ function DetailPanel({
             <Stat label="その他の経費" value={yen(row.expenses)} />
             <Stat label={`利益（${rate(row.profit, row.revenue)}）`} value={yen(row.profit)} negative={row.profit < 0} />
           </div>
+          {deductions.length > 0 ? (
+            <section aria-label="利益から引く項目">
+              <ul className="flex flex-col divide-y divide-border rounded-lg border border-border text-sm">
+                {deductionsOf(row.profit, deductions).items.map((d) => (
+                  <li key={d.id} className="flex items-center justify-between gap-2 px-3 py-1.5">
+                    <span className="min-w-0 truncate">
+                      {d.name}（{percentLabel(d.rateBp)}）
+                    </span>
+                    <span className="shrink-0 tabular-nums">−{yen(d.amount)}</span>
+                  </li>
+                ))}
+                <li className="flex items-center justify-between gap-2 bg-background px-3 py-1.5 font-semibold">
+                  <span>差し引き後</span>
+                  <span className={`tabular-nums ${deductionsOf(row.profit, deductions).after < 0 ? "text-red-600" : "text-primary"}`}>
+                    {yen(deductionsOf(row.profit, deductions).after)}
+                  </span>
+                </li>
+              </ul>
+              {row.profit <= 0 ? <p className="mt-1 text-[11px] text-muted">利益が出ていないので引いていません。</p> : null}
+            </section>
+          ) : null}
 
           <Breakdown title="売上の内訳（依頼主）" items={detail?.clients ?? []} empty="この期間の請求書はありません。" />
           <StaffBreakdown staff={detail?.staff ?? []} edit={staffTeamEdit} teams={allTeams} splitsOf={staffSplits} />
@@ -819,6 +883,93 @@ function ExpenseForm({
           </button>
         </div>
       </form>
+    </div>
+  );
+}
+
+// 利益から◯％を引く項目の設定（本部の管理者だけ）。会社ごとに名前と率を決める
+function DeductionSettings({ deductions, onClose }: { deductions: Deduction[]; onClose: () => void }) {
+  const router = useRouter();
+  const [pending, startTransition] = useTransition();
+  const [name, setName] = useState("");
+  const [percent, setPercent] = useState("");
+  const [error, setError] = useState<string | null>(null);
+
+  function run(task: () => Promise<void>, failed: string) {
+    setError(null);
+    startTransition(async () => {
+      try {
+        await task();
+        router.refresh();
+      } catch {
+        setError(failed);
+      }
+    });
+  }
+
+  function add(e: React.FormEvent) {
+    e.preventDefault();
+    const value = Number(percent.replace(/[％%\s]/g, ""));
+    if (!name.trim()) return setError("名前を入れてください。");
+    if (!Number.isFinite(value) || value <= 0 || value > 100) return setError("率は0より大きく100以下で入れてください。");
+    run(async () => {
+      await addProfitDeductionAction({ name, percent: value });
+      setName("");
+      setPercent("");
+    }, "追加できませんでした。");
+  }
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/40 sm:items-center" onClick={onClose}>
+      <div
+        role="dialog"
+        aria-label="利益から引く項目"
+        onClick={(e) => e.stopPropagation()}
+        className="flex max-h-[90vh] w-full max-w-md flex-col overflow-y-auto rounded-t-2xl bg-white p-5 sm:rounded-2xl"
+      >
+        <h2 className="font-serif-jp text-lg font-bold text-primary">利益から引く項目</h2>
+        <p className="mt-1 text-xs text-muted">
+          積立や本部への納付など、チームの利益から決まった割合を引いて見たいときに使います。各チームの利益から引き、赤字のチームからは引きません。
+        </p>
+        {deductions.length > 0 ? (
+          <ul className="mt-3 flex flex-col divide-y divide-border rounded-lg border border-border text-sm">
+            {deductions.map((d) => (
+              <li key={d.id} className="flex items-center justify-between gap-2 py-1 pr-1 pl-3">
+                <span className="min-w-0 truncate">{d.name}</span>
+                <span className="ml-auto shrink-0 tabular-nums">{percentLabel(d.rateBp)}</span>
+                <button
+                  type="button"
+                  disabled={pending}
+                  onClick={() => run(() => deleteProfitDeductionAction(d.id), "外せませんでした。")}
+                  aria-label={`${d.name}を外す`}
+                  className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-muted hover:bg-red-50 hover:text-red-600 disabled:opacity-50"
+                >
+                  ✕
+                </button>
+              </li>
+            ))}
+          </ul>
+        ) : null}
+        <form onSubmit={add} className="mt-3 flex items-end gap-2" aria-label="利益から引く項目を追加">
+          <label className="min-w-0 flex-1 text-xs font-semibold text-muted">
+            名前
+            <input value={name} onChange={(e) => setName(e.target.value)} placeholder="例：積立" maxLength={50} className={`${INPUT} mt-1`} />
+          </label>
+          <label className="w-24 text-xs font-semibold text-muted">
+            率（％）
+            <input value={percent} onChange={(e) => setPercent(e.target.value)} inputMode="decimal" placeholder="10" className={`${INPUT} mt-1`} />
+          </label>
+          <button type="submit" disabled={pending} className="shrink-0 rounded-lg bg-primary px-3 py-2 text-sm font-semibold text-white disabled:opacity-50">
+            追加
+          </button>
+        </form>
+        {error ? <p className="mt-2 text-xs text-red-600">{error}</p> : null}
+        <div className="mt-5 flex justify-end">
+          <button type="button" onClick={onClose} className="rounded-lg border border-border px-4 py-2 text-sm">
+            閉じる
+          </button>
+        </div>
+      </div>
     </div>
   );
 }

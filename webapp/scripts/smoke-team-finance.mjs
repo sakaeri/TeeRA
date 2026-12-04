@@ -19,6 +19,7 @@ const insertId = (sql) => psql(`with ins as (${sql} returning id) select id from
 // - 同じ月にスタッフの請求書（提出済み）があるスタッフは給料明細を数えない
 // - 経費を追加・直す・削除でき、一覧は「経費名・金額・✕」の1行、行を押すと詳細（写真）と「直す」
 // - よく使う項目をチームごとに保存して、押すと名前と金額が入る・✕で外せる
+// - 利益から◯％を引く項目（差し引き後の列・詳細・赤字のチームからは引かない）
 // - 人件費は1行（名前・小さくチーム・金額）、押すと詳細でチームを変えられる
 // - 年間表示に切り替えられる
 // - 勤務の無い管理職の月給は本部に入り、横の詳細で「月給などのチーム」を選ぶとその月から（最初は過去にも）そのチームへ
@@ -255,6 +256,30 @@ try {
     psql(`select string_agg("fromMonth" || '=' || (case when target='${teamA}' then 'A' when target='${teamB}' then 'B' else target end), ',' order by "fromMonth") from "StaffFinanceTeam" where "staffUserId"='${boss}';`) ===
       `${thisMonth}=B,${nextMonth}=A`,
   );
+
+  // 利益から◯％を引く項目（会社ごとに名前と率）
+  await page.getByRole("button", { name: "＋利益から◯％を引く項目を設定" }).click();
+  const dd = page.getByRole("dialog", { name: "利益から引く項目" });
+  await dd.getByPlaceholder("例：積立").fill("積立");
+  await dd.getByPlaceholder("10").fill("10");
+  await dd.getByRole("button", { name: "追加" }).click();
+  await dd.getByRole("button", { name: "積立を外す" }).waitFor();
+  log("利益から引く項目を保存できる（10%＝1000）", psql(`select name || '=' || "rateBp" from "ProfitDeduction" where "companyId"='${companyId}';`) === "積立=1000");
+  await dd.getByRole("button", { name: "閉じる" }).click();
+  const aRow = await rowText("Aチーム");
+  log("差し引き後：Aチーム81,000から10%を引いて72,900", aRow.includes("¥81,000") && aRow.endsWith("¥72,900"), aRow);
+  const bRow = await rowText("Bチーム");
+  const bTds = await page.locator("tbody tr", { hasText: "Bチーム" }).locator("td").allTextContents();
+  log("赤字のBチームからは引かない", bTds[4].startsWith(bTds[5]) && bTds[5].startsWith("−"), bRow);
+  await page.locator("tbody tr", { hasText: "Aチーム" }).click();
+  const dpanel = (await page.locator("aside").textContent()).replace(/\s+/g, "");
+  log("詳細に「積立（10%）−¥8,100」と差し引き後が出る", dpanel.includes("積立（10%）−¥8,100") && dpanel.includes("差し引き後¥72,900"), dpanel);
+  await page.locator("aside button[aria-label='閉じる']").click();
+  await page.getByRole("button", { name: "利益から引く項目を変える" }).click();
+  await dd.getByRole("button", { name: "積立を外す" }).click();
+  await dd.getByRole("button", { name: "積立を外す" }).waitFor({ state: "detached" });
+  log("✕で外すと差し引き後の列が消える", psql(`select count(*) from "ProfitDeduction" where "companyId"='${companyId}';`) === "0");
+  await dd.getByRole("button", { name: "閉じる" }).click();
 
   // 給料明細タブからも収支タブに行ける
   await page.goto(`http://localhost:3000/company/payroll?month=${thisMonth}`);
