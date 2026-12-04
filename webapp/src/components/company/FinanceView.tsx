@@ -121,7 +121,6 @@ export function FinanceView({
   // （赤字のチームからは引かないので、全体の利益から計算すると合わない）
   const profitOf = (profit: number) => deductionsOf(profit, deductions).after;
   const totalProfit = rows.reduce((s, r) => s + profitOf(r.profit), 0);
-  const hasDeductions = deductions.length > 0;
   const anyDraft = rows.some((r) => r.hasDraft);
   const openRow = rows.find((r) => r.key === openKey) ?? null;
   const periodLabel = mode === "year" ? `${year}年` : `${year}年${month}月`;
@@ -186,50 +185,91 @@ export function FinanceView({
         <SummaryCard label="売上（税抜）" value={yen(total.revenue)} note={anyDraft ? "未発行あり" : undefined} />
         <SummaryCard label="人件費" value={yen(total.labor)} />
         <SummaryCard label="その他の経費" value={yen(total.expenses)} />
-        <SummaryCard
-          label="利益"
-          value={yen(totalProfit)}
-          note={`利益率 ${rate(totalProfit, total.revenue)}${hasDeductions ? `（${deductions.map((d) => `${d.name}${percentLabel(d.rateBp)}`).join("・")}を引いた額）` : ""}`}
-          strong
-          negative={totalProfit < 0}
-        />
+        <SummaryCard label="利益" value={yen(totalProfit)} note={`利益率 ${rate(totalProfit, total.revenue)}`} strong negative={totalProfit < 0} />
       </div>
 
       {rows.length === 0 ? (
         <p className="rounded-lg border border-border bg-white px-4 py-6 text-center text-sm text-muted">表示できるチームがありません。</p>
       ) : (
-        <div className="overflow-x-auto rounded-lg border border-border bg-white">
-          <table className="w-full min-w-[32rem] text-sm">
-            <thead>
-              <tr className="border-b border-border bg-background text-xs text-muted">
-                <th className="px-3 py-2 text-left font-semibold">チーム</th>
-                <th className="px-3 py-2 text-right font-semibold">売上</th>
-                <th className="px-3 py-2 text-right font-semibold">人件費</th>
-                <th className="px-3 py-2 text-right font-semibold">経費</th>
-                <th className="px-3 py-2 text-right font-semibold">利益</th>
-              </tr>
-            </thead>
-            <tbody>
-              {rows.map((r) => (
-                <tr key={r.key} onClick={() => setOpenKey(r.key)} className="cursor-pointer border-b border-border last:border-0 hover:bg-primary/5">
-                  <td className="px-3 py-2.5 font-semibold text-primary">
-                    <span className="underline decoration-dotted underline-offset-2">{r.name}</span>
-                    {r.hasDraft ? (
-                      <span className="ml-1.5 rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-semibold text-amber-800">未発行あり</span>
-                    ) : null}
-                  </td>
-                  <td className="px-3 py-2.5 text-right tabular-nums">{yen(r.revenue)}</td>
-                  <td className="px-3 py-2.5 text-right tabular-nums">{yen(r.labor)}</td>
-                  <td className="px-3 py-2.5 text-right tabular-nums">{yen(r.expenses)}</td>
-                  <td className={`px-3 py-2.5 text-right font-semibold tabular-nums ${profitOf(r.profit) < 0 ? "text-red-600" : ""}`}>
-                    {yen(profitOf(r.profit))}
-                    <span className="block text-[10px] font-normal text-muted">{rate(profitOf(r.profit), r.revenue)}</span>
-                  </td>
+        <>
+          {/* スマホ：チームごとのカード（横にはみ出さないように） */}
+          <ul className="flex flex-col gap-2 sm:hidden" aria-label="チーム別の収支">
+            {rows.map((r) => (
+              <li key={r.key}>
+                <button
+                  type="button"
+                  onClick={() => setOpenKey(r.key)}
+                  className="w-full rounded-lg border border-border bg-white px-3 py-2.5 text-left active:bg-primary/5"
+                >
+                  <span className="flex items-start justify-between gap-2">
+                    <span className="min-w-0">
+                      <span className="font-semibold text-primary underline decoration-dotted underline-offset-2">{r.name}</span>
+                      {r.hasDraft ? (
+                        <span className="ml-1.5 whitespace-nowrap rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-semibold text-amber-800">
+                          未発行あり
+                        </span>
+                      ) : null}
+                    </span>
+                    <span className={`shrink-0 text-right font-bold tabular-nums ${profitOf(r.profit) < 0 ? "text-red-600" : "text-primary"}`}>
+                      {yen(profitOf(r.profit))}
+                      <span className="block text-[10px] font-normal text-muted">利益 {rate(profitOf(r.profit), r.revenue)}</span>
+                    </span>
+                  </span>
+                  <span className="mt-2 grid grid-cols-3 gap-1 text-[11px] text-muted">
+                    <span>
+                      売上
+                      <span className="block text-xs text-foreground tabular-nums">{yen(r.revenue)}</span>
+                    </span>
+                    <span>
+                      人件費
+                      <span className="block text-xs text-foreground tabular-nums">{yen(r.labor)}</span>
+                    </span>
+                    <span>
+                      経費
+                      <span className="block text-xs text-foreground tabular-nums">{yen(r.expenses)}</span>
+                    </span>
+                  </span>
+                </button>
+              </li>
+            ))}
+          </ul>
+          <div className="hidden overflow-x-auto rounded-lg border border-border bg-white sm:block">
+            <table className="w-full min-w-[32rem] text-sm">
+              <thead>
+                <tr className="border-b border-border bg-background text-xs text-muted">
+                  <th className="px-3 py-2 text-left font-semibold">チーム</th>
+                  <th className="px-3 py-2 text-right font-semibold">売上</th>
+                  <th className="px-3 py-2 text-right font-semibold">人件費</th>
+                  <th className="px-3 py-2 text-right font-semibold">経費</th>
+                  <th className="px-3 py-2 text-right font-semibold">利益</th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+              </thead>
+              <tbody>
+                {rows.map((r) => (
+                  <tr
+                    key={r.key}
+                    onClick={() => setOpenKey(r.key)}
+                    className="cursor-pointer border-b border-border last:border-0 hover:bg-primary/5"
+                  >
+                    <td className="px-3 py-2.5 font-semibold text-primary">
+                      <span className="underline decoration-dotted underline-offset-2">{r.name}</span>
+                      {r.hasDraft ? (
+                        <span className="ml-1.5 rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-semibold text-amber-800">未発行あり</span>
+                      ) : null}
+                    </td>
+                    <td className="px-3 py-2.5 text-right tabular-nums">{yen(r.revenue)}</td>
+                    <td className="px-3 py-2.5 text-right tabular-nums">{yen(r.labor)}</td>
+                    <td className="px-3 py-2.5 text-right tabular-nums">{yen(r.expenses)}</td>
+                    <td className={`px-3 py-2.5 text-right font-semibold tabular-nums ${profitOf(r.profit) < 0 ? "text-red-600" : ""}`}>
+                      {yen(profitOf(r.profit))}
+                      <span className="block text-[10px] font-normal text-muted">{rate(profitOf(r.profit), r.revenue)}</span>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </>
       )}
       {settingsOpen ? (
         <FinanceSettings
@@ -292,9 +332,11 @@ function SummaryCard({
   negative?: boolean;
 }) {
   return (
-    <div className={`rounded-lg border px-3 py-2.5 ${strong ? "border-primary/40 bg-primary/5" : "border-border bg-white"}`}>
+    <div
+      className={`flex flex-col justify-center rounded-lg border px-3 py-2.5 ${strong ? "border-primary/40 bg-primary/5" : "border-border bg-white"}`}
+    >
       <p className="text-xs text-muted">{label}</p>
-      <p className={`mt-0.5 text-lg font-bold tabular-nums ${negative ? "text-red-600" : "text-primary"}`}>{value}</p>
+      <p className={`mt-0.5 text-base font-bold tabular-nums sm:text-lg ${negative ? "text-red-600" : "text-primary"}`}>{value}</p>
       {note ? <p className="text-[11px] text-muted">{note}</p> : null}
     </div>
   );
@@ -351,12 +393,17 @@ function DetailPanel({
         onClick={(e) => e.stopPropagation()}
         aria-label={`${row.name}の収支`}
       >
-        <div className="sticky top-0 flex items-center justify-between border-b border-border bg-white px-4 py-3">
+        <div className="sticky top-0 z-10 flex items-center justify-between border-b border-border bg-white px-4 pb-3 pt-[calc(0.75rem+env(safe-area-inset-top))]">
           <div>
             <p className="text-xs text-muted">{periodLabel}</p>
             <h2 className="font-serif-jp text-lg font-bold text-primary">{row.name}</h2>
           </div>
-          <button type="button" onClick={onClose} className="rounded-full px-2 py-1 text-sm text-muted hover:bg-background" aria-label="閉じる">
+          <button
+            type="button"
+            onClick={onClose}
+            className="flex h-10 w-10 items-center justify-center rounded-full text-base text-muted hover:bg-background"
+            aria-label="閉じる"
+          >
             ✕
           </button>
         </div>
