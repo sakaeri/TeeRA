@@ -68,8 +68,8 @@ export async function GET(request: Request) {
     issuedAt: todayJst(),
     filterLabel,
     // 依頼主/派遣会社で絞り込んでいる時は全行が同じ勤務先になり冗長なため、
-    // その時だけ業務内容を代わりに出す（絞り込みなし/チーム絞り込みのみの
-    // 時は、複数の勤務先が混在し得るので勤務先のまま）。
+    // 勤務先の列を外して業務内容だけを出す（絞り込みなし/チーム絞り込みの時は
+    // 複数の勤務先が混在し得るので「業務内容／依頼主」の両方を出す）。
     thirdColumn: companyRelationshipId ? "task" : "workplace",
     shifts: shifts.filter((s) => !staffUserId || s.staffUserId === staffUserId).map((s) => ({
       date: s.date.toISOString().slice(0, 10),
