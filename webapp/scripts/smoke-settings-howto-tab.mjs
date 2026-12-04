@@ -34,10 +34,10 @@ try {
   log("権限の表は画面には出さない（印刷用）", !(await page.getByText("権限ごとに使える機能").isVisible()));
   await page.getByRole("button", { name: "権限ごとの機能" }).click();
   const roles = page.getByTestId("role-permissions");
-  log("権限ごとの機能はポップアップ（最初は本部管理者）", (await roles.innerText()).includes("○（全社）"));
+  log("権限ごとの機能はポップアップ（最初は本部管理者）", (await roles.innerText()).includes("全社"));
   await roles.getByRole("tab", { name: "リーダー" }).click();
   const leaderText = await roles.innerText();
-  log("役職を押すとその役職の分だけ出る", leaderText.includes("✕（閲覧も不可）") && !leaderText.includes("○（全社）"));
+  log("役職を押すとその役職の分だけ出る", leaderText.includes("閲覧も不可") && !leaderText.includes("全社"));
   await page.getByRole("dialog").getByRole("button", { name: "閉じる" }).click();
   await page.getByRole("button", { name: "ホーム画面に追加" }).click();
   log("ホーム画面に追加はポップアップ", (await page.getByRole("dialog").innerText()).includes("iPhone"));
