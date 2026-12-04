@@ -36,7 +36,7 @@ export default async function FinancePage({ searchParams }: PageProps<"/company/
   const isAdmin = isCompanyScopeAdmin(membership);
   const managedTeamIds = membership.teamMemberships.filter((tm) => tm.role === "TEAM_MANAGER").map((tm) => tm.teamId);
   const finance = months.length
-    ? await computeTeamFinance({ companyId: membership.companyId, months, visibleTeamIds: isAdmin ? null : managedTeamIds })
+    ? await computeTeamFinance({ companyId: membership.companyId, months, visibleTeamIds: isAdmin ? null : managedTeamIds, includeSocialInsurance: company.financeEmployerSocialInsurance })
     : { rows: [], details: {} };
   const teams = await prisma.team.findMany({
     where: { companyId: membership.companyId, ...(isAdmin ? {} : { id: { in: managedTeamIds } }) },
@@ -71,6 +71,7 @@ export default async function FinancePage({ searchParams }: PageProps<"/company/
         canUseHq={isAdmin}
         presets={presets}
         deductions={deductions}
+        includeSocialInsurance={company.financeEmployerSocialInsurance}
       />
     </main>
   );

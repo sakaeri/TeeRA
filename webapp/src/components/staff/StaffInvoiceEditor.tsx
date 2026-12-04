@@ -29,6 +29,8 @@ type Invoice = {
   sequence: number;
   periodEnd: string | null;
   earlierCount: number;
+  // 選んだ月の勤務が無く、前の月以前の分だけの時のその月
+  suggestedMonth?: string | null;
   // ✅を外した勤務（下書き・差し戻し中だけ）
   uncheckedShiftIds?: string[];
   submittedAt: string | null;
@@ -92,8 +94,19 @@ export function StaffInvoiceEditor({
     : invoice;
   const bankFilled = Boolean(invoice.bank.bankName && invoice.bank.accountNumber);
 
+  const [ty, tm] = targetMonth.split("-").map(Number);
+  const suggestedLabel = invoice.suggestedMonth ? `${Number(invoice.suggestedMonth.slice(5, 7))}月分` : null;
+  const suggestedHref = invoice.suggestedMonth ? `/staff/invoices?month=${invoice.suggestedMonth}&newFor=${companyId}` : null;
+
   function save(submit: boolean) {
     setMessage(null);
+    if (
+      submit &&
+      editable &&
+      suggestedLabel &&
+      !confirm(`${ty}年${tm}月の勤務はありません。入っているのは前の月以前の勤務だけです。このまま${tm}月分として出しますか？\n（${suggestedLabel}として出すときは「キャンセル」を押して、上の「${suggestedLabel}にする」を押してください）`)
+    )
+      return;
     if (submit && !confirm(`${companyName}に請求書を提出します。提出すると、会社が確認するまで直せません。よろしいですか？`)) return;
     startTransition(async () => {
       const result = await saveStaffInvoiceAction({
@@ -140,6 +153,17 @@ export function StaffInvoiceEditor({
         >
           まだ請求していない勤務があります → 次の請求書を作る
         </a>
+      ) : null}
+
+      {editable && suggestedHref ? (
+        <div className="rounded-2xl border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-900" data-testid="staff-invoice-suggest-month">
+          <p>
+            {tm}月の勤務はありません。入っているのは前の月以前の勤務だけなので、{suggestedLabel}として出すのが普通です。
+          </p>
+          <a href={suggestedHref} className="mt-2 inline-block rounded-lg bg-primary px-3 py-1.5 text-sm font-semibold text-white">
+            {suggestedLabel}にする
+          </a>
+        </div>
       ) : null}
 
       {editable && invoice.earlierCount > 0 ? (

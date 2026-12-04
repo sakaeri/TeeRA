@@ -9,6 +9,7 @@ import {
   openStaffInvoiceAction,
   reviewStaffInvoiceAction,
   unapproveStaffInvoiceAction,
+  changeStaffInvoiceMonthAction,
   updateContractorSettingsAction,
   updateContractorShowWorkplaceAction,
 } from "@/app/company/payroll/actions";
@@ -229,6 +230,23 @@ export function ReceivedStaffInvoiceView({ invoice }: { invoice: ReceivedInvoice
     });
   }
 
+  const [monthEdit, setMonthEdit] = useState<string | null>(null);
+  function changeMonth() {
+    if (!monthEdit || monthEdit === invoice.targetMonth) return setMonthEdit(null);
+    const [ny, nm] = monthEdit.split("-").map(Number);
+    if (!confirm(`${invoice.staffName}さんの請求書を${ny}年${nm}月分に変えます。金額はそのままで、スタッフに知らせます。よろしいですか？`)) return;
+    setMessage(null);
+    startTransition(async () => {
+      const result = await changeStaffInvoiceMonthAction(invoice.id, monthEdit);
+      if (!result.ok) {
+        setMessage({ ok: false, text: result.message });
+        return;
+      }
+      setMonthEdit(null);
+      router.push(`/company/payroll?month=${result.targetMonth}&staffInvoice=${invoice.id}`);
+    });
+  }
+
   function changeSettings(next: { withholding: boolean; taxExclusive: boolean }) {
     startTransition(async () => {
       await updateContractorSettingsAction(invoice.id, next.withholding, next.taxExclusive);
@@ -247,7 +265,33 @@ export function ReceivedStaffInvoiceView({ invoice }: { invoice: ReceivedInvoice
       <p className="text-xs text-muted">
         提出日 {invoice.submittedAt}
         {invoice.periodRangeLabel ? `　対象期間：${invoice.periodRangeLabel}` : ""}
+        {monthEdit === null ? (
+          <button type="button" onClick={() => setMonthEdit(invoice.targetMonth)} className="ml-2 font-semibold text-primary underline">
+            対象月を変える
+          </button>
+        ) : null}
       </p>
+      {monthEdit !== null ? (
+        <div className="flex flex-wrap items-center gap-2 rounded-lg bg-background px-3 py-2 text-sm">
+          <label className="flex items-center gap-2">
+            <span className="text-xs text-muted">対象月</span>
+            <input
+              type="month"
+              aria-label="請求書の対象月"
+              value={monthEdit}
+              onChange={(e) => setMonthEdit(e.target.value)}
+              className="rounded-lg border border-border bg-white px-2 py-1 text-sm"
+            />
+          </label>
+          <button type="button" disabled={pending} onClick={changeMonth} className="rounded-lg bg-primary px-3 py-1.5 text-sm font-semibold text-white disabled:opacity-60">
+            変える
+          </button>
+          <button type="button" onClick={() => setMonthEdit(null)} className="text-xs text-muted underline">
+            やめる
+          </button>
+          <span className="w-full text-[11px] text-muted">金額や勤務の行はそのままで、どの月の請求書かだけを変えます。スタッフに知らせます。</span>
+        </div>
+      ) : null}
       {invoice.status === "RETURNED" && invoice.returnReason ? (
         <p className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-800">差し戻した理由：{invoice.returnReason}（スタッフが直して再提出するのを待っています）</p>
       ) : null}

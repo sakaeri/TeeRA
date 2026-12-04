@@ -20,6 +20,7 @@ const insertId = (sql) => psql(`with ins as (${sql} returning id) select id from
 // - 経費を追加・直す・削除でき、一覧は「経費名・金額・✕」の1行、行を押すと詳細（写真）と「直す」
 // - よく使う項目をチームごとに保存して、押すと名前と金額が入る・✕で外せる
 // - 利益から◯％を引く項目（差し引き後の列・詳細・赤字のチームからは引かない）
+// - 会社負担の社会保険料を人件費に入れる（選べる）
 // - 人件費は1行（名前・小さくチーム・金額）、押すと詳細でチームを変えられる
 // - 年間表示に切り替えられる
 // - 勤務の無い管理職の月給は本部に入り、横の詳細で「月給などのチーム」を選ぶとその月から（最初は過去にも）そのチームへ
@@ -280,6 +281,25 @@ try {
   await dd.getByRole("button", { name: "積立を外す" }).waitFor({ state: "detached" });
   log("✕で外すと差し引き後の列が消える", psql(`select count(*) from "ProfitDeduction" where "companyId"='${companyId}';`) === "0");
   await dd.getByRole("button", { name: "閉じる" }).click();
+
+  // 会社負担の社会保険料（選んだときだけ、給料明細の社会保険料・厚生年金の控除と同額を人件費に足す）
+  psql(
+    `update "SalarySlip" set deductions = jsonb_build_array(jsonb_build_object('label','社会保険料','amount',15000), jsonb_build_object('label','厚生年金','amount',27000), jsonb_build_object('label','所得税','amount',5000)) where "staffUserId"='${boss}' and "targetMonth"='${thisMonth}';`,
+  );
+  await page.reload();
+  log("最初は社会保険料を入れない", (await rowText("Bチーム")).includes("¥335,000"), await rowText("Bチーム"));
+  await page.getByLabel("会社負担の社会保険料を人件費に入れる").check();
+  await page.waitForFunction(() => document.querySelector("tbody")?.textContent?.includes("¥377,000"));
+  log("入れると社会保険料15,000＋厚生年金27,000を足す（所得税は足さない）", (await rowText("Bチーム")).includes("¥377,000"), await rowText("Bチーム"));
+  await page.locator("tbody tr", { hasText: "Bチーム" }).click();
+  log(
+    "人件費の行に「うち会社負担の社会保険料」が出る",
+    (await page.getByRole("button", { name: "収支管理職の人件費の詳細" }).textContent()).replace(/\s+/g, "").includes("うち会社負担の社会保険料¥42,000"),
+  );
+  await page.locator("aside button[aria-label='閉じる']").click();
+  await page.getByLabel("会社負担の社会保険料を人件費に入れる").uncheck();
+  await page.waitForFunction(() => document.querySelector("tbody")?.textContent?.includes("¥335,000"));
+  log("外すと元に戻る", psql(`select "financeEmployerSocialInsurance" from "Company" where id='${companyId}';`) === "f");
 
   // 給料明細タブからも収支タブに行ける
   await page.goto(`http://localhost:3000/company/payroll?month=${thisMonth}`);

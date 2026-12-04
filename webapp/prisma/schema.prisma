@@ -146,6 +146,8 @@ model Company {
   accountNumber             String?
   accountHolderName         String?
   agencyEnabled             Boolean   @default(false) // 他社へスタッフを派遣する (companyModules.agency)
+  // 収支：会社負担の社会保険料（給料明細の社会保険料・厚生年金の控除と同額＝労使折半）を人件費に入れる
+  financeEmployerSocialInsurance Boolean @default(false)
   dispatchEnabled           Boolean   @default(false) // 派遣会社と連携する (companyModules.dispatch)
   invoiceRegistrationNumber String? // インボイス（適格請求書発行事業者）登録番号
   teeBalance                Int       @default(0) // cached; must always equal sum(TeeLedgerEntry.amount) — see wallet.ts
