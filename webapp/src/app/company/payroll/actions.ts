@@ -20,6 +20,8 @@ import {
   updateLine,
   deleteLine,
   updateDeductions,
+  excludeAutoDeduction,
+  restoreExcludedLineKey,
   updatePaidLeave,
   setSalarySlipPaymentDay,
   setSalarySlipNote,
@@ -309,4 +311,18 @@ export async function changeStaffInvoiceMonthAction(
   }
   revalidatePath("/company/payroll");
   return { ok: true, targetMonth: result.invoice.targetMonth };
+}
+
+// 勤務から入る控除（食堂の利用など）を✕で外す
+export async function excludeAutoDeductionAction(salarySlipId: string, deductionId: string) {
+  await assertAccess(salarySlipId);
+  await excludeAutoDeduction(salarySlipId, String(deductionId));
+  revalidatePath("/company/payroll");
+}
+
+// ✕で外した手当・残業・月給・控除を戻す
+export async function restoreExcludedLineKeyAction(salarySlipId: string, key: string) {
+  await assertAccess(salarySlipId);
+  await restoreExcludedLineKey(salarySlipId, String(key));
+  revalidatePath("/company/payroll");
 }

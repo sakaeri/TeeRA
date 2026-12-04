@@ -2,7 +2,7 @@ import { requireCompanyAdminOrEditor } from "@/lib/auth/session";
 import { closingDayLabel } from "@/lib/closingPeriod";
 import { canManageAny, isCompanyScopeAdmin, isLeaderOnly } from "@/lib/auth/permissions";
 import { listStaff } from "@/lib/domain/roster";
-import { payrollPeriod, getOrCreateSalarySlip, listExcludedSalaryShifts, listPayrollCancellations, getTotals, listSalarySlipsForCompany, resolveWorkplaceNamesByShiftId, workLineLabel, buildSalarySlipPdfGroups, salarySlipPdfLineKey } from "@/lib/domain/payroll";
+import { payrollPeriod, getOrCreateSalarySlip, listExcludedSalaryShifts, excludedLineItems, listPayrollCancellations, getTotals, listSalarySlipsForCompany, resolveWorkplaceNamesByShiftId, workLineLabel, buildSalarySlipPdfGroups, salarySlipPdfLineKey } from "@/lib/domain/payroll";
 import { pdfQuotaRemaining } from "@/lib/domain/plans";
 import { prisma } from "@/lib/prisma";
 import { SalarySlipEditor } from "@/components/company/SalarySlipEditor";
@@ -115,6 +115,7 @@ export default async function PayrollPage({
     }[];
     invoicedShiftCount: number;
     excludedShifts: Awaited<ReturnType<typeof listExcludedSalaryShifts>>;
+    excludedLines: ReturnType<typeof excludedLineItems>;
     monthCancellations: Awaited<ReturnType<typeof listPayrollCancellations>>;
   };
 
@@ -156,8 +157,9 @@ export default async function PayrollPage({
       status: slip.status,
       // 勤務の行は日付順、手当の行はその日の勤務のすぐ下、手で足した行は最後
       lines: [...slip.lines].sort((x, y) => {
-        const rank = (k: string) => (k === "CUSTOM" ? 1 : 0);
-        if (rank(x.kind) !== rank(y.kind)) return rank(x.kind) - rank(y.kind);
+        // 月給の行がいちばん上、手で足した行はいちばん下
+        const rank = (l: { kind: string; autoKey: string | null }) => (l.autoKey ? -1 : l.kind === "CUSTOM" ? 1 : 0);
+        if (rank(x) !== rank(y)) return rank(x) - rank(y);
         if (x.kind === "CUSTOM") return 0;
         const d = x.description.slice(0, 10).localeCompare(y.description.slice(0, 10));
         if (d !== 0) return d;
@@ -206,6 +208,7 @@ export default async function PayrollPage({
       unresolved: slip.unresolved,
       invoicedShiftCount: slip.invoicedCount,
       excludedShifts: slip.status === "DRAFT" ? await listExcludedSalaryShifts(slip.id) : [],
+      excludedLines: slip.status === "DRAFT" ? excludedLineItems(slip.excludedLineKeys) : [],
       // この月のキャンセル（まだキャンセル補償を明細に入れていないもの）
       monthCancellations:
         slip.status === "DRAFT" ? await listPayrollCancellations({ companyId: slip.companyId, staffUserId: slip.staffUserId, targetMonth: slip.targetMonth, excludedShiftIds: slip.excludedShiftIds }) : [],

@@ -20,6 +20,8 @@ import {
   reopenSalarySlipAction,
   renameUnresolvedTaskNamesAction,
   restoreExcludedSalaryShiftAction,
+  restoreExcludedLineKeyAction,
+  excludeAutoDeductionAction,
   setSalarySlipLineOrderAction,
 } from "@/app/company/payroll/actions";
 
@@ -78,6 +80,8 @@ export function SalarySlipEditor({
     invoicedShiftCount?: number;
     // ×で外した勤務（「明細に戻す」で戻せる）
     excludedShifts?: { shiftId: string; date: string; taskName: string | null; workplace: string | null; cancelled?: boolean }[];
+    // ✕で外した手当・残業・月給・勤務から入る控除
+    excludedLines?: { key: string; label: string; kind: "line" | "deduction" }[];
     // PDFに載る行と、その並び順（▲▼で変える）
     pdfGroups?: { orderKey: string; description: string; hours: number; unit: string | null; rate: number; amount: number; memberIds: string[] }[];
     lineOrder?: string[];
@@ -161,10 +165,11 @@ export function SalarySlipEditor({
       </td>
       <td className="py-1">{l.amount}円</td>
       <td className="py-1 text-right">
-        {isEditable && l.kind !== "ALLOWANCE" && l.kind !== "OVERTIME" ? (
+        {isEditable ? (
           <button
             type="button"
             onClick={() => startTransition(() => deleteLineAction(l.id))}
+            aria-label={`${l.description}を消す`}
             className="text-xs text-red-600"
           >
             ✕
@@ -258,6 +263,9 @@ export function SalarySlipEditor({
           </div>
         )}
 
+        {isEditable && slip.excludedLines && slip.excludedLines.length > 0 ? (
+          <ExcludedLines salarySlipId={slip.id} items={slip.excludedLines} />
+        ) : null}
         {isEditable && slip.excludedShifts && slip.excludedShifts.length > 0 ? (
           <ExcludedShifts salarySlipId={slip.id} items={slip.excludedShifts} />
         ) : null}
@@ -820,13 +828,22 @@ function DeductionsSection({
                 <span className="text-xs text-muted">円</span>
               </>
             )}
-            {d.id.startsWith("custom-") && isEditable ? (
+            {isEditable ? (
               <button
                 type="button"
-                onClick={() => save(deductions.filter((x) => x.id !== d.id))}
-                className="text-xs text-red-600"
+                aria-label={`${d.label}を消す`}
+                onClick={() => {
+                  if (d.auto) {
+                    // 勤務から入る控除は、作り直しても戻らないように覚えておく（「✕で外した項目」から戻せる）
+                    setDeductions(deductions.filter((x) => x.id !== d.id));
+                    startTransition(() => excludeAutoDeductionAction(slip.id, d.id));
+                    return;
+                  }
+                  save(deductions.filter((x) => x.id !== d.id));
+                }}
+                className="flex h-7 w-7 items-center justify-center rounded-full text-red-600 hover:bg-red-50"
               >
-                削除
+                ✕
               </button>
             ) : null}
           </div>
@@ -991,6 +1008,39 @@ function AddDeductionModal({
 }
 
 // ×で外した勤務。理由がわからないまま戻せなくならないよう、明細の下に出して戻せるようにする
+// ✕で外した手当・残業・月給・勤務から入る控除（戻すと次に開いた時に入り直す）
+function ExcludedLines({ salarySlipId, items }: { salarySlipId: string; items: { key: string; label: string; kind: "line" | "deduction" }[] }) {
+  const [open, setOpen] = useState(false);
+  const [pending, startTransition] = useTransition();
+  return (
+    <div className="mt-3 text-xs" data-testid="excluded-salary-lines">
+      <button type="button" onClick={() => setOpen((v) => !v)} className="font-semibold text-foreground/80 underline">
+        {open ? "▲ 閉じる" : `▼ ✕で外した手当・控除など（${items.length}件）`}
+      </button>
+      {open ? (
+        <ul className="mt-2 flex flex-col divide-y divide-border/60">
+          {items.map((m) => (
+            <li key={m.key} className="flex flex-wrap items-center justify-between gap-2 py-1.5">
+              <span className="min-w-0">
+                {m.label}
+                {m.kind === "deduction" ? <span className="ml-1 text-muted">（控除）</span> : null}
+              </span>
+              <button
+                type="button"
+                disabled={pending}
+                onClick={() => startTransition(() => restoreExcludedLineKeyAction(salarySlipId, m.key))}
+                className="shrink-0 rounded-md border border-primary/40 px-2 py-0.5 font-semibold text-primary disabled:opacity-60"
+              >
+                明細に戻す
+              </button>
+            </li>
+          ))}
+        </ul>
+      ) : null}
+    </div>
+  );
+}
+
 function ExcludedShifts({
   salarySlipId,
   items,
