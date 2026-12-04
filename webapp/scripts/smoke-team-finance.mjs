@@ -119,7 +119,7 @@ try {
   psql(`insert into "SalarySlipIssue" (id, "salarySlipId", snapshot, "chargedTee", "issuedAt") values (gen_random_uuid()::text, '${slip3}', '{}'::jsonb, true, now());`);
 
   await page.goto(`http://localhost:3000/company/finance?month=${thisMonth}`);
-  await page.waitForSelector("text=Aチーム");
+  await page.waitForSelector("tbody >> text=Aチーム");
   const rowText = async (name) => (await page.locator("tbody tr", { hasText: name }).textContent()).replace(/\s+/g, "");
   log("収支タブが選ばれている", (await page.locator("a", { hasText: "収支" }).first().getAttribute("class")).includes("border-accent"));
   let a = await rowText("Aチーム");
@@ -312,6 +312,26 @@ try {
   await page.goto(`http://localhost:3000/company/payroll?month=${thisMonth}`);
   await page.locator("a[href='/company/finance']", { hasText: "収支" }).first().waitFor();
   log("給料明細ページにも収支タブがある", true);
+
+  // スマホ：チームはカードで並び、横にはみ出さない。詳細の✕が押せる
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto(`http://localhost:3000/company/finance?month=${thisMonth}`);
+  const cards = page.getByRole("list", { name: "チーム別の収支" });
+  await cards.waitFor();
+  log("スマホではチームがカードで並ぶ", (await cards.locator("li").count()) >= 2 && !(await page.locator("table").isVisible()));
+  log(
+    "スマホで横にはみ出さない",
+    await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth),
+  );
+  log("利益に「◯◯を引いた額」の説明を出さない", !(await page.locator("body").innerText()).includes("を引いた額）"));
+  await cards.locator("li", { hasText: "Aチーム" }).getByRole("button").click();
+  const close = page.locator("aside button[aria-label='閉じる']");
+  const box = await close.boundingBox();
+  log("詳細の✕が押せる大きさ", box && box.width >= 40 && box.height >= 40, JSON.stringify(box));
+  await close.click();
+  await page.locator("aside").waitFor({ state: "detached" });
+  log("✕で詳細を閉じられる", true);
+  await page.screenshot({ path: "/tmp/claude-0/-home-user-TeeRA/080a6f73-edd8-511c-aeae-9c93d46ffc7b/scratchpad/finance-mobile.png", fullPage: true });
 } catch (err) {
   console.error(err);
   process.exitCode = 1;
