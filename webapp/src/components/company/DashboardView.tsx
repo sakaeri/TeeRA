@@ -1,5 +1,6 @@
 "use client";
 
+import { InfoPopupButton } from "@/components/InfoPopupButton";
 import { RequestDatesCalendar } from "@/components/company/RequestCalendars";
 import { useEffect, useState, useTransition, type ReactNode } from "react";
 import { PdfLink } from "@/components/PdfLink";
@@ -41,7 +42,6 @@ import {
 import { ImageDropzone } from "@/components/ImageDropzone";
 import { PromoImagePicker } from "@/components/PromoImagePicker";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
-import { useClickOutside } from "@/lib/useClickOutside";
 
 const WEEKDAYS_JA = ["日", "月", "火", "水", "木", "金", "土"];
 function formatDateJa(dateStr: string) {
@@ -824,8 +824,6 @@ function PromoItemModal({ editingItem, onClose }: { editingItem?: PromoItem; onC
   const [description, setDescription] = useState(editingItem?.description ?? "");
   const [visibility, setVisibility] = useState<"OWN_STAFF" | "PUBLIC">(editingItem?.visibility ?? "OWN_STAFF");
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
-  const [showInfo, setShowInfo] = useState(false);
-  const infoRef = useClickOutside<HTMLDivElement>(showInfo, () => setShowInfo(false));
 
   const canSubmit = imageUrls.length > 0 && !uploading && Boolean(name) && Boolean(pointsCost) && Boolean(stock);
 
@@ -835,28 +833,18 @@ function PromoItemModal({ editingItem, onClose }: { editingItem?: PromoItem; onC
         className="max-h-popup w-full max-w-2xl overflow-y-auto rounded-2xl bg-white p-6 shadow-lg"
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="relative mb-4" ref={infoRef}>
+        <div className="mb-4">
           <div className="flex items-center justify-between">
             <h3 className="flex items-center gap-1.5 font-serif-jp text-lg font-bold text-primary">
               販促品を{editingItem ? "編集" : "登録"}
-              <button
-                type="button"
-                onClick={() => setShowInfo((v) => !v)}
-                aria-label="説明を見る"
-                className="flex h-4 w-4 shrink-0 items-center justify-center rounded-full bg-muted/20 text-[10px] font-bold text-muted"
-              >
-                i
-              </button>
+              <InfoPopupButton title="販促品について">
+                TeeRAで稼働するスタッフに販促品を提供し、自社をPRできる機能です。スタッフは業務報告のたびにポイントが貯まり、そのポイントでこの販促品と交換できます。「フリー掲載」にすると、自社のスタッフ以外（TeeRAで働くほかの会社のスタッフ）も交換できます。商品の価値に見合った交換ポイント数を設定してください。
+              </InfoPopupButton>
             </h3>
             <button type="button" onClick={onClose} className="text-muted">
               ✕
             </button>
           </div>
-          {showInfo ? (
-            <div className="absolute inset-x-0 top-full z-10 mx-auto mt-1.5 w-64 max-w-[calc(100vw-4rem)] rounded-lg border border-border bg-white p-3 text-xs font-normal normal-case leading-relaxed text-muted shadow-md">
-              TeeRAで稼働するスタッフに販促品を提供し、自社をPRできる機能です。スタッフは業務報告のたびにポイントが貯まり、そのポイントでこの販促品と交換できます。「フリー掲載」にすると、自社のスタッフ以外（TeeRAで働くほかの会社のスタッフ）も交換できます。商品の価値に見合った交換ポイント数を設定してください。
-            </div>
-          ) : null}
         </div>
 
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">

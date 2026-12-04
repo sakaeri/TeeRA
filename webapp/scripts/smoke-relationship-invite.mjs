@@ -58,9 +58,10 @@ try {
   await owner.waitForTimeout(200);
   bodyText = await owner.textContent("body");
   log(
-    "clicking the (i) icon reveals the explanation inside the add-menu",
+    "clicking the (i) icon shows the explanation in a popup",
     bodyText.includes("スタッフの配属先の依頼主の名簿です。依頼主ごとに請求書を作成できます。"),
   );
+  await owner.getByTestId("info-popup").getByRole("button", { name: "閉じる" }).first().click();
   await owner.click("text=＋依頼主を追加");
   await owner.waitForTimeout(200);
 
@@ -79,6 +80,7 @@ try {
     "clicking the (i) icon reveals the 派遣会社 explanation",
     bodyText.includes("自社にスタッフを派遣してくれている会社の名簿です。"),
   );
+  await owner.getByTestId("info-popup").getByRole("button", { name: "閉じる" }).first().click();
   await owner.click("text=＋派遣会社を追加");
   await owner.waitForTimeout(200);
 

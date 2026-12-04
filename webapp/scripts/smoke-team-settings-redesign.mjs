@@ -57,7 +57,7 @@ try {
   await admin.waitForTimeout(200);
   let body = await admin.textContent("body");
   log("設定画面にマネージャー/リーダーの説明文が出る（ⓘポップアップ内）", body.includes("マネージャー/リーダーだけです"));
-  await teamSectionInfoBtn.click();
+  await admin.getByTestId("info-popup").getByRole("button", { name: "閉じる" }).first().click();
   await admin.waitForTimeout(200);
   log("マネージャー未登録のチームは「まだマネージャー/リーダーがいません」と出る", body.includes("まだマネージャー/リーダーがいません"));
 

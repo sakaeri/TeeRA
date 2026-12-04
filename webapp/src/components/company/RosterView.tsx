@@ -1,5 +1,6 @@
 "use client";
 
+import { InfoPopupButton } from "@/components/InfoPopupButton";
 import { useEffect, useState, useTransition } from "react";
 import {
   inviteStaffAction,
@@ -142,7 +143,6 @@ export function RosterView({
     }
   }, []);
 
-  const [showAddMenuInfo, setShowAddMenuInfo] = useState(false);
   const [teamFilter, setTeamFilter] = useState("");
   const [searchQuery, setSearchQuery] = useState("");
   const [searchFocused, setSearchFocused] = useState(false);
@@ -327,10 +327,7 @@ export function RosterView({
           <div className={`relative shrink-0 ${searchFocused ? "hidden sm:block" : ""}`} ref={addMenuRef}>
           <button
             type="button"
-            onClick={() => {
-              setShowAddMenu((v) => !v);
-              setShowAddMenuInfo(false);
-            }}
+            onClick={() => setShowAddMenu((v) => !v)}
             className="h-9 shrink-0 whitespace-nowrap rounded-lg bg-primary px-3 text-sm font-semibold text-primary-foreground sm:px-4"
           >
             {ADD_BUTTON_LABEL[tab]}
@@ -341,18 +338,8 @@ export function RosterView({
                 <div className="border-b border-border px-4 py-2">
                   <div className="flex items-center gap-1.5">
                     <span className="text-xs font-semibold text-muted">{ROSTER_LABEL[tab]}</span>
-                    <button
-                      type="button"
-                      onClick={() => setShowAddMenuInfo((v) => !v)}
-                      aria-label="説明を見る"
-                      className="flex h-4 w-4 shrink-0 items-center justify-center rounded-full bg-muted/20 text-[10px] font-bold text-muted"
-                    >
-                      i
-                    </button>
+                    <InfoPopupButton title={ROSTER_LABEL[tab]}>{TAB_DESCRIPTION[tab]}</InfoPopupButton>
                   </div>
-                  {showAddMenuInfo ? (
-                    <p className="mt-1.5 text-xs text-muted">{TAB_DESCRIPTION[tab]}</p>
-                  ) : null}
                 </div>
               ) : null}
               <button
