@@ -34,7 +34,7 @@ function addMonths(monthStr: string, delta: number) {
 
 type Expense = FinanceDetail["expenses"][number];
 type TeamOption = { id: string; name: string };
-type Preset = { id: string; name: string; amount: number };
+type Preset = { id: string; teamId: string | null; name: string; amount: number };
 
 const NAV_BUTTON = "rounded-full p-1.5 text-muted hover:bg-background hover:text-primary";
 
@@ -203,6 +203,11 @@ export function FinanceView({
           periodLabel={periodLabel}
           staffTeamEdit={canUseHq && mode === "month" ? { month: targetMonth, teams } : null}
           allTeams={teams}
+          staffSplits={(id) =>
+            rows
+              .map((r) => ({ name: r.name, amount: details[r.key]?.staff.find((x) => x.staffUserId === id)?.amount ?? 0 }))
+              .filter((x) => x.amount !== 0)
+          }
           canAdd={openRow.key === HQ_KEY ? canUseHq : teams.some((t) => t.id === openRow.key)}
           onClose={() => setOpenKey(null)}
           onAdd={() => setForm({ expense: null, teamKey: defaultTeamKey(openRow.key) })}
@@ -241,6 +246,7 @@ function DetailPanel({
   periodLabel,
   staffTeamEdit,
   allTeams,
+  staffSplits,
   canAdd,
   onClose,
   onAdd,
@@ -252,6 +258,7 @@ function DetailPanel({
   // 本部が月別で見ているときだけ、月給などを入れるチームを変えられる
   staffTeamEdit: { month: string; teams: TeamOption[] } | null;
   allTeams: TeamOption[];
+  staffSplits: (staffUserId: string) => { name: string; amount: number }[];
   canAdd: boolean;
   onClose: () => void;
   onAdd: () => void;
@@ -301,7 +308,7 @@ function DetailPanel({
           </div>
 
           <Breakdown title="売上の内訳（依頼主）" items={detail?.clients ?? []} empty="この期間の請求書はありません。" />
-          <StaffBreakdown staff={detail?.staff ?? []} edit={staffTeamEdit} teams={allTeams} />
+          <StaffBreakdown staff={detail?.staff ?? []} edit={staffTeamEdit} teams={allTeams} splitsOf={staffSplits} />
 
           <section>
             <div className="mb-2 flex items-center justify-between">
@@ -387,23 +394,83 @@ function StaffBreakdown({
   staff,
   edit,
   teams,
+  splitsOf,
 }: {
   staff: FinanceDetail["staff"];
   edit: { month: string; teams: TeamOption[] } | null;
   teams: TeamOption[];
+  // そのスタッフのこの期間の人件費が、どのチームにいくら入っているか
+  splitsOf: (staffUserId: string) => { name: string; amount: number }[];
+}) {
+  const [openId, setOpenId] = useState<string | null>(null);
+  const teamName = (target: string) => (target === HQ_KEY ? "本部" : (teams.find((t) => t.id === target)?.name ?? "チーム"));
+  const settingLabel = (setting: StaffFinanceSettingView) =>
+    setting && setting.target !== "auto" ? `${teamName(setting.target)}（${monthLabel(setting.fromMonth)}から）` : "自動（勤務から）";
+  // 選び直すとこのチームから外れることがあるので、開いている人は一覧から引き直す（いなくなったら閉じる）
+  const open = staff.find((s) => s.staffUserId === openId) ?? null;
+
+  return (
+    <section>
+      <h3 className="mb-2 text-sm font-bold text-primary">人件費の内訳（スタッフ）</h3>
+      {staff.length === 0 ? (
+        <p className="text-xs text-muted">この期間の給料明細・請求書はありません。</p>
+      ) : (
+        <ul className="flex flex-col divide-y divide-border rounded-lg border border-border text-sm">
+          {staff.map((it) => (
+            <li key={it.staffUserId}>
+              <button
+                type="button"
+                onClick={() => setOpenId(it.staffUserId)}
+                aria-label={`${it.name}の人件費の詳細`}
+                className="flex w-full items-center justify-between gap-2 px-3 py-2 text-left hover:bg-primary/5"
+              >
+                <span className="min-w-0">
+                  <span className="block truncate">
+                    {it.name}
+                    {it.viaInvoice ? <span className="ml-1 text-[10px] text-muted">（請求書）</span> : null}
+                    {it.draft ? <span className="ml-1 text-[10px] text-amber-700">（未発行あり）</span> : null}
+                  </span>
+                  <span className="block truncate text-[11px] text-muted">月給など：{settingLabel(it.setting)}</span>
+                </span>
+                <span className="shrink-0 tabular-nums">{yen(it.amount)}</span>
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+      {open ? (
+        <StaffDetail staff={open} edit={edit} splits={splitsOf(open.staffUserId)} settingLabel={settingLabel(open.setting)} onClose={() => setOpenId(null)} />
+      ) : null}
+    </section>
+  );
+}
+
+type StaffFinanceSettingView = FinanceDetail["staff"][number]["setting"];
+
+// スタッフの人件費の詳細（内訳の行を押すと開く）。チームごとの内訳と、月給などを入れるチームの変更
+function StaffDetail({
+  staff,
+  edit,
+  splits,
+  settingLabel,
+  onClose,
+}: {
+  staff: FinanceDetail["staff"][number];
+  edit: { month: string; teams: TeamOption[] } | null;
+  splits: { name: string; amount: number }[];
+  settingLabel: string;
+  onClose: () => void;
 }) {
   const router = useRouter();
   const [pending, startTransition] = useTransition();
   const [error, setError] = useState<string | null>(null);
-  const teamName = (target: string) =>
-    target === HQ_KEY ? "本部" : target === "auto" ? "自動" : (teams.find((t) => t.id === target)?.name ?? "チーム");
 
-  function change(staffUserId: string, target: string) {
+  function change(target: string) {
     if (!edit) return;
     setError(null);
     startTransition(async () => {
       try {
-        await setStaffFinanceTeamAction(staffUserId, edit.month, target);
+        await setStaffFinanceTeamAction(staff.staffUserId, edit.month, target);
         router.refresh();
       } catch {
         setError("変えられませんでした。");
@@ -412,58 +479,70 @@ function StaffBreakdown({
   }
 
   return (
-    <section>
-      <h3 className="mb-1 text-sm font-bold text-primary">人件費の内訳（スタッフ）</h3>
-      {edit ? (
-        <p className="mb-2 text-[11px] text-muted">
-          月給・手当・有給など勤務に結びつかない分を入れるチームを選べます。{monthLabel(edit.month)}から変わり、次の月以降もそのまま使います。
-        </p>
-      ) : null}
-      {error ? <p className="mb-2 text-xs text-red-600">{error}</p> : null}
-      {staff.length === 0 ? (
-        <p className="text-xs text-muted">この期間の給料明細・請求書はありません。</p>
-      ) : (
-        <ul className="flex flex-col divide-y divide-border rounded-lg border border-border text-sm">
-          {staff.map((it) => (
-            <li key={it.staffUserId} className="px-3 py-1.5">
-              <div className="flex items-center justify-between gap-2">
-                <span className="min-w-0 truncate">
-                  {it.name}
-                  {it.viaInvoice ? <span className="ml-1 text-[10px] text-muted">（請求書）</span> : null}
-                  {it.draft ? <span className="ml-1 text-[10px] text-amber-700">（未発行あり）</span> : null}
-                </span>
-                <span className="shrink-0 tabular-nums">{yen(it.amount)}</span>
-              </div>
-              {edit ? (
-                <label className="mt-1 flex items-center gap-1.5 text-[11px] text-muted">
-                  月給などのチーム
-                  <select
-                    aria-label={`${it.name}の月給などのチーム`}
-                    disabled={pending}
-                    value={it.setting?.target ?? "auto"}
-                    onChange={(e) => change(it.staffUserId, e.target.value)}
-                    className="rounded border border-border bg-white px-1.5 py-0.5 text-[11px] text-foreground"
-                  >
-                    <option value="auto">自動（勤務がいちばん多いチーム）</option>
-                    {edit.teams.map((t) => (
-                      <option key={t.id} value={t.id}>
-                        {t.name}
-                      </option>
-                    ))}
-                    <option value={HQ_KEY}>本部</option>
-                  </select>
-                  {it.setting && it.setting.target !== "auto" ? <span>（{monthLabel(it.setting.fromMonth)}から）</span> : null}
-                </label>
-              ) : it.setting && it.setting.target !== "auto" ? (
-                <p className="mt-0.5 text-[11px] text-muted">
-                  月給などのチーム：{teamName(it.setting.target)}（{monthLabel(it.setting.fromMonth)}から）
-                </p>
-              ) : null}
-            </li>
-          ))}
-        </ul>
-      )}
-    </section>
+    <div
+      className="fixed inset-0 z-50 flex items-end justify-center bg-black/40 sm:items-center"
+      onClick={(e) => {
+        e.stopPropagation();
+        onClose();
+      }}
+    >
+      <div
+        role="dialog"
+        aria-label="人件費の詳細"
+        onClick={(e) => e.stopPropagation()}
+        className="flex max-h-[90vh] w-full max-w-md flex-col overflow-y-auto rounded-t-2xl bg-white p-5 sm:rounded-2xl"
+      >
+        <span className="self-start rounded bg-primary/10 px-2 py-0.5 text-xs font-semibold text-primary">
+          人件費{staff.viaInvoice ? "（請求書）" : ""}
+        </span>
+        <p className="mt-3 text-lg font-bold break-words">{staff.name}</p>
+        {splits.length > 0 ? (
+          <ul className="mt-3 flex flex-col divide-y divide-border rounded-lg border border-border text-sm">
+            {splits.map((sp) => (
+              <li key={sp.name} className="flex items-center justify-between gap-2 px-3 py-1.5">
+                <span className="min-w-0 truncate">{sp.name}</span>
+                <span className="shrink-0 tabular-nums">{yen(sp.amount)}</span>
+              </li>
+            ))}
+          </ul>
+        ) : null}
+
+        <div className="mt-4">
+          <p className="text-xs font-semibold text-muted">月給・手当・有給など（勤務に結びつかない分）を入れるチーム</p>
+          {edit ? (
+            <>
+              <select
+                aria-label={`${staff.name}の月給などのチーム`}
+                disabled={pending}
+                value={staff.setting?.target ?? "auto"}
+                onChange={(e) => change(e.target.value)}
+                className={`${INPUT} mt-1`}
+              >
+                <option value="auto">自動（勤務がいちばん多いチーム）</option>
+                {edit.teams.map((t) => (
+                  <option key={t.id} value={t.id}>
+                    {t.name}
+                  </option>
+                ))}
+                <option value={HQ_KEY}>本部</option>
+              </select>
+              <p className="mt-1 text-[11px] text-muted">
+                今：{settingLabel}。変えると{monthLabel(edit.month)}から変わり、次の月以降もそのまま使います（前の月は変わりません）。
+              </p>
+            </>
+          ) : (
+            <p className="mt-1 text-sm">{settingLabel}</p>
+          )}
+          {error ? <p className="mt-1 text-xs text-red-600">{error}</p> : null}
+        </div>
+
+        <div className="mt-5 flex justify-end">
+          <button type="button" onClick={onClose} className="rounded-lg border border-border px-4 py-2 text-sm">
+            閉じる
+          </button>
+        </div>
+      </div>
+    </div>
   );
 }
 
@@ -568,11 +647,13 @@ function ExpenseForm({
   const [pending, startTransition] = useTransition();
 
   const amountValue = Number(amount.replace(/[,，円¥]/g, ""));
+  // よく使う項目は、選んでいるチーム（または本部）の分だけ出す
+  const teamPresets = presets.filter((p) => (p.teamId ?? HQ_KEY) === teamKey);
   const canSavePreset =
     name.trim() !== "" &&
     Number.isFinite(amountValue) &&
     amountValue > 0 &&
-    !presets.some((p) => p.name === name.trim() && p.amount === amountValue);
+    !teamPresets.some((p) => p.name === name.trim() && p.amount === amountValue);
 
   function presetAction(run: () => Promise<void>) {
     setError(null);
@@ -632,11 +713,22 @@ function ExpenseForm({
               />
             </label>
           </div>
-          {presets.length > 0 ? (
+          <label className="text-xs font-semibold text-muted">
+            チーム
+            <select value={teamKey} onChange={(e) => setTeamKey(e.target.value)} className={`${INPUT} mt-1`}>
+              {teams.map((t) => (
+                <option key={t.id} value={t.id}>
+                  {t.name}
+                </option>
+              ))}
+              {canUseHq ? <option value={HQ_KEY}>本部（チームなし）</option> : null}
+            </select>
+          </label>
+          {teamPresets.length > 0 ? (
             <div className="text-xs font-semibold text-muted">
               よく使う項目
               <div className="mt-1 flex flex-wrap gap-1.5">
-                {presets.map((p) => {
+                {teamPresets.map((p) => {
                   const selected = name.trim() === p.name && amountValue === p.amount;
                   return (
                     <span
@@ -677,23 +769,12 @@ function ExpenseForm({
             <button
               type="button"
               disabled={presetPending}
-              onClick={() => presetAction(() => addExpensePresetAction({ name: name.trim(), amount: amountValue }))}
+              onClick={() => presetAction(() => addExpensePresetAction({ teamId: teamKey === HQ_KEY ? null : teamKey, name: name.trim(), amount: amountValue }))}
               className="-mt-1 self-start text-xs font-semibold text-primary disabled:opacity-50"
             >
               ＋この名前と金額を「よく使う項目」に保存
             </button>
           ) : null}
-          <label className="text-xs font-semibold text-muted">
-            チーム
-            <select value={teamKey} onChange={(e) => setTeamKey(e.target.value)} className={`${INPUT} mt-1`}>
-              {teams.map((t) => (
-                <option key={t.id} value={t.id}>
-                  {t.name}
-                </option>
-              ))}
-              {canUseHq ? <option value={HQ_KEY}>本部（チームなし）</option> : null}
-            </select>
-          </label>
           <div className="text-xs font-semibold text-muted">
             写真（なくてもOK）
             {kept.length > 0 ? (

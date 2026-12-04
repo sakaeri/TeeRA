@@ -46,14 +46,14 @@ export async function setStaffFinanceTeamAction(staffUserId: string, fromMonth: 
 }
 
 // 経費の「よく使う項目」
-export async function addExpensePresetAction(input: { name: string; amount: number }) {
+export async function addExpensePresetAction(input: { teamId: string | null; name: string; amount: number }) {
   const { membership } = await requireFinanceMember();
-  await addExpensePreset(membership.companyId, input);
+  await addExpensePreset(membership, input);
   revalidatePath("/company/finance");
 }
 
 export async function deleteExpensePresetAction(id: string) {
   const { membership } = await requireFinanceMember();
-  await deleteExpensePreset(membership.companyId, id);
+  await deleteExpensePreset(membership, id);
   revalidatePath("/company/finance");
 }

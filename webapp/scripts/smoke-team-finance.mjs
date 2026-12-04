@@ -18,7 +18,8 @@ const insertId = (sql) => psql(`with ins as (${sql} returning id) select id from
 // - 人件費は勤務のチームへ。勤務に結びつかない行はその明細でいちばん多いチームへ
 // - 同じ月にスタッフの請求書（提出済み）があるスタッフは給料明細を数えない
 // - 経費を追加・直す・削除でき、一覧は「経費名・金額・✕」の1行、行を押すと詳細（写真）と「直す」
-// - よく使う項目を保存して、押すと名前と金額が入る・✕で外せる
+// - よく使う項目をチームごとに保存して、押すと名前と金額が入る・✕で外せる
+// - 人件費は1行（名前・小さくチーム・金額）、押すと詳細でチームを変えられる
 // - 年間表示に切り替えられる
 // - 勤務の無い管理職の月給は本部に入り、横の詳細で「月給などのチーム」を選ぶとその月から（最初は過去にも）そのチームへ
 
@@ -145,7 +146,7 @@ try {
   // よく使う項目に保存
   await form.getByRole("button", { name: /よく使う項目」に保存/ }).click();
   await form.getByRole("button", { name: "よく使う項目から駐車場代を外す" }).waitFor();
-  log("よく使う項目に保存できる", psql(`select name || '=' || amount from "ExpensePreset" where "companyId"='${companyId}';`) === "駐車場代=3000");
+  log("よく使う項目に保存できる", psql(`select name || '=' || amount || '=' || coalesce("teamId", 'hq') from "ExpensePreset" where "companyId"='${companyId}';`) === `駐車場代=3000=${teamA}`);
   log("チームは開いていたAチームが選ばれている", (await form.locator("select").inputValue()) === teamA);
   await form.locator("textarea").fill("現場の近くのコインパーキング");
   await form.locator("button[type=submit]").click();
@@ -201,6 +202,8 @@ try {
   // よく使う項目を押すと名前と金額が入る → ✕で外す
   await page.locator("aside button", { hasText: "＋経費を追加" }).click();
   const form2 = page.locator("form[aria-label='経費を追加']");
+  log("よく使う項目はチームごと（BチームにはAチームの項目が出ない）", (await form2.getByRole("button", { name: /^駐車場代/ }).count()) === 0);
+  await form2.locator("select").selectOption(teamA);
   await form2.getByRole("button", { name: /^駐車場代/ }).click();
   log(
     "よく使う項目を押すと名前と金額が入る",
@@ -226,7 +229,13 @@ try {
   await openMonth(thisMonth);
   log("勤務の無い管理職の月給は本部", (await rowText("本部（チームなし）")).includes("¥20,000¥300,000"), await rowText("本部（チームなし）"));
   await page.locator("tbody tr", { hasText: "本部（チームなし）" }).click();
-  await page.getByLabel("収支管理職の月給などのチーム").selectOption({ label: "Bチーム" });
+  const bossRow = page.getByRole("button", { name: "収支管理職の人件費の詳細" });
+  const bossRowText = (await bossRow.textContent()).replace(/\s+/g, "");
+  log("人件費は「名前・小さくチーム・金額」の1行", bossRowText.includes("月給など：自動") && bossRowText.includes("¥300,000") && (await page.locator("aside select").count()) === 0, bossRowText);
+  await bossRow.click();
+  const staffDialog = page.getByRole("dialog", { name: "人件費の詳細" });
+  log("行を押すと詳細が開き、チームごとの金額が出る", (await staffDialog.textContent()).includes("本部（チームなし）"), await staffDialog.textContent());
+  await staffDialog.getByLabel("収支管理職の月給などのチーム").selectOption({ label: "Bチーム" });
   await page.waitForFunction(() => !document.querySelector("aside")?.textContent?.includes("収支管理職"));
   log("Bチームを選ぶと今月の月給はBチームへ", (await rowText("Bチーム")).includes("¥335,000"), await rowText("Bチーム"));
   await openMonth(prevMonth);
@@ -234,8 +243,9 @@ try {
   // 来月からAチームへ
   await openMonth(nextMonth);
   await page.locator("tbody tr", { hasText: "Bチーム" }).click();
-  log("詳細に「（◯月から）」が出る", (await page.locator("aside").textContent()).includes("から）"));
-  await page.getByLabel("収支管理職の月給などのチーム").selectOption({ label: "Aチーム" });
+  log("行の小さい字に「Bチーム（◯月から）」が出る", (await page.getByRole("button", { name: "収支管理職の人件費の詳細" }).textContent()).includes("Bチーム（"));
+  await page.getByRole("button", { name: "収支管理職の人件費の詳細" }).click();
+  await page.getByRole("dialog", { name: "人件費の詳細" }).getByLabel("収支管理職の月給などのチーム").selectOption({ label: "Aチーム" });
   await page.waitForFunction(() => !document.querySelector("aside")?.textContent?.includes("収支管理職"));
   log("来月はAチームへ", (await rowText("Aチーム")).includes("¥300,000"), await rowText("Aチーム"));
   await openMonth(thisMonth);
