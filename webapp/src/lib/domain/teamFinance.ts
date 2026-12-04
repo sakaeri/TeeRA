@@ -9,6 +9,8 @@ import { prisma } from "@/lib/prisma";
 //   入れるが、依頼主は1チームだけなので）、自社の勤務などはシフトのチーム、どちらも無ければ本部。
 //   勤務に結びつかない分（月給・手で足した行・有給など）は、その人に決めたチーム（StaffFinanceTeam・
 //   適用開始月つき）へ。決めていなければ、その明細でいちばん金額の多いチームへ（勤務が無ければ本部）
+//   会社の設定で選んだときだけ、会社負担の社会保険料も足す（給料明細の「社会保険料」「厚生年金」など
+//   の控除と同額＝労使折半とみなす。雇用保険・子ども子育て拠出金は入れないので概算）
 // ・その他の経費＝手で入れた経費（TeamExpense）
 // teamKey は チームID、本部（チームなし）は HQ_KEY。
 
@@ -30,7 +32,16 @@ export type StaffFinanceSetting = { target: string; fromMonth: string } | null;
 
 export type FinanceDetail = {
   clients: { name: string; amount: number; draft: boolean }[];
-  staff: { staffUserId: string; name: string; amount: number; draft: boolean; viaInvoice: boolean; setting: StaffFinanceSetting }[];
+  staff: {
+    staffUserId: string;
+    name: string;
+    amount: number;
+    // amountのうち会社負担の社会保険料
+    socialInsurance: number;
+    draft: boolean;
+    viaInvoice: boolean;
+    setting: StaffFinanceSetting;
+  }[];
   expenses: {
     id: string;
     date: string;
@@ -45,6 +56,17 @@ export type TeamFinance = {
   rows: FinanceRow[];
   details: Record<string, FinanceDetail>;
 };
+
+// 給料明細の控除のうち、会社も同じ額を負担する社会保険（健康保険・介護保険・厚生年金）
+const SOCIAL_INSURANCE_LABEL = /社会保険|健康保険|介護保険|厚生年金/;
+export function employerSocialInsuranceOf(deductions: unknown): number {
+  if (!Array.isArray(deductions)) return 0;
+  return deductions.reduce((sum: number, d) => {
+    const label = typeof d?.label === "string" ? d.label : "";
+    const amount = Math.round(Number(d?.amount) || 0);
+    return SOCIAL_INSURANCE_LABEL.test(label) && amount > 0 ? sum + amount : sum;
+  }, 0);
+}
 
 export function monthsOf(params: { month?: string; year?: number }): string[] {
   if (params.year) return Array.from({ length: 12 }, (_, i) => `${params.year}-${String(i + 1).padStart(2, "0")}`);
@@ -73,7 +95,13 @@ function allocate(total: number, weights: Map<string, number>): Map<string, numb
   return result;
 }
 
-export async function computeTeamFinance(params: { companyId: string; months: string[]; visibleTeamIds: string[] | null }): Promise<TeamFinance> {
+export async function computeTeamFinance(params: {
+  companyId: string;
+  months: string[];
+  visibleTeamIds: string[] | null;
+  // 会社負担の社会保険料を人件費に入れる
+  includeSocialInsurance?: boolean;
+}): Promise<TeamFinance> {
   const { companyId, months } = params;
   const first = months[0];
   const last = months[months.length - 1];
@@ -142,7 +170,7 @@ export async function computeTeamFinance(params: { companyId: string; months: st
   const labor = new Map<string, number>();
   const expenseTotals = new Map<string, number>();
   const drafts = new Set<string>();
-  type StaffEntry = { name: string; amount: number; draft: boolean; viaInvoice: boolean };
+  type StaffEntry = { name: string; amount: number; socialInsurance: number; draft: boolean; viaInvoice: boolean };
   const details = new Map<
     string,
     { clients: Map<string, { amount: number; draft: boolean }>; staff: Map<string, StaffEntry>; expenses: FinanceDetail["expenses"] }
@@ -159,10 +187,16 @@ export async function computeTeamFinance(params: { companyId: string; months: st
     const prev = m.get(name) ?? { amount: 0, draft: false };
     m.set(name, { amount: prev.amount + amount, draft: prev.draft || draft });
   };
-  const addStaff = (key: string, staffUserId: string, name: string, amount: number, draft: boolean, viaInvoice: boolean) => {
+  const addStaff = (key: string, staffUserId: string, name: string, amount: number, draft: boolean, viaInvoice: boolean, socialInsurance = 0) => {
     const m = detailOf(key).staff;
-    const prev = m.get(staffUserId) ?? { name, amount: 0, draft: false, viaInvoice };
-    m.set(staffUserId, { name, amount: prev.amount + amount, draft: prev.draft || draft, viaInvoice: prev.viaInvoice && viaInvoice });
+    const prev = m.get(staffUserId) ?? { name, amount: 0, socialInsurance: 0, draft: false, viaInvoice };
+    m.set(staffUserId, {
+      name,
+      amount: prev.amount + amount,
+      socialInsurance: prev.socialInsurance + socialInsurance,
+      draft: prev.draft || draft,
+      viaInvoice: prev.viaInvoice && viaInvoice,
+    });
   };
 
   // 売上
@@ -188,11 +222,16 @@ export async function computeTeamFinance(params: { companyId: string; months: st
     }
     if (unlinked !== 0) addTo(byTeam, unlinkedKeyFor(slip.staffUserId, slip.targetMonth) ?? mainKey(byTeam), unlinked);
     const draft = slip.status === "DRAFT";
-    for (const [key, amount] of byTeam) {
+    // 会社負担の社会保険料は、その明細の支給と同じ割合でチームに分ける
+    const insurance = params.includeSocialInsurance ? employerSocialInsuranceOf(slip.deductions) : 0;
+    const insuranceByTeam = insurance > 0 ? allocate(insurance, byTeam) : new Map<string, number>();
+    for (const key of new Set([...byTeam.keys(), ...insuranceByTeam.keys()])) {
+      const ins = insuranceByTeam.get(key) ?? 0;
+      const amount = (byTeam.get(key) ?? 0) + ins;
       if (amount === 0) continue;
       addTo(labor, key, amount);
       if (draft) drafts.add(key);
-      addStaff(key, slip.staffUserId, slip.staff.name ?? "スタッフ", amount, draft, false);
+      addStaff(key, slip.staffUserId, slip.staff.name ?? "スタッフ", amount, draft, false, ins);
     }
   }
 

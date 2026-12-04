@@ -1,6 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { prisma } from "@/lib/prisma";
 import { requireCompanyAdminOrEditor } from "@/lib/auth/session";
 import { isCompanyScopeAdmin, isLeaderOnly } from "@/lib/auth/permissions";
 import { setStaffFinanceTeam } from "@/lib/domain/teamFinance";
@@ -71,5 +72,13 @@ export async function deleteProfitDeductionAction(id: string) {
   const { membership } = await requireFinanceMember();
   if (!isCompanyScopeAdmin(membership)) throw new Error("forbidden");
   await deleteProfitDeduction(membership.companyId, id);
+  revalidatePath("/company/finance");
+}
+
+// 会社負担の社会保険料を人件費に入れるかどうか（本部の管理者だけ）
+export async function setFinanceSocialInsuranceAction(enabled: boolean) {
+  const { membership } = await requireFinanceMember();
+  if (!isCompanyScopeAdmin(membership)) throw new Error("forbidden");
+  await prisma.company.update({ where: { id: membership.companyId }, data: { financeEmployerSocialInsurance: enabled === true } });
   revalidatePath("/company/finance");
 }

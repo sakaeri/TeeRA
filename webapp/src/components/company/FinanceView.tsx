@@ -14,6 +14,7 @@ import {
   setStaffFinanceTeamAction,
   addProfitDeductionAction,
   deleteProfitDeductionAction,
+  setFinanceSocialInsuranceAction,
   updateTeamExpenseAction,
 } from "@/app/company/finance/actions";
 
@@ -76,6 +77,7 @@ export function FinanceView({
   canUseHq,
   presets,
   deductions,
+  includeSocialInsurance,
 }: {
   mode: "month" | "year";
   targetMonth: string;
@@ -87,7 +89,12 @@ export function FinanceView({
   canUseHq: boolean;
   presets: Preset[];
   deductions: Deduction[];
+  includeSocialInsurance: boolean;
 }) {
+  const router = useRouter();
+  const [insurancePending, startInsurance] = useTransition();
+  // 押したらすぐチェックを変える（保存して数字を読み直すまで待たせない）
+  const [insuranceOn, setInsuranceOn] = useState(includeSocialInsurance);
   const [deductionOpen, setDeductionOpen] = useState(false);
   const [openKey, setOpenKey] = useState<string | null>(null);
   const [form, setForm] = useState<{ expense: Expense | null; teamKey: string } | null>(null);
@@ -226,9 +233,33 @@ export function FinanceView({
       )}
       <p className="mt-3 text-xs text-muted">
         売上は依頼主への請求書（税抜・下書きを含む）、人件費は給料明細の支給合計と受け取ったスタッフの請求書（税抜）です。
-        会社が負担する社会保険料は含みません。
+        {includeSocialInsurance
+          ? "会社負担の社会保険料は、給料明細の社会保険料・厚生年金の控除と同じ額を足しています（雇用保険などは入らない概算です）。"
+          : "会社が負担する社会保険料は含みません。"}
         {hasDeductions ? "差し引き後は、チームごとの利益から下の項目を引いた額です（赤字のチームからは引きません）。" : null}
       </p>
+      {canUseHq ? (
+        <label className="mt-2 flex items-center gap-2 text-xs text-foreground">
+          <input
+            type="checkbox"
+            checked={insuranceOn}
+            disabled={insurancePending}
+            onChange={(e) => {
+              const enabled = e.target.checked;
+              setInsuranceOn(enabled);
+              startInsurance(async () => {
+                try {
+                  await setFinanceSocialInsuranceAction(enabled);
+                  router.refresh();
+                } catch {
+                  setInsuranceOn(!enabled);
+                }
+              });
+            }}
+          />
+          会社負担の社会保険料を人件費に入れる
+        </label>
+      ) : null}
       {canUseHq ? (
         <button type="button" onClick={() => setDeductionOpen(true)} className="mt-2 text-xs font-semibold text-primary underline">
           {hasDeductions ? "利益から引く項目を変える" : "＋利益から◯％を引く項目を設定"}
@@ -495,6 +526,9 @@ function StaffBreakdown({
                     {it.draft ? <span className="ml-1 text-[10px] text-amber-700">（未発行あり）</span> : null}
                   </span>
                   <span className="block truncate text-[11px] text-muted">月給など：{settingLabel(it.setting)}</span>
+                  {it.socialInsurance > 0 ? (
+                    <span className="block truncate text-[11px] text-muted">うち会社負担の社会保険料 {yen(it.socialInsurance)}</span>
+                  ) : null}
                 </span>
                 <span className="shrink-0 tabular-nums">{yen(it.amount)}</span>
               </button>
