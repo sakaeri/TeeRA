@@ -376,6 +376,8 @@ function isStandaloneOrPhone() {
 
 function HowToSection() {
   const router = useRouter();
+  // 「権限ごとの機能」「ホーム画面に追加」はポップアップで出す（印刷したマニュアルには最後に載せる）
+  const [popup, setPopup] = useState<"roles" | "home" | null>(null);
   function printManual() {
     if (isStandaloneOrPhone()) router.push(pdfViewerHref("/howto/manual.pdf"));
     else window.print();
@@ -383,20 +385,32 @@ function HowToSection() {
   return (
     <div className="flex flex-col gap-10 print:block">
       <h1 className="hidden font-serif-jp text-lg font-bold text-primary print:mb-2 print:block">TeeRA 使い方マニュアル</h1>
-      <SectionCard title="このページを印刷する" className="print-hide">
-        <p className="mb-3 text-sm text-muted">
-          このページをブラウザの印刷機能で印刷すると、ナビゲーションなどの操作用UIを除いた状態でPDFとして保存できます（印刷ダイアログの「送信先」で「PDFに保存」を選んでください）。
-        </p>
-        <div className="print-hide flex flex-wrap items-center gap-3">
+      {/* 上のボタンと項目のメニュー（印刷には出さない） */}
+      <div className="print-hide flex flex-col gap-4">
+        <div className="flex flex-wrap gap-2">
           <button
             type="button"
             onClick={printManual}
             className="rounded-lg bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground"
           >
-            🖨 このページを印刷する
+            🖨 使い方マニュアルを印刷する
+          </button>
+          <button
+            type="button"
+            onClick={() => setPopup("roles")}
+            className="rounded-lg border border-primary bg-white px-4 py-2 text-sm font-semibold text-primary hover:bg-primary/5"
+          >
+            権限ごとの機能
+          </button>
+          <button
+            type="button"
+            onClick={() => setPopup("home")}
+            className="rounded-lg border border-primary bg-white px-4 py-2 text-sm font-semibold text-primary hover:bg-primary/5"
+          >
+            ホーム画面に追加
           </button>
         </div>
-        <nav className="print-hide mt-4 flex flex-wrap gap-2 border-t border-border pt-4">
+        <nav className="flex flex-wrap gap-2">
           {HOWTO_SECTIONS.map((s) => (
             <a
               key={s.id}
@@ -407,7 +421,25 @@ function HowToSection() {
             </a>
           ))}
         </nav>
-      </SectionCard>
+      </div>
+      {popup ? (
+        <div className="print-hide fixed inset-0 z-40 flex items-center justify-center bg-black/30 p-4" onClick={() => setPopup(null)}>
+          <div
+            role="dialog"
+            aria-label={popup === "roles" ? "権限ごとの機能" : "ホーム画面に追加"}
+            className="max-h-[85vh] w-full max-w-md overflow-y-auto rounded-2xl bg-white p-5 shadow-lg"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="mb-3 flex items-center justify-between">
+              <h3 className="font-serif-jp text-base font-bold text-primary">{popup === "roles" ? "権限ごとの機能" : "スマートフォンのホーム画面に追加する"}</h3>
+              <button type="button" onClick={() => setPopup(null)} aria-label="閉じる" className="text-muted hover:text-primary">
+                ✕
+              </button>
+            </div>
+            {popup === "roles" ? <RolePermissionsTabs /> : <HomeScreenSteps />}
+          </div>
+        </div>
+      ) : null}
 
       <SectionCard id="howto-dashboard" title="①ダッシュボードで「やること」を確認する">
         <StepGuide
@@ -732,7 +764,7 @@ function HowToSection() {
         </p>
       </SectionCard>
 
-      <SectionCard title="権限ごとに使える機能">
+      <SectionCard title="権限ごとに使える機能" className="hidden print:block">
         <div className="overflow-x-auto print:overflow-visible">
           <table className="w-full min-w-[640px] border-collapse text-sm print:min-w-0 print:text-[10px]">
             <thead>
@@ -782,26 +814,8 @@ function HowToSection() {
         </ul>
       </SectionCard>
 
-      <SectionCard title="スマートフォンのホーム画面に追加する">
-        <div className="flex flex-col gap-4 text-sm print:gap-2 print:text-[10.5px]">
-          <div>
-            <p className="mb-1 font-semibold text-primary">iPhone（Safari）</p>
-            <ol className="list-decimal pl-5 text-muted">
-              <li>SafariでTeeRAを開く</li>
-              <li>画面下の共有ボタン（□に↑）をタップ</li>
-              <li>「ホーム画面に追加」を選び、「追加」をタップ</li>
-            </ol>
-          </div>
-          <div>
-            <p className="mb-1 font-semibold text-primary">Android（Chrome）</p>
-            <ol className="list-decimal pl-5 text-muted">
-              <li>ChromeでTeeRAを開く</li>
-              <li>右上の「︙」メニューをタップ</li>
-              <li>「アプリをインストール」または「ホーム画面に追加」を選ぶ</li>
-            </ol>
-          </div>
-          <p className="text-muted">ホーム画面に追加すると、アプリのように起動でき、通知にもすぐ気づきやすくなります。</p>
-        </div>
+      <SectionCard title="スマートフォンのホーム画面に追加する" className="hidden print:block">
+        <HomeScreenSteps />
       </SectionCard>
     </div>
   );
@@ -809,6 +823,112 @@ function HowToSection() {
 
 // printPageBreak: 使い方マニュアルを印刷した時、この項目から新しいページに
 // する（1ページ3項目に固定するため、④⑦⑩⑬⑯⑲と㉑（通知の一覧・権限表・ホーム画面追加を同じページに）の前で改ページ）。
+// 権限ごとの機能（印刷したマニュアルの表と同じ内容）。ポップアップでは役職を選ぶと、その役職の分だけを出す
+const ROLE_PERMISSIONS: { role: string; items: [string, string][]; notes?: string[] }[] = [
+  {
+    role: "本部管理者",
+    items: [
+      ["シフト作成・管理", "○（全社）"],
+      ["給与計算・請求書・契約書", "○（全社）"],
+      ["スタッフ・取引先の追加", "○（スタッフ・取引先・派遣会社とも）"],
+      ["会社全体の設定", "○"],
+    ],
+    notes: [
+      "本部管理者を全員外す操作（最後の1人の降格・削除など）はできません。",
+      "取引先・派遣会社の新規作成は本部管理者のみ行えます。仮アカウントを作成する際にチームを指定すれば、作成後すぐにそのチームに紐付けられます。",
+    ],
+  },
+  {
+    role: "チームマネージャー",
+    items: [
+      ["シフト作成・管理", "○（自チーム内）"],
+      ["給与計算・請求書・契約書", "○（自チーム内）"],
+      ["スタッフ・取引先の追加", "○（スタッフのみ、自チームに追加）"],
+      ["会社全体の設定", "✕"],
+    ],
+  },
+  {
+    role: "チームリーダー",
+    items: [
+      ["シフト作成・管理", "○（自チーム内）"],
+      ["給与計算・請求書・契約書", "✕（閲覧も不可）"],
+      ["スタッフ・取引先の追加", "✕"],
+      ["会社全体の設定", "✕"],
+    ],
+  },
+  {
+    role: "スタッフ",
+    items: [
+      ["シフト作成・管理", "自分のシフト提出のみ"],
+      ["給与計算・請求書・契約書", "✕"],
+      ["スタッフ・取引先の追加", "✕"],
+      ["会社全体の設定", "✕"],
+    ],
+  },
+];
+
+function RolePermissionsTabs() {
+  const [role, setRole] = useState(ROLE_PERMISSIONS[0].role);
+  const current = ROLE_PERMISSIONS.find((r) => r.role === role) ?? ROLE_PERMISSIONS[0];
+  return (
+    <div data-testid="role-permissions">
+      <div role="tablist" className="mb-3 flex flex-wrap gap-1.5">
+        {ROLE_PERMISSIONS.map((r) => (
+          <button
+            key={r.role}
+            type="button"
+            role="tab"
+            aria-selected={r.role === role}
+            onClick={() => setRole(r.role)}
+            className={`rounded-full px-3 py-1.5 text-xs font-semibold ${r.role === role ? "bg-primary text-primary-foreground" : "border border-border bg-white text-primary"}`}
+          >
+            {r.role}
+          </button>
+        ))}
+      </div>
+      <dl className="divide-y divide-border/60 rounded-lg border border-border text-sm">
+        {current.items.map(([label, value]) => (
+          <div key={label} className="flex items-start justify-between gap-3 px-3 py-2">
+            <dt className="shrink-0 text-muted">{label}</dt>
+            <dd className="text-right font-semibold text-primary">{value}</dd>
+          </div>
+        ))}
+      </dl>
+      {current.notes ? (
+        <ul className="mt-3 list-disc pl-5 text-xs text-muted">
+          {current.notes.map((n) => (
+            <li key={n}>{n}</li>
+          ))}
+        </ul>
+      ) : null}
+    </div>
+  );
+}
+
+function HomeScreenSteps() {
+  return (
+    <div className="flex flex-col gap-4 text-sm print:gap-2 print:text-[10.5px]">
+      <div>
+        <p className="mb-1 font-semibold text-primary">iPhone（Safari）</p>
+        <ol className="list-decimal pl-5 text-muted">
+          <li>SafariでTeeRAを開く</li>
+          <li>画面下の共有ボタン（□に↑）をタップ</li>
+          <li>「ホーム画面に追加」を選び、「追加」をタップ</li>
+        </ol>
+      </div>
+      <div>
+        <p className="mb-1 font-semibold text-primary">Android（Chrome）</p>
+        <ol className="list-decimal pl-5 text-muted">
+          <li>ChromeでTeeRAを開く</li>
+          <li>右上の「︙」メニューをタップ</li>
+          <li>「アプリをインストール」または「ホーム画面に追加」を選ぶ</li>
+        </ol>
+      </div>
+      <p className="text-muted">ホーム画面に追加すると、アプリのように起動でき、通知にもすぐ気づきやすくなります。</p>
+    </div>
+  );
+}
+
 function SectionCard({
   id,
   title,
