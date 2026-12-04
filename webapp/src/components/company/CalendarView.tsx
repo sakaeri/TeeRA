@@ -13,7 +13,6 @@ import { holidayName } from "@/lib/holidays";
 import { shortCompanyName } from "@/lib/shortCompanyName";
 import { useMonthSwipe } from "@/lib/useMonthSwipe";
 import { useSwipeNavigate } from "@/lib/useSwipeNavigate";
-import { shiftListTimeLabel } from "@/lib/shiftListTimeLabel";
 import { useClickOutside } from "@/lib/useClickOutside";
 import {
   createAssignedShiftAction,
@@ -323,7 +322,6 @@ export function CalendarView({
   placementRates,
   selectedRelationshipId,
   selectedStaffId,
-  companyName,
   initialSelectedDate,
   initialCreate,
   initialAssignRequestId,
@@ -411,7 +409,6 @@ export function CalendarView({
   const pdfMenuRef = useClickOutside<HTMLDivElement>(showPdfMenu, () => setShowPdfMenu(false));
   const [showImageMenu, setShowImageMenu] = useState(false);
   const imageMenuRef = useClickOutside<HTMLDivElement>(showImageMenu, () => setShowImageMenu(false));
-  const shareRef = useRef<HTMLDivElement>(null);
 
   // 月送り（押した瞬間に次の月の枠を出す・指に合わせて動く・横スワイプ中は縦に動かない）
   const swipe = useMonthSwipe({
@@ -513,25 +510,6 @@ export function CalendarView({
     } catch (error) {
       console.error("[sharePdfAsImage]", error);
       window.alert("画像にできませんでした。もう一度お試しください。");
-    } finally {
-      setSharingImage(false);
-    }
-  }
-
-  async function shareAsImage() {
-    if (!shareRef.current || sharingImage) return;
-    setShowImageMenu(false);
-    setSharingImage(true);
-    try {
-      const { toBlob } = await import("html-to-image");
-      const blob = await toBlob(shareRef.current, { backgroundColor: "#ffffff", pixelRatio: 2 });
-      if (!blob) return;
-      const url = URL.createObjectURL(blob);
-      const link = document.createElement("a");
-      link.href = url;
-      link.download = `shift-calendar-${year}-${String(month).padStart(2, "0")}.png`;
-      link.click();
-      URL.revokeObjectURL(url);
     } finally {
       setSharingImage(false);
     }
@@ -728,10 +706,6 @@ export function CalendarView({
                     <span className="block text-xs text-muted">{sub}</span>
                   </button>
                 ))}
-                <button type="button" onClick={shareAsImage} className="block w-full px-4 py-3 text-left hover:bg-background">
-                  <span className="block font-semibold text-primary">カレンダー（画面のまま）</span>
-                  <span className="block text-xs text-muted">今見ている月のカレンダー</span>
-                </button>
               </div>
             ) : null}
           </div>
@@ -932,16 +906,6 @@ export function CalendarView({
       </div>
       </div>
 
-      {/* 画像共有用の非表示コンテンツ — PDF出力と同じ日別リスト構成にして、
-          共有される「中身」が画像/PDFで一致するようにする（オンスクリーンの
-          月グリッドは1日6件までの表示に切り詰められるため、そのままキャプ
-          チャすると中身が食い違ってしまう）。 */}
-      <div style={{ position: "fixed", top: 0, left: "-9999px" }} aria-hidden>
-        <div ref={shareRef}>
-          <ShareableShiftList companyName={companyName} year={dataYear} month={dataMonth} filterLabel={filterLabel} shifts={shifts} />
-        </div>
-      </div>
-
       {selectedDate ? (
         <DayDetailModal
           dateStr={selectedDate}
@@ -1049,70 +1013,6 @@ export function CalendarView({
 // PDF出力(CalendarPdfDocument)と同じ日別リスト構成 — スタッフ名／時間／
 // 取引先（自社ならその旨）を、切り詰めなしで並べる。画像共有はこのDOMを
 // キャプチャすることで、PDFと共有画像の「中身」を一致させる。
-function ShareableShiftList({
-  companyName,
-  year,
-  month,
-  filterLabel,
-  shifts,
-}: {
-  companyName: string;
-  year: number;
-  month: number;
-  filterLabel?: string;
-  shifts: ShiftRow[];
-}) {
-  const byDate = new Map<string, ShiftRow[]>();
-  for (const s of shifts) {
-    if (!byDate.has(s.date)) byDate.set(s.date, []);
-    byDate.get(s.date)!.push(s);
-  }
-  const dates = Array.from(byDate.keys()).sort();
-  const issuedAt = todayJst();
-
-  return (
-    <div className="w-[800px] bg-white p-8 text-sm text-foreground">
-      <p className="font-serif-jp text-xl font-bold text-primary">シフト表</p>
-      <p className="mb-4 text-xs text-muted">
-        {companyName} ／ 対象月: {year}年{month}月 ／ 発行日: {issuedAt}
-        {filterLabel ? ` ／ 絞り込み: ${filterLabel}` : ""}
-      </p>
-      {shifts.length > 0 ? (
-        <p className="mb-4 -mt-2 font-bold text-primary" data-testid="share-summary">
-          合計 {shifts.length}件・{new Set(shifts.map((s) => s.staffUserId)).size}人
-        </p>
-      ) : null}
-      {dates.length === 0 ? (
-        <p className="py-10 text-center text-muted">この月のシフトはありません。</p>
-      ) : (
-        dates.map((date) => {
-          const d = new Date(date + "T00:00:00Z");
-          const rows = byDate.get(date)!;
-          return (
-            <div key={date} className="mb-3">
-              <div className="flex items-center justify-between bg-background px-2 py-1 font-semibold">
-                <span>
-                  {d.getUTCMonth() + 1}月{d.getUTCDate()}日（{WEEKDAYS[d.getUTCDay()]}）
-                </span>
-                <span>{rows.length}件</span>
-              </div>
-              {rows.map((s) => (
-                <div key={s.id} className="flex items-center justify-between border-b border-border/50 px-2 py-1.5">
-                  <span className="w-2/5">{s.staffName}</span>
-                  <span className="w-1/3 text-muted">
-                    {shiftListTimeLabel({ ...s, todayStr: todayJst() })}
-                  </span>
-                  <span className="w-1/4 text-right text-muted">{s.clientName ?? "自社"}</span>
-                </div>
-              ))}
-            </div>
-          );
-        })
-      )}
-    </div>
-  );
-}
-
 function FabMenu({
   onCreateShift,
   onCreateRecruitment,
