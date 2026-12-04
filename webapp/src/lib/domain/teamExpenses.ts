@@ -79,3 +79,27 @@ export async function deleteTeamExpense(membership: ActiveMembership, id: string
   await prisma.teamExpense.delete({ where: { id } });
   await deleteNoteAttachmentFiles(expense.attachments.map((a) => a.url));
 }
+
+// 経費の「よく使う項目」（会社で共有。収支を見られる人なら足す・外すができる）
+export async function listExpensePresets(companyId: string) {
+  return prisma.expensePreset.findMany({
+    where: { companyId },
+    orderBy: { createdAt: "asc" },
+    select: { id: true, name: true, amount: true },
+  });
+}
+
+export async function addExpensePreset(companyId: string, input: { name: string; amount: number }) {
+  const name = input.name.trim().slice(0, 100);
+  const amount = Math.round(Number(input.amount));
+  if (!name) throw new Error("empty_name");
+  if (!Number.isFinite(amount) || amount <= 0 || amount > 100_000_000) throw new Error("invalid_amount");
+  if ((await prisma.expensePreset.count({ where: { companyId } })) >= 30) throw new Error("too_many_presets");
+  const same = await prisma.expensePreset.findFirst({ where: { companyId, name, amount }, select: { id: true } });
+  if (same) return same;
+  return prisma.expensePreset.create({ data: { companyId, name, amount }, select: { id: true } });
+}
+
+export async function deleteExpensePreset(companyId: string, id: string) {
+  await prisma.expensePreset.deleteMany({ where: { id, companyId } });
+}
