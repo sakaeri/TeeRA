@@ -3,6 +3,7 @@ import { prisma } from "@/lib/prisma";
 import { computeApprovedWorkLines, payrollPeriod, staffInvoicedShiftIds, type ComputedWorkLine } from "@/lib/domain/payroll";
 import { hasRemainingPdfQuota } from "@/lib/domain/plans";
 import { postLedgerEntry } from "@/lib/domain/wallet";
+import { monthContaining } from "@/lib/closingPeriod";
 import { computeStaffInvoiceTotals, sanitizeExpenses, isValidTargetMonth, type StaffInvoiceExpense } from "@/lib/staffInvoiceTotals";
 
 export { computeStaffInvoiceTotals, sanitizeExpenses, isValidTargetMonth, type StaffInvoiceExpense };
@@ -148,10 +149,16 @@ async function computeStaffInvoiceWorkLines(params: {
     includesEarlier || until
       ? `${mdLabel(includesEarlier ? firstDate! : period.start)}〜${mdLabel(until ?? lastDay)}${includesEarlier ? "（前月以前の分を含む）" : ""}`
       : period.rangeLabel;
+  // 入っている勤務が全部前の月以前なら、その月の分として出すのが自然（その月を返す。そうでなければnull）
+  const lineDates = lines.map((l) => l.description.slice(0, 10)).filter((d) => /^\d{4}-\d{2}-\d{2}$/.test(d));
+  const lastDate = lineDates.length ? lineDates.reduce((a, b) => (a > b ? a : b)) : null;
+  const suggestedMonth =
+    lastDate && new Date(`${lastDate}T00:00:00.000Z`) < period.start ? monthContaining(lastDate, period.closingDay) : null;
   return {
     lines,
     allLines,
     rangeLabel,
+    suggestedMonth,
     includesEarlier,
     earlierCount: allLines.filter((l) => !l.kind && new Date(`${l.description.slice(0, 10)}T00:00:00.000Z`) < period.start).length,
     until,
@@ -259,6 +266,8 @@ export async function getStaffInvoiceForStaff(
     sequence,
     periodEnd: computed?.until ? computed.until.toISOString().slice(0, 10) : (existing?.periodEnd?.toISOString().slice(0, 10) ?? null),
     earlierCount: computed?.earlierCount ?? 0,
+    // 選んだ月の勤務が無く、前の月以前の分だけの時のその月（「◯月分にする」を出す）
+    suggestedMonth: computed?.suggestedMonth ?? null,
     uncheckedShiftIds,
     remainingAfterSubmit,
     submittedAt: existing?.submittedAt?.toISOString() ?? null,
@@ -568,4 +577,44 @@ export async function checkStaffInvoiceRates(invoice: { companyId: string; staff
     changed,
     unresolved: unresolved.filter((u) => shiftIds.has(u.shiftId)),
   };
+}
+
+// 会社が請求書の対象月を変える（スタッフが月を間違えて出した時。提出後・承認後でも変えられる）。
+// 中身（勤務の行・金額）はそのまま。変えた先の月より後の勤務が入っていれば変えられない。
+export async function changeStaffInvoiceMonth(params: { invoiceId: string; companyId: string; targetMonth: string }) {
+  const invoice = await prisma.staffInvoice.findUniqueOrThrow({ where: { id: params.invoiceId } });
+  if (invoice.companyId !== params.companyId) throw new Error("forbidden");
+  if (invoice.status === "DRAFT") throw new StaffInvoiceError("下書きの請求書は変えられません。");
+  const targetMonth = params.targetMonth;
+  if (!isValidTargetMonth(targetMonth)) throw new StaffInvoiceError("対象月が正しくありません。");
+  if (targetMonth === invoice.targetMonth) return { invoice, fromMonth: invoice.targetMonth };
+  const period = await payrollPeriod(invoice.companyId, targetMonth);
+  const dates = ((invoice.workLines as { description?: string }[]) ?? [])
+    .map((l) => String(l.description ?? "").slice(0, 10))
+    .filter((d) => /^\d{4}-\d{2}-\d{2}$/.test(d))
+    .sort();
+  const [ty, tm] = targetMonth.split("-").map(Number);
+  if (dates.length && new Date(`${dates[dates.length - 1]}T00:00:00.000Z`) >= period.end) {
+    throw new StaffInvoiceError(`${ty}年${tm}月より後の勤務が入っているので、${tm}月分にはできません。`);
+  }
+  const lastDay = new Date(period.end.getTime() - DAY_MS);
+  const until = invoice.periodEnd && invoice.periodEnd < lastDay ? invoice.periodEnd : null;
+  const first = dates.length ? new Date(`${dates[0]}T00:00:00.000Z`) : null;
+  const includesEarlier = Boolean(first && first < period.start);
+  const periodRangeLabel =
+    includesEarlier || until
+      ? `${mdLabel(includesEarlier ? first! : period.start)}〜${mdLabel(until ?? lastDay)}${includesEarlier ? "（前月以前の分を含む）" : ""}`
+      : period.rangeLabel;
+  const updated = await prisma.$transaction(async (tx) => {
+    // 同じ月に何枚も出せるので、変えた先の月の最後の1枚の次にする
+    const lastSeq = await tx.staffInvoice.aggregate({
+      where: { companyId: invoice.companyId, staffUserId: invoice.staffUserId, targetMonth },
+      _max: { sequence: true },
+    });
+    return tx.staffInvoice.update({
+      where: { id: invoice.id },
+      data: { targetMonth, sequence: (lastSeq._max.sequence ?? 0) + 1, periodEnd: until, periodRangeLabel },
+    });
+  });
+  return { invoice: updated, fromMonth: invoice.targetMonth };
 }

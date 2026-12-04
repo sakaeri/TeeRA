@@ -1,10 +1,11 @@
 "use server";
 
-import { notifyStaffPayslipIssued, notifyStaffInvoiceReviewed } from "@/lib/domain/emailNotifications";
+import { notifyStaffPayslipIssued, notifyStaffInvoiceReviewed, notifyStaffInvoiceMonthChanged } from "@/lib/domain/emailNotifications";
 import {
   openStaffInvoice,
   reviewStaffInvoice,
   unapproveStaffInvoice,
+  changeStaffInvoiceMonth,
   updateContractorSettings,
   updateContractorShowWorkplace,
   StaffInvoiceError,
@@ -288,4 +289,24 @@ export async function setFollowsBaseWageAction(staffUserId: string, items: { tas
   await setFollowsBaseWage({ companyId: membership.companyId, staffUserId, items: list });
   revalidatePath("/company/payroll");
   revalidatePath("/company/roster");
+}
+
+// 請求書の対象月を変える（スタッフが月を間違えて出した時）。本人に知らせる
+export async function changeStaffInvoiceMonthAction(
+  invoiceId: string,
+  targetMonth: string,
+): Promise<{ ok: true; targetMonth: string } | { ok: false; message: string }> {
+  const { membership } = await assertStaffInvoiceAccess(invoiceId);
+  let result;
+  try {
+    result = await changeStaffInvoiceMonth({ invoiceId, companyId: membership.companyId, targetMonth });
+  } catch (e) {
+    if (e instanceof StaffInvoiceError) return { ok: false, message: e.message };
+    throw e;
+  }
+  if (result.fromMonth !== result.invoice.targetMonth) {
+    await notifyStaffInvoiceMonthChanged(invoiceId, result.fromMonth).catch((err) => console.error("[notify] staff invoice month changed failed", err));
+  }
+  revalidatePath("/company/payroll");
+  return { ok: true, targetMonth: result.invoice.targetMonth };
 }

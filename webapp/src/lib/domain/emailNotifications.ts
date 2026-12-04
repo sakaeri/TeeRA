@@ -976,3 +976,23 @@ export async function notifyStaffInvoiceReviewed(staffInvoiceId: string) {
     url: `/staff/invoices?company=${invoice.companyId}&month=${invoice.targetMonth}`,
   });
 }
+
+// 会社が請求書の対象月を変えたら、本人に知らせる
+export async function notifyStaffInvoiceMonthChanged(staffInvoiceId: string, fromMonth: string) {
+  const invoice = await prisma.staffInvoice.findUnique({
+    where: { id: staffInvoiceId },
+    include: { company: { select: { name: true } } },
+  });
+  if (!invoice) return;
+  const label = (month: string) => `${Number(month.slice(0, 4))}年${Number(month.slice(5, 7))}月分`;
+  const title = "請求書の対象月が変わりました";
+  const body = `${invoice.company.name}に出した${label(fromMonth)}の請求書を、会社が${label(invoice.targetMonth)}に変えました（金額は変わりません）`;
+  await prisma.staffNotice.create({
+    data: { companyId: invoice.companyId, staffUserId: invoice.staffUserId, message: `【${title}】\n${body}` },
+  });
+  await sendPushToUser(invoice.staffUserId, {
+    title,
+    body,
+    url: `/staff/invoices?company=${invoice.companyId}&month=${invoice.targetMonth}&seq=${invoice.sequence}`,
+  });
+}

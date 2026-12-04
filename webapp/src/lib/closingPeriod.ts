@@ -29,3 +29,11 @@ export const CLOSING_DAY_OPTIONS: { value: string; label: string }[] = [
   { value: "", label: "末日締め" },
   ...Array.from({ length: 28 }, (_, i) => ({ value: String(i + 1), label: `${i + 1}日締め` })),
 ];
+
+// 日付（"YYYY-MM-DD"）が入る「◯月分」。20日締めなら 11/21 は「12月分」
+export function monthContaining(date: string, closingDay: number | null | undefined) {
+  const [y, m, d] = date.slice(0, 10).split("-").map(Number);
+  const day = normalizeClosingDay(closingDay);
+  const shifted = day !== null && d > day ? new Date(Date.UTC(y, m, 1)) : new Date(Date.UTC(y, m - 1, 1));
+  return `${shifted.getUTCFullYear()}-${String(shifted.getUTCMonth() + 1).padStart(2, "0")}`;
+}
