@@ -114,6 +114,7 @@ enum PlanTier {
 model Company {
   id                        String    @id @default(cuid())
   name                      String
+  managerNotes              ManagerNote[]
   address                   String?
   phoneNumber               String?
   // 請求書の発行元に押す電子印（社印）。アップロード時に白背景を透過・縮小
@@ -385,6 +386,8 @@ model NoteAttachment {
   companyAnnouncementId String?
   // 収支の「その他の経費」の写真（領収書など）
   teamExpenseId         String?
+  // 管理メモ（本部・マネージャーの情報共有）の添付
+  managerNoteId         String?
   url                   String
   fileName              String
   contentType           String
@@ -395,8 +398,10 @@ model NoteAttachment {
   relationshipNote    RelationshipNote?    @relation(fields: [relationshipNoteId], references: [id], onDelete: Cascade)
   companyAnnouncement CompanyAnnouncement? @relation(fields: [companyAnnouncementId], references: [id], onDelete: Cascade)
   teamExpense         TeamExpense?         @relation(fields: [teamExpenseId], references: [id], onDelete: Cascade)
+  managerNote         ManagerNote?         @relation(fields: [managerNoteId], references: [id], onDelete: Cascade)
 
   @@index([staffNoteId])
+  @@index([managerNoteId])
   @@index([relationshipNoteId])
   @@index([companyAnnouncementId])
   @@index([teamExpenseId])
@@ -2004,4 +2009,24 @@ model ProfitDeduction {
   company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
 
   @@index([companyId])
+}
+
+// 管理メモ：本部の管理者・編集者とチームのマネージャーだけが見る・書く、会社内の情報共有（寮の情報・管理職のルールなど）。
+// スタッフ詳細の社内メモと同じく追記式で、同じタイトルのメモは1つの塊にまとめて時系列で見せる。
+// 固定（pinned）した塊・メモは一覧のいちばん上に出す（塊はどれか1件が固定なら固定）。
+// 以前の「管理者だけ」のお知らせ（CompanyAnnouncement.audience=MANAGERS）はここに移した。
+model ManagerNote {
+  id           String   @id @default(cuid())
+  companyId    String
+  title        String?
+  content      String
+  // 書いた人（退職などでユーザーが消えても残すので外部キーにしない）
+  authorUserId String?
+  pinned       Boolean  @default(false)
+  createdAt    DateTime @default(now())
+
+  company     Company          @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  attachments NoteAttachment[]
+
+  @@index([companyId, createdAt])
 }

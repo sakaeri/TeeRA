@@ -179,7 +179,8 @@ type PromoOrder = {
   shippingPostalCode: string | null;
 };
 
-type DashboardTab = "active" | "announcements" | "resolved" | "promoList" | "promoOrders";
+// 販促品のタブは中で「商品」（promoList）と「注文履歴」（promoOrders）を切り替える
+type DashboardTab = "active" | "announcements" | "managerNotes" | "promoList" | "promoOrders";
 
 type PopupKind = "shortage" | "unconfirmed" | "reports" | "contracts" | "paidLeave";
 
@@ -476,9 +477,12 @@ export function DashboardView({
   initialTeamFilter,
   initialGroupFilter,
   announcementsPanel,
+  managerNotesPanel,
 }: {
   // 「お知らせ」タブの中身（スタッフへのお知らせ）。出せない人にはタブ自体を出さない
   announcementsPanel?: ReactNode;
+  // 「管理メモ」タブの中身（本部・マネージャーだけ）。見られない人にはタブ自体を出さない
+  managerNotesPanel?: ReactNode;
   kpis: Kpis;
   autoTodos: AutoTodo[];
   openTodos: OpenTodo[];
@@ -603,6 +607,7 @@ export function DashboardView({
         onEditPromoItem={setEditingPromoItem}
         onAddPromoItem={() => setShowPromoModal(true)}
         announcementsPanel={announcementsPanel}
+        managerNotesPanel={managerNotesPanel}
       />
 
       {showPromoModal ? <PromoItemModal onClose={() => setShowPromoModal(false)} /> : null}
@@ -1647,9 +1652,11 @@ function TodoSection({
   onEditPromoItem,
   onAddPromoItem,
   announcementsPanel,
+  managerNotesPanel,
 }: {
   onAddPromoItem: () => void;
   announcementsPanel?: ReactNode;
+  managerNotesPanel?: ReactNode;
   tab: DashboardTab;
   setTab: (t: DashboardTab) => void;
   autoTodos: AutoTodo[];
@@ -1662,6 +1669,8 @@ function TodoSection({
 }) {
   const [pending, startTransition] = useTransition();
   const [expandedId, setExpandedId] = useState<string | null>(null);
+  // やることの下の「解決済み」（ふだんは畳んでおく）
+  const [showResolved, setShowResolved] = useState(false);
   // 振替の「キャンセル料を決める」を開いているシフト
   const [commentDraft, setCommentDraft] = useState("");
   const [orderFilter, setOrderFilter] = useState<"all" | "pending">("all");
@@ -1676,20 +1685,19 @@ function TodoSection({
 
   return (
     <section className="rounded-2xl border border-border bg-white/60 p-3 sm:p-6">
-      {/* スマホでも5つのタブが横にはみ出さないよう、均等割りにして文字を少し小さくする */}
+      {/* スマホでもタブが横にはみ出さないよう、均等割りにして文字を少し小さくする */}
       <div data-dashboard-tabs className="mb-3 flex border-b border-border sm:gap-1">
         {[
           { key: "active", label: "やること" },
           ...(announcementsPanel ? [{ key: "announcements", label: "お知らせ" }] : []),
-          { key: "resolved", label: "解決済み" },
+          ...(managerNotesPanel ? [{ key: "managerNotes", label: "管理メモ" }] : []),
           { key: "promoList", label: "販促品" },
-          { key: "promoOrders", label: "注文履歴" },
         ].map((t) => (
           <button
             key={t.key}
             type="button"
             onClick={() => setTab(t.key as DashboardTab)}
-            className={`min-w-0 flex-1 whitespace-nowrap border-b-2 px-0.5 py-2 text-[13px] font-semibold sm:flex-none sm:px-3 sm:text-sm ${tab === t.key ? "border-accent text-primary" : "border-transparent text-muted"}`}
+            className={`min-w-0 flex-1 whitespace-nowrap border-b-2 px-0.5 py-2 text-[13px] font-semibold sm:flex-none sm:px-3 sm:text-sm ${tab === t.key || (t.key === "promoList" && tab === "promoOrders") ? "border-accent text-primary" : "border-transparent text-muted"}`}
           >
             {t.label}
           </button>
@@ -1792,8 +1800,19 @@ function TodoSection({
         </ul>
       ) : null}
 
-      {tab === "resolved" ? (
-        <ul className="flex flex-col gap-2">
+      {tab === "active" && resolvedTodos.length > 0 ? (
+        <button
+          type="button"
+          onClick={() => setShowResolved((v) => !v)}
+          aria-expanded={showResolved}
+          className="mt-4 text-xs font-semibold text-muted hover:text-primary"
+          data-testid="toggle-resolved"
+        >
+          {showResolved ? "▲" : "▽"} 解決済みを{showResolved ? "隠す" : "表示"}（{resolvedTodos.length}件）
+        </button>
+      ) : null}
+      {tab === "active" && showResolved && resolvedTodos.length > 0 ? (
+        <ul className="mt-2 flex flex-col gap-2" data-testid="resolved-todos">
           {resolvedTodos.map((t) => (
             <li key={t.id} className="rounded-lg border border-border/60 p-3 text-sm">
               <div className="flex items-center justify-between">
@@ -1850,6 +1869,31 @@ function TodoSection({
       ) : null}
 
       {tab === "announcements" && announcementsPanel ? announcementsPanel : null}
+
+      {tab === "managerNotes" && managerNotesPanel ? managerNotesPanel : null}
+
+      {/* 販促品：「商品」と「注文履歴」を切り替える */}
+      {tab === "promoList" || tab === "promoOrders" ? (
+        <div className="mb-3 inline-flex rounded-lg border border-border p-0.5 text-xs" role="tablist" data-testid="promo-switch">
+          {(
+            [
+              ["promoList", "商品"],
+              ["promoOrders", "注文履歴"],
+            ] as const
+          ).map(([key, label]) => (
+            <button
+              key={key}
+              type="button"
+              role="tab"
+              aria-selected={tab === key}
+              onClick={() => setTab(key)}
+              className={`rounded-md px-3 py-1 font-semibold ${tab === key ? "bg-primary text-primary-foreground" : "text-muted"}`}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+      ) : null}
 
       {tab === "promoList" ? (
         <div>

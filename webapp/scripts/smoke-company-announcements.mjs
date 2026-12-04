@@ -110,12 +110,10 @@ try {
   log("お知らせのタブに説明文は出さない", !(await admin.locator("#announcements").innerText()).includes("スタッフに出したお知らせです"));
   await admin.getByRole("dialog", { name: "お知らせを作成" }).getByRole("button", { name: "閉じる" }).click();
   const tabLabels = await admin
-    .locator("section", { has: admin.getByRole("button", { name: "解決済み", exact: true }) })
-    .last()
-    .locator("> div").first()
+    .locator("[data-dashboard-tabs]")
     .getByRole("button")
     .allInnerTexts();
-  log("お知らせはダッシュボードのタブ（やること・お知らせ・解決済み・販促品・注文履歴）の2番目に並ぶ", tabLabels.join(",") === "やること,お知らせ,解決済み,販促品,注文履歴");
+  log("お知らせはダッシュボードのタブ（やること・お知らせ・管理メモ・販促品）の2番目に並ぶ", tabLabels.join(",") === "やること,お知らせ,管理メモ,販促品", tabLabels.join(","));
   await admin.getByRole("button", { name: "販促品", exact: true }).click();
   await admin.getByRole("button", { name: "＋販促品を登録" }).click();
   log("販促品のタブから販促品の登録画面が開く", await admin.getByRole("button", { name: /画像を添付（5枚/ }).isVisible());

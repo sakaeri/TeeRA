@@ -10,11 +10,15 @@ import { MAX_NOTE_TITLE_LENGTH } from "@/lib/noteAttachments";
 export type GroupableNote = {
   id: string;
   title: string | null;
+  // 固定（管理メモ）。固定した塊・メモはいちばん上に出す
+  pinned?: boolean;
   authorName: string;
   createdAt: string;
 };
 
 type Item<N> = { kind: "group"; title: string; notes: N[] } | { kind: "single"; note: N };
+
+const itemPinned = <N extends GroupableNote>(it: Item<N>) => (it.kind === "group" ? it.notes.some((n) => n.pinned) : Boolean(it.note.pinned));
 
 // notes は新しい順で渡される
 function groupNotes<N extends GroupableNote>(notes: N[]): Item<N>[] {
@@ -34,8 +38,9 @@ function groupNotes<N extends GroupableNote>(notes: N[]): Item<N>[] {
       items.push({ kind: "group", title: n.title, notes: list });
     }
   }
-  // 塊の中は古い順（上から読むと経緯が分かる）
-  return items.map((it) => (it.kind === "group" ? { ...it, notes: [...it.notes].reverse() } : it));
+  // 塊の中は古い順（上から読むと経緯が分かる）。固定したものはいちばん上（並びは保ったまま）
+  const ordered = items.map((it) => (it.kind === "group" ? { ...it, notes: [...it.notes].reverse() } : it));
+  return [...ordered.filter(itemPinned), ...ordered.filter((it) => !itemPinned(it))];
 }
 
 export function noteTitles(notes: GroupableNote[]): string[] {
@@ -74,6 +79,7 @@ export function GroupedNoteList<N extends GroupableNote>({
   onDelete,
   onSetTitle,
   onContinue,
+  onTogglePin,
 }: {
   notes: N[];
   renderBody: (note: N) => ReactNode;
@@ -81,6 +87,8 @@ export function GroupedNoteList<N extends GroupableNote>({
   onDelete: (note: N) => void;
   onSetTitle: (note: N, title: string | null) => void;
   onContinue: (title: string) => void;
+  // 渡したときだけ「固定」「固定を外す」を出す（塊は塊ごと、タイトルなしはその1件）
+  onTogglePin?: (note: N, pinned: boolean) => void;
 }) {
   const [closed, setClosed] = useState<Set<string>>(new Set());
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -136,6 +144,11 @@ export function GroupedNoteList<N extends GroupableNote>({
           {n.createdAt} {n.authorName}
         </span>
         <span className="flex items-center gap-3">
+          {onTogglePin && !n.title ? (
+            <button type="button" disabled={pending} onClick={() => onTogglePin(n, !n.pinned)} className="text-primary hover:underline disabled:opacity-60">
+              {n.pinned ? "固定を外す" : "固定"}
+            </button>
+          ) : null}
           <button
             type="button"
             onClick={() => {
@@ -170,12 +183,21 @@ export function GroupedNoteList<N extends GroupableNote>({
       <ul className="flex flex-col gap-2">
         {items.map((it) =>
           it.kind === "single" ? (
-            <li key={it.note.id} className="rounded-lg border border-border p-3 text-sm" data-testid="note-single">
+            <li
+              key={it.note.id}
+              className={`rounded-lg border p-3 text-sm ${it.note.pinned ? "border-accent" : "border-border"}`}
+              data-testid="note-single"
+            >
+              {it.note.pinned ? <PinnedBadge /> : null}
               {renderBody(it.note)}
               {footer(it.note)}
             </li>
           ) : (
-            <li key={`g:${it.title}`} className="rounded-lg border border-primary/40 text-sm" data-testid="note-group">
+            <li
+              key={`g:${it.title}`}
+              className={`rounded-lg border text-sm ${itemPinned(it) ? "border-accent" : "border-primary/40"}`}
+              data-testid="note-group"
+            >
               <button
                 type="button"
                 onClick={() => toggle(it.title)}
@@ -183,7 +205,8 @@ export function GroupedNoteList<N extends GroupableNote>({
                 aria-expanded={!closed.has(it.title)}
               >
                 <span className="min-w-0 truncate font-semibold text-primary">
-                  {closed.has(it.title) ? "▶" : "▼"} {it.title}
+                  {closed.has(it.title) ? "▶" : "▼"} {itemPinned(it) ? <PinnedBadge inline /> : null}
+                  {it.title}
                 </span>
                 <span className="shrink-0 text-xs text-muted">
                   {it.notes.length}件・最終 {it.notes[it.notes.length - 1].createdAt}
@@ -204,7 +227,17 @@ export function GroupedNoteList<N extends GroupableNote>({
                       </li>
                     ))}
                   </ol>
-                  <div className="border-t border-border/60 px-3 py-2 text-right">
+                  <div className="flex items-center justify-end gap-4 border-t border-border/60 px-3 py-2">
+                    {onTogglePin ? (
+                      <button
+                        type="button"
+                        disabled={pending}
+                        onClick={() => onTogglePin(it.notes[0], !itemPinned(it))}
+                        className="text-xs text-primary hover:underline disabled:opacity-60"
+                      >
+                        {itemPinned(it) ? "固定を外す" : "この塊を固定"}
+                      </button>
+                    ) : null}
                     <button
                       type="button"
                       onClick={() => onContinue(it.title)}
@@ -221,5 +254,16 @@ export function GroupedNoteList<N extends GroupableNote>({
         {notes.length === 0 ? <p className="py-6 text-center text-sm text-muted">メモはまだありません。</p> : null}
       </ul>
     </>
+  );
+}
+
+function PinnedBadge({ inline = false }: { inline?: boolean }) {
+  return (
+    <span
+      className={`${inline ? "mr-1" : "mb-1"} inline-block rounded-md bg-accent/15 px-1.5 py-0.5 text-[11px] font-semibold text-accent`}
+      data-testid="note-pinned"
+    >
+      📌 固定
+    </span>
   );
 }
