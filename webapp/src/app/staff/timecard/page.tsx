@@ -6,6 +6,11 @@ import { StaffTimecardView } from "@/components/staff/StaffTimecardView";
 import { prisma } from "@/lib/prisma";
 import { staffAllowanceContext } from "@/lib/domain/allowances";
 
+function formatJstMonthDayTime(date: Date) {
+  const jst = new Date(date.getTime() + 9 * 3600e3);
+  return `${jst.getUTCMonth() + 1}/${jst.getUTCDate()} ${jst.toISOString().slice(11, 16)}`;
+}
+
 function formatJstTime(date: Date) {
   return new Intl.DateTimeFormat("ja-JP", {
     hour: "2-digit",
@@ -99,6 +104,14 @@ export default async function StaffTimecardPage({ searchParams }: PageProps<"/st
           approvalStatus: s.workReport?.approvalStatus ?? null,
           monthlyApproval: isMonthlyApproval(s.companyRelationship),
           rejectionReason: s.workReport?.rejectionReason ?? null,
+          messages: (s.workReport?.messages ?? []).map((m) => ({
+            id: m.id,
+            author: m.author as "COMPANY" | "STAFF",
+            kind: m.kind,
+            body: m.body,
+            at: formatJstMonthDayTime(m.createdAt),
+            by: m.author === "COMPANY" ? s.company.name : null,
+          })),
           computedMinutes: s.workReport?.computedMinutes ?? 0,
           submittedAt: s.workReport?.submittedAt?.toISOString() ?? null,
           allowances: allowanceCtx.byShift.get(s.id) ?? [],

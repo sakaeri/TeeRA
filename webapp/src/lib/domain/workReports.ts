@@ -19,6 +19,44 @@ function withJstTime(reference: Date, hhmm: string): Date {
   return new Date(Date.UTC(jst.getUTCFullYear(), jst.getUTCMonth(), jst.getUTCDate(), h, m) - JST_OFFSET_MS);
 }
 
+// ---- 差し戻しのやりとり（WorkReportMessage） ----
+const OUTCOME_LABEL: Record<string, string> = { WORKED: "出勤", ABSENT: "欠勤", CANCELLED_BY_EMPLOYER: "勤務先キャンセル" };
+
+type ReportFacts = {
+  outcome: string;
+  clockIn: Date | null;
+  clockOut: Date | null;
+  breakMinutes: number;
+  taskName: string | null;
+  workplace?: string | null;
+};
+
+function clockLabel(d: Date | null) {
+  return d ? new Date(d.getTime() + JST_OFFSET_MS).toISOString().slice(11, 16) : "--:--";
+}
+
+// 何をどう変えたか（「業務内容：キャディ → 作業」など）を1行ずつ
+export function describeReportChanges(before: ReportFacts, after: ReportFacts): string[] {
+  const lines: string[] = [];
+  if (before.outcome !== after.outcome) lines.push(`結果：${OUTCOME_LABEL[before.outcome] ?? before.outcome} → ${OUTCOME_LABEL[after.outcome] ?? after.outcome}`);
+  if (after.outcome === "WORKED") {
+    const t0 = `${clockLabel(before.clockIn)}〜${clockLabel(before.clockOut)}`;
+    const t1 = `${clockLabel(after.clockIn)}〜${clockLabel(after.clockOut)}`;
+    if (before.outcome === "WORKED" && t0 !== t1) lines.push(`時間：${t0} → ${t1}`);
+    if (before.outcome === "WORKED" && before.breakMinutes !== after.breakMinutes) lines.push(`休憩：${before.breakMinutes}分 → ${after.breakMinutes}分`);
+  }
+  if ((before.taskName ?? "") !== (after.taskName ?? "")) lines.push(`業務内容：${before.taskName || "なし"} → ${after.taskName || "なし"}`);
+  if (after.workplace !== undefined && (before.workplace ?? "") !== (after.workplace ?? "")) lines.push(`勤務先：${before.workplace || "自社"} → ${after.workplace || "自社"}`);
+  return lines;
+}
+
+async function addReportMessage(
+  db: Tx | typeof prisma,
+  m: { workReportId: string; author: "COMPANY" | "STAFF"; kind: "REJECT" | "CORRECT" | "RESUBMIT" | "CONFIRM" | "DISPUTE"; body: string; userId?: string | null },
+) {
+  await db.workReportMessage.create({ data: { ...m, userId: m.userId ?? null } });
+}
+
 // Approval routing (permission-rules-memo.md, bugfixed in chat29): approver
 // company is derived from the shift's source. INHOUSE -> the shift's own
 // company. CLIENT -> the client company that placed the order, UNLESS that
@@ -226,9 +264,33 @@ export async function submitWorkReport(params: {
   const existing = await prisma.workReport.findUnique({ where: { shiftId: params.shiftId } });
   // 承認済みのものは本人からは直せない（直す場合は会社側の修正・差し戻しで）
   if (existing?.submittedAt && existing.approvalStatus === "APPROVED") throw new Error("already_approved");
+  // 差し戻されたものを出し直した時は、やりとりに「何を直したか」とコメントを残す
+  const resubmitting = Boolean(existing?.submittedAt && existing.approvalStatus === "REJECTED");
+  const noteResubmit = async (after: ReportFacts, shiftTaskName: string | null, workplace?: { from: string; to: string | null }) => {
+    if (!resubmitting || !existing) return;
+    const lines = describeReportChanges(
+      {
+        outcome: existing.outcome,
+        clockIn: existing.clockIn,
+        clockOut: existing.clockOut,
+        breakMinutes: existing.breakMinutes,
+        taskName: existing.taskName ?? shiftTaskName,
+        workplace: workplace ? workplace.from : undefined,
+      },
+      { ...after, taskName: after.taskName ?? shiftTaskName, workplace: workplace ? workplace.to : undefined },
+    );
+    const comment = params.comment?.trim();
+    const body = [lines.length > 0 ? `直して出し直しました。\n${lines.join("\n")}` : "出し直しました。", comment ? `コメント：${comment}` : null]
+      .filter(Boolean)
+      .join("\n");
+    await addReportMessage(prisma, { workReportId: existing.id, author: "STAFF", kind: "RESUBMIT", body, userId: params.staffUserId });
+  };
 
   if (params.outcome === "WORKED") {
-    const shift = await prisma.shift.findUniqueOrThrow({ where: { id: params.shiftId } });
+    const shift = await prisma.shift.findUniqueOrThrow({
+      where: { id: params.shiftId },
+      include: { companyRelationship: { select: { proxyName: true, clientCompany: { select: { name: true } } } } },
+    });
     // 提出し忘れた過去のシフトを後日まとめて報告する場合、出退勤ボタンを
     // 一度も押していない（=WorkReportがまだ無いか、clockIn/clockOutが
     // 未記録）ことがある。その場合の基準日は「今日」ではなくシフト自体の
@@ -285,7 +347,7 @@ export async function submitWorkReport(params: {
     // 出退勤ボタンを一度も押していない（=WorkReport行がまだ無い）状態から
     // 直接手入力で提出するケースがあるため、update前提だったここもupsertに
     // する（欠勤/キャンセルの分岐は元々upsertだった）。
-    return prisma.workReport.upsert({
+    const saved = await prisma.workReport.upsert({
       where: { shiftId: params.shiftId },
       create: {
         shiftId: params.shiftId,
@@ -314,9 +376,20 @@ export async function submitWorkReport(params: {
         ...(params.workplaceChangedFrom ? { workplaceChangedFrom: params.workplaceChangedFrom, workplaceChangedByStaff: true } : {}),
       },
     });
+    await noteResubmit(
+      { outcome: "WORKED", clockIn, clockOut, breakMinutes, taskName: params.taskName ?? existing?.taskName ?? null },
+      shift.taskName,
+      params.workplaceChangedFrom
+        ? {
+            from: params.workplaceChangedFrom,
+            to: shift.companyRelationship ? (shift.companyRelationship.clientCompany?.name ?? shift.companyRelationship.proxyName ?? "依頼主") : null,
+          }
+        : undefined,
+    );
+    return saved;
   }
 
-  return prisma.workReport.upsert({
+  const saved = await prisma.workReport.upsert({
     where: { shiftId: params.shiftId },
     create: {
       shiftId: params.shiftId,
@@ -334,6 +407,11 @@ export async function submitWorkReport(params: {
       submittedAt: new Date(),
     },
   });
+  if (resubmitting) {
+    const shift = await prisma.shift.findUnique({ where: { id: params.shiftId }, select: { taskName: true } });
+    await noteResubmit({ outcome: params.outcome, clockIn: null, clockOut: null, breakMinutes: 0, taskName: existing?.taskName ?? null }, shift?.taskName ?? null);
+  }
+  return saved;
 }
 
 // Mirrors resolveApproverCompanyId's branching as a WHERE clause instead of
@@ -372,7 +450,12 @@ export async function listOwnShiftsNeedingReport(staffUserId: string, companyIds
   // から消えてしまっていた。
   const today = new Date(`${todayJst()}T23:59:59.999Z`);
   const base = { staffUserId, companyId: { in: companyIds }, status: "CONFIRMED" as const, date: { lte: today } };
-  const include = { company: true, workReport: true, companyRelationship: { include: { clientCompany: true } } };
+  const include = {
+    company: true,
+    // 差し戻しのやりとり（スタッフの業務報告の画面にチャットのように出す）
+    workReport: { include: { messages: { orderBy: { createdAt: "asc" as const } } } },
+    companyRelationship: { include: { clientCompany: true } },
+  };
 
   // 未提出・要対応のものは件数で切らずに全部（以前は提出済みも含めた直近
   // 30件だけを読んでいたため、毎日勤務する人だと古い未提出が一覧から消え、
@@ -638,6 +721,7 @@ export async function rejectWorkReport(params: { workReportId: string; approverU
     },
   });
   if (result.count === 0) throw new Error("not_pending");
+  await addReportMessage(prisma, { workReportId: params.workReportId, author: "COMPANY", kind: "REJECT", body: params.reason, userId: params.approverUserId });
 }
 
 // 差し戻し時に企業が打刻・休憩時間を手修正する。企業は直接APPROVEDには
@@ -664,7 +748,7 @@ export async function correctAndReturnWorkReport(params: {
   // 実際に変えた項目（経緯に「勤務先を修正」などと正しく出すため）
   const before = await prisma.workReport.findUnique({
     where: { id: params.workReportId },
-    select: { clockIn: true, clockOut: true, breakMinutes: true, taskName: true, outcome: true },
+    select: { clockIn: true, clockOut: true, breakMinutes: true, taskName: true, outcome: true, shift: { select: { taskName: true } } },
   });
   const changed: string[] = [];
   const outcomeChanged = Boolean(before && params.outcome && params.outcome !== before.outcome);
@@ -700,6 +784,45 @@ export async function correctAndReturnWorkReport(params: {
     },
   });
   if (result.count === 0) throw new Error("not_pending");
+  // やりとりに「業務内容：キャディ → 作業」など、何をどう直したかを残す
+  if (before) {
+    let toWorkplace: string | null | undefined = undefined;
+    if (params.workplaceChange) {
+      const rel = params.workplaceChange.companyRelationshipId
+        ? await prisma.companyRelationship.findUnique({
+            where: { id: params.workplaceChange.companyRelationshipId },
+            select: { proxyName: true, clientCompany: { select: { name: true } } },
+          })
+        : null;
+      toWorkplace = rel ? (rel.clientCompany?.name ?? rel.proxyName ?? "依頼主") : null;
+    }
+    const outcome = params.outcome ?? before.outcome;
+    const lines = describeReportChanges(
+      {
+        outcome: before.outcome,
+        clockIn: before.clockIn,
+        clockOut: before.clockOut,
+        breakMinutes: before.breakMinutes,
+        taskName: before.taskName ?? before.shift.taskName,
+        workplace: params.workplaceChange ? params.workplaceChange.fromName : undefined,
+      },
+      {
+        outcome,
+        clockIn: params.clockIn,
+        clockOut: params.clockOut,
+        breakMinutes: params.breakMinutes,
+        taskName: params.taskName !== undefined ? (params.taskName ?? before.shift.taskName) : (before.taskName ?? before.shift.taskName),
+        workplace: toWorkplace,
+      },
+    );
+    await addReportMessage(prisma, {
+      workReportId: params.workReportId,
+      author: "COMPANY",
+      kind: "CORRECT",
+      body: lines.length > 0 ? `次のように直しました。確認してください。\n${lines.join("\n")}` : "内容を確認して直しました。確認してください。",
+      userId: params.correctedByUserId,
+    });
+  }
   if (params.workplaceChange) {
     await prisma.shift.update({
       where: { id: params.workplaceChange.shiftId },
@@ -730,6 +853,7 @@ export async function confirmCorrectedWorkReport(params: { workReportId: string;
     });
 
     if (result.count > 0) {
+      await addReportMessage(tx, { workReportId: report.id, author: "STAFF", kind: "CONFIRM", body: "これで合っています", userId: report.staffUserId });
       await awardApprovalPoints(tx, report);
       // 会社が「勤務先キャンセル」に直した時も、スタッフが報告した時と同じくキャンセル料を記録する（会社の確認待ち）
       await recordStaffReportedClientCancellation(tx, report);
@@ -751,6 +875,13 @@ export async function disputeCorrectedWorkReport(params: { workReportId: string;
     data: { approvalStatus: "REJECTED", rejectionReason: DISPUTED_CORRECTION_REASON },
   });
   if (result.count === 0) throw new Error("not_pending_confirmation");
+  await addReportMessage(prisma, {
+    workReportId: params.workReportId,
+    author: "STAFF",
+    kind: "DISPUTE",
+    body: "修正内容が違います（同意しませんでした）",
+    userId: params.staffUserId,
+  });
 }
 
 // シフト外の勤務（緊急で出勤した等、シフトが作られていないまま働いた日）の
@@ -859,11 +990,24 @@ export async function getWorkReportDetail(shiftId: string) {
     include: {
       staff: true,
       companyRelationship: { include: { clientCompany: true } },
-      workReport: { include: { approver: true, corrector: true } },
+      workReport: { include: { approver: true, corrector: true, messages: { orderBy: { createdAt: "asc" } } } },
       cancellation: { select: { feeAmount: true, feeReviewPending: true, source: true, note: true } },
     },
   });
   const r = shift.workReport;
+  // 差し戻しのやりとり（チャットのように出す）。書いた人の名前も付ける
+  const messageUserIds = [...new Set((r?.messages ?? []).map((m) => m.userId).filter((id): id is string => Boolean(id)))];
+  const messageUsers = messageUserIds.length
+    ? new Map((await prisma.user.findMany({ where: { id: { in: messageUserIds } }, select: { id: true, name: true } })).map((u) => [u.id, u.name]))
+    : new Map<string, string>();
+  const messages = (r?.messages ?? []).map((m) => ({
+    id: m.id,
+    author: m.author as "COMPANY" | "STAFF",
+    kind: m.kind,
+    body: m.body,
+    at: formatJstDateTime(m.createdAt),
+    by: (m.userId ? messageUsers.get(m.userId) : null) ?? (m.author === "STAFF" ? shift.staff.name : null),
+  }));
   const revoker = r?.approvalRevokedByUserId
     ? await prisma.user.findUnique({ where: { id: r.approvalRevokedByUserId }, select: { name: true } })
     : null;
@@ -962,6 +1106,7 @@ export async function getWorkReportDetail(shiftId: string) {
     // キャンセルの記録があるシフト：メモ（ここで書ける。キャンセル料・補償は請求書・給料明細を作る時に入れるか決める）
     cancellation: shift.cancellation ? { note: shift.cancellation.note ?? "" } : null,
     timeline,
+    messages,
     // 再提出されて承認待ちに戻った場合も、前回の差し戻し理由は参考に出す
     previousRejectionReason:
       submitted && r!.approvalStatus !== "REJECTED" && r!.rejectionReason

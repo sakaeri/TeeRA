@@ -1,5 +1,6 @@
 "use client";
 
+import { WorkReportThread } from "@/components/WorkReportThread";
 import { useEffect, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { getWorkReportDetailAction } from "@/app/company/actions";
@@ -310,6 +311,9 @@ export function WorkReportDetailModal({
               </div>
             ) : null}
 
+            {/* 差し戻しのやりとり（何と言って差し戻したか・何を直したか）。ふだんは畳んでおく */}
+            {mode !== "correct" ? <WorkReportThread messages={detail.messages} viewer="COMPANY" /> : null}
+
             {/* 承認待ち：ここから承認・差し戻し・時間の修正ができる */}
             {detail.approvalStatus === "PENDING" && detail.workReportId ? (
               <div className="flex flex-col gap-2" data-testid="report-approve-actions">
@@ -443,7 +447,7 @@ export function WorkReportDetailModal({
               )
             ) : null}
 
-            {detail.previousRejectionReason ? (
+            {detail.previousRejectionReason && detail.messages.length === 0 ? (
               <p className="whitespace-pre-wrap break-words rounded-lg bg-gray-50 px-2.5 py-1.5 text-xs text-muted">
                 前回の差戻し理由：{detail.previousRejectionReason}
               </p>

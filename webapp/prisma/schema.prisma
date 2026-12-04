@@ -1164,9 +1164,28 @@ model WorkReport {
   corrector User? @relation("WorkReportCorrector", fields: [correctedByUserId], references: [id])
 
   accountActionTokens AccountActionToken[]
+  messages            WorkReportMessage[]
 
   @@index([staffUserId])
   @@index([approvalStatus])
+}
+
+// 業務報告の差し戻しのやりとり（会社の差し戻し・修正、スタッフの再提出・確認）。
+// 差し戻しの理由などは業務報告に1つしか持てず、出し直すと前の理由がわからなくなるので、起きた順に残す
+model WorkReportMessage {
+  id           String   @id @default(cuid())
+  workReportId String
+  // COMPANY＝会社 / STAFF＝スタッフ
+  author       String
+  // REJECT＝差し戻し / CORRECT＝会社が直した / RESUBMIT＝スタッフが出し直した / CONFIRM＝これで合っています / DISPUTE＝修正内容が違う
+  kind         String
+  body         String
+  userId       String?
+  createdAt    DateTime @default(now())
+
+  workReport WorkReport @relation(fields: [workReportId], references: [id], onDelete: Cascade)
+
+  @@index([workReportId, createdAt])
 }
 
 // ---------------------------------------------------------------------------

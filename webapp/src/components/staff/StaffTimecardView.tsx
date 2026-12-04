@@ -13,6 +13,7 @@ import { isDone, type ShiftRow } from "@/lib/staffShiftStatus";
 import { AllowancePicker, missingAmounts, selectionFromAllowances, selectionToItems, type AllowanceSelection } from "@/components/AllowancePicker";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { todayJst } from "@/lib/date";
+import { WorkReportThread } from "@/components/WorkReportThread";
 import { UnscheduledReportButton, type UnscheduledCompanyOption } from "@/components/staff/UnscheduledReportForm";
 import { showToast } from "@/components/Toast";
 import { taskNamesForWorkplace } from "@/lib/workplaceTaskNames";
@@ -477,6 +478,11 @@ export function ShiftCard({
         <p className="mb-2 rounded-lg bg-rose-50 px-3 py-2 text-sm text-rose-800">
           差し戻し理由：{shift.rejectionReason}
         </p>
+      ) : null}
+      {shift.messages && shift.messages.length > 1 ? (
+        <div className="mb-2">
+          <WorkReportThread messages={shift.messages} viewer="STAFF" />
+        </div>
       ) : null}
 
       {shift.approvalStatus === "NEEDS_CONFIRMATION" ? (

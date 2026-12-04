@@ -22,6 +22,8 @@ export type ShiftRow = {
   outcome: string | null;
   approvalStatus: string | null;
   rejectionReason: string | null;
+  // 差し戻しのやりとり（会社の差し戻し・修正、自分の出し直し）
+  messages?: { id: string; author: "COMPANY" | "STAFF"; kind: string; body: string; at: string; by: string | null }[];
   computedMinutes: number;
   submittedAt: string | null;
   // 業務報告の承認を「月末にまとめて」にしている依頼主の分（承認待ちの表示を変える）
