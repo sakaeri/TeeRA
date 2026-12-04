@@ -781,16 +781,22 @@ export function ClientDetailPanel({
                       {data.placements
                         .filter((p) => p.active)
                         .map((p) => (
-                          <li key={p.staffUserId} className="flex items-center justify-between rounded-lg border border-border p-3 text-sm">
-                            <span>
+                          <li key={p.staffUserId} className="flex items-center justify-between gap-2 rounded-lg border border-border text-sm hover:border-primary">
+                            {/* 押すとスタッフ一覧のそのスタッフの詳細を開く */}
+                            <button
+                              type="button"
+                              onClick={() => onOpenStaff(p.staffUserId)}
+                              className="min-w-0 flex-1 p-3 text-left hover:text-primary"
+                              data-testid="placement-staff"
+                            >
                               {p.staffName}
                               <span className="ml-1 text-xs text-muted">（{p.startedAt}〜）</span>
-                            </span>
+                            </button>
                             <button
                               type="button"
                               disabled={pending}
                               onClick={() => setUnplaceConfirmTarget(p)}
-                              className="shrink-0 text-xs text-muted hover:text-red-600"
+                              className="shrink-0 p-3 text-xs text-muted hover:text-red-600"
                             >
                               配属解除
                             </button>
@@ -814,8 +820,14 @@ export function ClientDetailPanel({
                         {data.placements
                           .filter((p) => !p.active)
                           .map((p) => (
-                            <li key={`${p.staffUserId}-${p.endedAt}`} className="rounded-lg border border-border bg-background/40 p-3 text-xs text-muted">
-                              {p.staffName}（{p.startedAt}〜{p.endedAt}・配属解除）
+                            <li key={`${p.staffUserId}-${p.endedAt}`}>
+                              <button
+                                type="button"
+                                onClick={() => onOpenStaff(p.staffUserId)}
+                                className="w-full rounded-lg border border-border bg-background/40 p-3 text-left text-xs text-muted hover:border-primary hover:text-primary"
+                              >
+                                {p.staffName}（{p.startedAt}〜{p.endedAt}・配属解除）
+                              </button>
                             </li>
                           ))}
                       </ul>
