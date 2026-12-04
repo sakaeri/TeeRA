@@ -24,6 +24,7 @@ import {
   restoreExcludedLineKey,
   updatePaidLeave,
   setSalarySlipPaymentDay,
+  setSalarySlipIssueDate,
   setSalarySlipNote,
   issueSalarySlip,
   reopenSalarySlip,
@@ -96,6 +97,12 @@ export async function updateDeductionsAction(salarySlipId: string, deductions: D
   revalidatePath("/company/payroll");
 }
 
+export async function setSalarySlipIssueDateAction(salarySlipId: string, issueDate: string) {
+  await assertAccess(salarySlipId);
+  await setSalarySlipIssueDate(salarySlipId, issueDate);
+  revalidatePath("/company/payroll");
+}
+
 export async function setSalarySlipPaymentDayAction(salarySlipId: string, paymentDay: string) {
   await assertAccess(salarySlipId);
   await setSalarySlipPaymentDay(salarySlipId, paymentDay);
@@ -133,9 +140,9 @@ export async function updatePaidLeaveAction(
 export async function issueSalarySlipAction(salarySlipId: string) {
   const { userId } = await requireCompanyAdminOrEditor();
   await assertAccess(salarySlipId);
-  const issue = await issueSalarySlip({ salarySlipId, issuedByUserId: userId });
+  await issueSalarySlip({ salarySlipId, issuedByUserId: userId });
   // スタッフのアプリの「給料明細」に届いたことを知らせる（送れなくても発行は成立させる）
-  await notifyStaffPayslipIssued(issue.salarySlipId).catch((err) => console.error("[notify] payslip issued failed", err));
+  await notifyStaffPayslipIssued(salarySlipId).catch((err) => console.error("[notify] payslip issued failed", err));
   revalidatePath("/company/payroll");
 }
 
@@ -144,6 +151,7 @@ export async function issueSalarySlipAction(salarySlipId: string) {
 // 過去の発行履歴で見ているため、reopenでは変わらない）。
 // 一度も発行していない下書きを消す
 export async function deleteDraftSalarySlipAction(salarySlipId: string) {
+  await requireCompanyAdminOrEditor();
   await assertAccess(salarySlipId);
   await deleteDraftSalarySlip(salarySlipId);
   revalidatePath("/company/payroll");

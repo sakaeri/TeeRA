@@ -17,7 +17,7 @@ export async function GET(request: Request, { params }: RouteContext<"/api/salar
 
   const slip = await prisma.salarySlip.findUnique({
     where: { id },
-    include: { lines: { orderBy: { sortOrder: "asc" } }, staff: true, company: true },
+    include: { lines: { orderBy: [{ sortOrder: "asc" }, { id: "asc" }] }, staff: true, company: true },
   });
   if (!slip) return new Response("not found", { status: 404 });
 
@@ -95,7 +95,7 @@ export async function GET(request: Request, { params }: RouteContext<"/api/salar
       staffName: slip.staff.name,
       targetMonth: slip.targetMonth,
       periodRangeLabel: (await payrollPeriod(slip.companyId, slip.targetMonth)).rangeLabel,
-      issuedAt: todayJst(),
+      issuedAt: slip.issueDate && /^\d{4}-\d{2}-\d{2}$/.test(slip.issueDate) ? slip.issueDate : todayJst(),
       paymentDay: slip.paymentDay,
       note: slip.note,
       isContractor: employmentType === "CONTRACTOR",

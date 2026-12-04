@@ -11,6 +11,7 @@ import { isWeekendOrHoliday } from "@/lib/holidays";
 import { recordPaidLeaveUsageDelta } from "@/lib/domain/paidLeave";
 import { hasRemainingPdfQuota } from "@/lib/domain/plans";
 import type { EmploymentType } from "@/generated/prisma/enums";
+import type { Prisma } from "@/generated/prisma/client";
 
 const FIXED_DEDUCTION_LABELS = ["社会保険料", "厚生年金", "雇用保険料", "所得税", "市県民税"];
 // 業務委託（支払明細書）は社会保険・雇用保険の対象外なので、源泉徴収だけを初期項目にする
@@ -747,6 +748,7 @@ export async function regenerateShiftLines(params: { companyId: string; staffUse
       if (autoLine) await tx.salarySlipLine.delete({ where: { id: autoLine.id } });
     } else if (autoLine) {
       if (!autoLine.isManuallyEdited && autoLine.rate !== monthly.amount) {
+        await renameLineOrderKey(tx, slip.id, salarySlipPdfLineKey(autoLine), salarySlipPdfLineKey({ description: autoLine.description, rate: monthly.amount }));
         await tx.salarySlipLine.update({ where: { id: autoLine.id }, data: { hours: 1, rate: monthly.amount, amount: monthly.amount } });
       }
     } else {
@@ -872,7 +874,7 @@ async function findPreviousSalarySlip(params: { companyId: string; staffUserId: 
         targetMonth: previousTargetMonth(params.targetMonth),
       },
     },
-    include: { lines: { where: { kind: "CUSTOM", autoKey: null }, orderBy: { sortOrder: "asc" } } },
+    include: { lines: { where: { kind: "CUSTOM", autoKey: null }, orderBy: [{ sortOrder: "asc" }, { id: "asc" }] } },
   });
 }
 
@@ -890,13 +892,15 @@ async function carryOverCustomLines(
   if (lines.length === 0) return;
 
   await prisma.salarySlipLine.createMany({
-    data: lines.map((l) => ({
+    // 前の月と同じ順番で並ぶように、順番も入れておく
+    data: lines.map((l, i) => ({
       salarySlipId,
       kind: "CUSTOM" as const,
       description: l.description,
       hours: l.hours,
       rate: l.rate,
       amount: l.amount,
+      sortOrder: i,
     })),
   });
 }
@@ -957,7 +961,7 @@ export async function getOrCreateSalarySlip(params: {
   const { unresolved, invoicedCount } = await regenerateShiftLines(params);
   const full = await prisma.salarySlip.findUniqueOrThrow({
     where: { id: slip.id },
-    include: { lines: { orderBy: { sortOrder: "asc" } } },
+    include: { lines: { orderBy: [{ sortOrder: "asc" }, { id: "asc" }] } },
   });
   return { ...full, unresolved, invoicedCount };
 }
@@ -984,10 +988,25 @@ export async function updateLine(lineId: string, changes: { hours?: number; rate
   const line = await prisma.salarySlipLine.findUniqueOrThrow({ where: { id: lineId } });
   const hours = changes.hours ?? line.hours;
   const rate = changes.rate ?? line.rate;
-  return prisma.salarySlipLine.update({
-    where: { id: lineId },
-    data: { hours, rate, amount: Math.round(hours * rate), isManuallyEdited: true },
+  return prisma.$transaction(async (tx) => {
+    // 手で足した行は単価が並び順の目印に入っているので、単価を直しても▲▼で決めた位置から動かないよう目印も直す
+    if (line.kind !== "SHIFT" && rate !== line.rate) {
+      await renameLineOrderKey(tx, line.salarySlipId, salarySlipPdfLineKey(line), salarySlipPdfLineKey({ description: line.description, rate }));
+    }
+    return tx.salarySlipLine.update({
+      where: { id: lineId },
+      data: { hours, rate, amount: Math.round(hours * rate), isManuallyEdited: true },
+    });
   });
+}
+
+// 並び順（lineOrder）の目印を付け替える
+async function renameLineOrderKey(tx: Prisma.TransactionClient, salarySlipId: string, from: string, to: string) {
+  if (from === to) return;
+  const slip = await tx.salarySlip.findUniqueOrThrow({ where: { id: salarySlipId }, select: { lineOrder: true } });
+  const order = Array.isArray(slip.lineOrder) ? slip.lineOrder.filter((k): k is string => typeof k === "string") : [];
+  if (!order.includes(from) || order.includes(to)) return;
+  await tx.salarySlip.update({ where: { id: salarySlipId }, data: { lineOrder: order.map((k) => (k === from ? to : k)) } });
 }
 
 // SHIFT行を削除した場合、そのshiftIdをexcludedShiftIdsに記録しておかないと、
@@ -1073,6 +1092,11 @@ export async function setSalarySlipShowWorkplace(salarySlipId: string, showWorkp
   return prisma.salarySlip.update({ where: { id: salarySlipId }, data: { showWorkplace } });
 }
 
+export async function setSalarySlipIssueDate(salarySlipId: string, issueDate: string) {
+  const value = /^\d{4}-\d{2}-\d{2}$/.test(issueDate) ? issueDate : null;
+  return prisma.salarySlip.updateMany({ where: { id: salarySlipId, status: "DRAFT" }, data: { issueDate: value } });
+}
+
 export async function setSalarySlipPaymentDay(salarySlipId: string, paymentDay: string) {
   return prisma.salarySlip.update({ where: { id: salarySlipId }, data: { paymentDay: paymentDay || null } });
 }
@@ -1133,7 +1157,7 @@ export async function reopenSalarySlip(salarySlipId: string) {
 export async function issueSalarySlip(params: { salarySlipId: string; issuedByUserId: string }) {
   const slip = await prisma.salarySlip.findUniqueOrThrow({
     where: { id: params.salarySlipId },
-    include: { lines: true, staff: true, issues: true },
+    include: { lines: { orderBy: [{ sortOrder: "asc" }, { id: "asc" }] }, staff: true, issues: true },
   });
 
   const alreadyIssuedThisMonth = slip.issues.length > 0;
@@ -1170,6 +1194,8 @@ export async function issueSalarySlip(params: { salarySlipId: string; issuedByUs
     return tx.salarySlipIssue.create({
       data: {
         salarySlipId: slip.id,
+        companyId: slip.companyId,
+        targetMonth: slip.targetMonth,
         chargedTee,
         countsAgainstQuota,
         snapshot: {
@@ -1188,7 +1214,8 @@ export async function issueSalarySlip(params: { salarySlipId: string; issuedByUs
           paidLeaveDailyRate: slip.paidLeaveDailyRate,
           paidLeaveConfigured,
           ...totals,
-          issuedAt: new Date().toISOString(),
+          // 発行日を手で入れていればその日、無ければ発行した日
+          issuedAt: slip.issueDate && /^\d{4}-\d{2}-\d{2}$/.test(slip.issueDate) ? slip.issueDate : new Date().toISOString(),
         },
       },
     });
@@ -1202,7 +1229,7 @@ export function getTotals(slip: { lines: { amount: number }[]; deductions: unkno
 export async function listSalarySlipsForCompany(companyId: string, targetMonth: string) {
   return prisma.salarySlip.findMany({
     where: { companyId, targetMonth },
-    include: { staff: true, lines: true, issues: true },
+    include: { staff: true, lines: { orderBy: [{ sortOrder: "asc" }, { id: "asc" }] }, issues: true },
     orderBy: { createdAt: "asc" },
   });
 }
@@ -1275,10 +1302,12 @@ export async function restoreExcludedSalaryShift(salarySlipId: string, shiftId: 
   });
 }
 
-// 一度も発行していない給料明細の下書きを消す（手で足した行・控除・メモも消える。勤務の行は開き直せば作り直される）
+// 給料明細の下書きを消す（手で足した行・控除・メモも消える。勤務の行は開き直せば作り直される）。
+// 発行してから「内容を修正する」で下書きに戻したものも消せる。発行したPDFはスタッフからも見えなくなる
+// （発行の記録は無料枠・Teeの数え方に使うので、明細から切り離して残す）
 export async function deleteDraftSalarySlip(salarySlipId: string) {
-  const slip = await prisma.salarySlip.findUniqueOrThrow({ where: { id: salarySlipId }, include: { _count: { select: { issues: true } } } });
-  if (slip.status !== "DRAFT" || slip._count.issues > 0) throw new Error("not_deletable");
+  const slip = await prisma.salarySlip.findUniqueOrThrow({ where: { id: salarySlipId } });
+  if (slip.status !== "DRAFT") throw new Error("not_deletable");
   await prisma.salarySlip.delete({ where: { id: slip.id } });
 }
 

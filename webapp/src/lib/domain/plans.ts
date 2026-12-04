@@ -40,7 +40,9 @@ export const PLAN_PDF_QUOTA: Record<PlanTier, number> = {
 async function countPdfQuotaUsed(tx: Tx | typeof prisma, companyId: string, targetMonth: string): Promise<number> {
   const [slipCount, invoiceCount, staffInvoiceCount] = await Promise.all([
     tx.salarySlipIssue.count({
-      where: { countsAgainstQuota: true, salarySlip: { companyId, targetMonth } },
+      // 明細を削除した発行分も数える（会社・対象月は発行の記録に持っている）
+      // （会社・対象月を持っていない古い記録は、明細の会社・対象月で数える）
+      where: { countsAgainstQuota: true, OR: [{ companyId, targetMonth }, { companyId: null, salarySlip: { companyId, targetMonth } }] },
     }),
     tx.invoiceIssue.count({
       where: { countsAgainstQuota: true, invoice: { issuingCompanyId: companyId, periodLabel: targetMonth } },
