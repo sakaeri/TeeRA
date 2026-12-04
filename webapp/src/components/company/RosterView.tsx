@@ -617,6 +617,8 @@ export function RosterView({
           onOpenStaff={(userId) => {
             setSelectedRelationshipId(null);
             setSelectedRelationshipKind(null);
+            // 後ろの一覧もスタッフ一覧に切り替えて、そのスタッフの詳細を開く
+            setTab("staff");
             setSelectedStaffId(userId);
           }}
           onClose={() => {
