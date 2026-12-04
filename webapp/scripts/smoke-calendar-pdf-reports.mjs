@@ -97,6 +97,17 @@ try {
   const feeShift = shift(cancelFee, `${lastMonth}-12`, false);
   psql(`update "Shift" set status='CANCELLED' where id='${feeShift}';`);
   psql(`insert into "ShiftCancellation" (id, "shiftId", "cancelledByCompanyId", source, "feeAmount") values (gen_random_uuid()::text, '${feeShift}', '${companyId}', 'CLIENT_APP', 3000);`);
+  // 請求書にキャンセル料の行が入っている取消だけが載る（行は請求書で入れた時にできる）
+  {
+    const relId = psql(`with ins as (insert into "CompanyRelationship" (id, "ownerCompanyId", "agencyCompanyId", "proxyName", status, "createdAt") values (gen_random_uuid()::text, '${companyId}', '${companyId}', '実績表の請求先', 'ACTIVE', now()) returning id) select id from ins;`);
+    const invoiceId = psql(`with ins as (insert into "Invoice" (id, "issuingCompanyId", "companyRelationshipId", "periodLabel", "updatedAt") values (gen_random_uuid()::text, '${companyId}', '${relId}', '${lastMonth}', now()) returning id) select id from ins;`);
+    psql(`insert into "InvoiceLine" (id, "invoiceId", "shiftId", "staffName", description, hours, rate, amount, "taxRatePercent") values (gen_random_uuid()::text, '${invoiceId}', '${feeShift}', '料金五郎', 'キャンセル料', 1, 3000, 3000, 10);`);
+  }
+  // キャンセル料の額は入っている（「請求書に入れる」の後）が、請求書で✕で外した取消は載せない
+  const removedFee = staff("外した七郎");
+  const removedShift = shift(removedFee, `${lastMonth}-14`, false);
+  psql(`update "Shift" set status='CANCELLED' where id='${removedShift}';`);
+  psql(`insert into "ShiftCancellation" (id, "shiftId", "cancelledByCompanyId", source, "feeAmount") values (gen_random_uuid()::text, '${removedShift}', '${companyId}', 'CLIENT_APP', 3000);`);
   // キャンセル料の目安は入っているが、まだ請求書に入れていない取消は実績表に載せない
   const pendingFee = staff("未請求六郎");
   const pendingShift = shift(pendingFee, `${lastMonth}-13`, false);
@@ -112,6 +123,7 @@ try {
   }
   log("実績表にキャンセル料のある取消が載る", actual.includes("料金五郎") && actual.includes("キャンセル") && !actual.includes("取消（キャンセル料あり）"));
   log("請求書に入れていないキャンセル料の取消は実績表に載らない", !actual.includes("未請求六郎"));
+  log("請求書で✕で外したキャンセルは実績表に載らない", !actual.includes("外した七郎"));
   log(
     "実績表に欠勤・料金なしの取消・未報告は載らない",
     !actual.includes("欠勤花子") && !actual.includes("取消次郎") && !actual.includes("未報告三郎") && !actual.includes("未報告未定子"),

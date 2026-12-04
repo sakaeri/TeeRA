@@ -86,10 +86,19 @@ export async function workRecordRows(shifts: WorkRecordShift[]) {
 }
 
 // 請求の対象になる実績（承認済みの出勤と、キャンセル料を請求書に入れた取消）だけを残す。
-// キャンセル料は規定から目安の額が入るが、請求書の「この月のキャンセル」で「請求書に入れる」まで（feeReviewPending）は載せない
-export function isBillableWorkRecord(s: WorkRecordShift) {
-  if (isCancelled(s)) return (s.cancellation?.feeAmount ?? 0) > 0 && !s.cancellation?.feeReviewPending;
+// キャンセルは請求書にキャンセル料の行が実際にあるものだけ（「請求書に入れる」前・請求書で✕で外したもの・
+// 古いデータで額だけ入っているものは載せない）。invoicedShiftIds は請求書の行があるシフトのID
+export function isBillableWorkRecord(s: WorkRecordShift & { id: string }, invoicedShiftIds: Set<string>) {
+  if (isCancelled(s)) return invoicedShiftIds.has(s.id) && (s.cancellation?.feeAmount ?? 0) > 0 && !s.cancellation?.feeReviewPending;
   return s.workReport?.outcome === "WORKED" && s.workReport.approvalStatus === "APPROVED";
+}
+
+// 取消のシフトのうち、請求書にキャンセル料の行が入っているもの
+export async function invoicedCancellationShiftIds(shifts: (WorkRecordShift & { id: string })[]) {
+  const ids = shifts.filter(isCancelled).map((s) => s.id);
+  if (ids.length === 0) return new Set<string>();
+  const lines = await prisma.invoiceLine.findMany({ where: { shiftId: { in: ids } }, select: { shiftId: true } });
+  return new Set(lines.map((l) => l.shiftId).filter((id): id is string => Boolean(id)));
 }
 
 // 請求書に載ったシフトの実績表（請求書の明細と中身が必ず合うよう、明細のシフトだけを出す）
