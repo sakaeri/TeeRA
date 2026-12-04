@@ -147,10 +147,10 @@ export function CompanyReportEntryForm({ shiftId, staffIsProxy, onDone }: { shif
   if (!opts) return <p className="text-xs text-muted">{error ?? "読み込み中…"}</p>;
   return (
     <div className="flex flex-col gap-2.5 rounded-xl border border-primary/30 bg-white p-3" data-testid="company-entry-form">
-      <p className="text-xs text-muted">
-        スタッフの代わりに入力します。社内・仮の依頼主の勤務はそのまま承認済みになり、依頼主がアカウントを持っている勤務先は依頼主の承認待ちになります。承認済みになると給料明細・請求書に入ります。
+      <ApprovalInfo>
+        スタッフの代わりに入力します。
         {staffIsProxy ? "" : "スタッフにはお知らせが届きます。"}
-      </p>
+      </ApprovalInfo>
       <div className="flex gap-1.5 text-xs" role="radiogroup" aria-label="結果">
         {(
           [
@@ -252,7 +252,7 @@ export function BulkCompanyEntryModal({ days, onClose, onDone }: { days: Unsubmi
           <h3 className="font-serif-jp text-lg font-bold text-primary">未提出の勤務をまとめて入力</h3>
           <button type="button" onClick={onClose} aria-label="閉じる" className="text-muted hover:text-primary">✕</button>
         </div>
-        <p className="mb-3 text-xs text-muted">✅を付けた勤務を「出勤」として入力します。社内・仮の依頼主の勤務はそのまま承認済みになり、依頼主がアカウントを持っている勤務先は依頼主の承認待ちになります。時刻はシフトの予定時刻を入れてあります。違う日だけ直してください。</p>
+        <ApprovalInfo className="mb-3">✅を付けた勤務を「出勤」として入力します。時刻はシフトの予定時刻を入れてあります。違う日だけ直してください。</ApprovalInfo>
         {result ? <p className="mb-3 rounded-lg bg-emerald-50 px-3 py-2 text-xs text-emerald-900" data-testid="bulk-entry-result">{result}</p> : null}
         {rows.length === 0 ? (
           <p className="py-4 text-center text-sm text-muted">未提出の勤務はありません。</p>
@@ -280,6 +280,32 @@ export function BulkCompanyEntryModal({ days, onClose, onDone }: { days: Unsubmi
           </button>
         ) : null}
       </div>
+    </div>
+  );
+}
+
+// 説明文の後ろの「i」。押すと、入れた勤務が承認済みになるか依頼主の承認待ちになるかの説明を開く
+function ApprovalInfo({ children, className = "" }: { children: React.ReactNode; className?: string }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <div className={`text-xs text-muted ${className}`}>
+      <p>
+        {children}
+        <button
+          type="button"
+          aria-label="承認について"
+          aria-expanded={open}
+          onClick={() => setOpen((v) => !v)}
+          className="ml-1 inline-flex h-4 w-4 items-center justify-center rounded-full border border-muted align-[-2px] text-[10px] font-bold leading-none text-muted hover:border-primary hover:text-primary"
+        >
+          i
+        </button>
+      </p>
+      {open ? (
+        <p className="mt-1.5 rounded-lg bg-primary/5 px-3 py-2 text-foreground" data-testid="approval-info">
+          社内・仮の依頼主の勤務はそのまま承認済みになり、依頼主がアカウントを持っている勤務先は依頼主の承認待ちになります。承認済みになると給料明細・請求書に入ります。
+        </p>
+      ) : null}
     </div>
   );
 }
@@ -357,7 +383,7 @@ export function PastWorkModal({ staffUserId, onClose, onDone }: { staffUserId: s
           <h3 className="font-serif-jp text-lg font-bold text-primary">過去の勤務を追加</h3>
           <button type="button" onClick={onClose} aria-label="閉じる" className="text-muted hover:text-primary">✕</button>
         </div>
-        <p className="mb-3 text-xs text-muted">シフトが無い日の勤務を追加します。選んだ日すべてに同じ勤務先・時刻で入ります。社内・仮の依頼主の勤務はそのまま承認済みになり、依頼主がアカウントを持っている勤務先は依頼主の承認待ちになります。日によって時刻が違う時は、追加した後にその日だけ直してください。</p>
+        <ApprovalInfo className="mb-3">シフトが無い日の勤務を追加します。選んだ日すべてに同じ勤務先・時刻で入ります。日によって時刻が違う時は、追加した後にその日だけ直してください。</ApprovalInfo>
         {!opts ? (
           <p className="py-4 text-center text-sm text-muted">読み込み中…</p>
         ) : (

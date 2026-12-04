@@ -96,6 +96,11 @@ try {
   const past = page.getByTestId("past-work-modal");
   await past.waitFor();
   await past.getByTestId("past-work-workplace").waitFor();
+  // 承認の説明は「i」を押した時だけ出す
+  log("承認の説明は最初は閉じている", (await past.getByTestId("approval-info").count()) === 0);
+  await past.getByRole("button", { name: "承認について" }).click();
+  log("「i」を押すと承認の説明が出る", (await past.getByTestId("approval-info").innerText()).includes("依頼主の承認待ち"));
+  await page.screenshot({ path: process.env.SHOT_PATH ?? "/tmp/past-work-info.png" });
   const firstOption = await past.getByTestId("past-work-workplace").locator("option").first().innerText();
   log("勤務先は配属されているものが一番上に並び、最初から選ばれている", firstOption === "配属ゴルフ場" && (await past.getByTestId("past-work-workplace").inputValue()) === placedRel);
   // 日付はカレンダーで複数選べる（今日と、同じ月なら昨日）
