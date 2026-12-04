@@ -15,7 +15,7 @@ const NAV = [
     href: "/company/payroll",
     label: "給料明細/請求書",
     mobileLabel: "給与/請求",
-    matchPrefixes: ["/company/payroll", "/company/invoices"],
+    matchPrefixes: ["/company/payroll", "/company/invoices", "/company/finance"],
   },
   { href: "/company/settings", label: "設定", mobileLabel: "設定" },
 ];

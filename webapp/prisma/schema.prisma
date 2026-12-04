@@ -184,6 +184,7 @@ model Company {
 
   @@index([name])
   shiftDeletionLogs ShiftDeletionLog[]
+  teamExpenses      TeamExpense[]
 }
 
 model Team {
@@ -210,6 +211,7 @@ model Team {
   clientLinks        TeamClientRelationship[]
   teeLedgerEntries   TeeLedgerEntry[]
   announcements      CompanyAnnouncement[]
+  expenses           TeamExpense[]
 
   @@index([companyId])
 }
@@ -374,6 +376,8 @@ model NoteAttachment {
   relationshipNoteId    String?
   // 会社からスタッフへのお知らせの添付
   companyAnnouncementId String?
+  // 収支の「その他の経費」の写真（領収書など）
+  teamExpenseId         String?
   url                   String
   fileName              String
   contentType           String
@@ -383,10 +387,12 @@ model NoteAttachment {
   staffNote           StaffNote?           @relation(fields: [staffNoteId], references: [id], onDelete: Cascade)
   relationshipNote    RelationshipNote?    @relation(fields: [relationshipNoteId], references: [id], onDelete: Cascade)
   companyAnnouncement CompanyAnnouncement? @relation(fields: [companyAnnouncementId], references: [id], onDelete: Cascade)
+  teamExpense         TeamExpense?         @relation(fields: [teamExpenseId], references: [id], onDelete: Cascade)
 
   @@index([staffNoteId])
   @@index([relationshipNoteId])
   @@index([companyAnnouncementId])
+  @@index([teamExpenseId])
 }
 
 enum TeamRole {
@@ -1890,3 +1896,24 @@ model ShiftDeletionLog {
   @@index([companyId, shiftDate])
 }
 
+
+// 収支の「その他の経費」（人件費以外：備品・交通費・本部の費用など）。手で入れる。
+// teamIdがnullなら本部（チームなし）の経費
+model TeamExpense {
+  id              String   @id @default(cuid())
+  companyId       String
+  teamId          String?
+  date            DateTime @db.Date
+  name            String
+  amount          Int
+  memo            String?
+  createdByUserId String?
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  company     Company          @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  team        Team?            @relation(fields: [teamId], references: [id], onDelete: SetNull)
+  attachments NoteAttachment[]
+
+  @@index([companyId, date])
+}
