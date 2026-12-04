@@ -9,7 +9,7 @@ import {
 import { NoteAttachmentList, NoteAttachmentPicker } from "@/components/NoteAttachments";
 import type { NoteAttachmentInput, NoteAttachmentView } from "@/lib/noteAttachments";
 
-type Audience = "ALL" | "OWN" | "TEAMS" | "INDIVIDUAL";
+type Audience = "ALL" | "OWN" | "TEAMS" | "INDIVIDUAL" | "MANAGERS";
 
 type Announcement = {
   id: string;
@@ -18,6 +18,8 @@ type Announcement = {
   audienceLabel: string;
   createdAt: string;
   edited: boolean;
+  pinned: boolean;
+  canEdit: boolean;
   attachments: (NoteAttachmentInput & { view: NoteAttachmentView })[];
 };
 
@@ -27,7 +29,9 @@ function formatDate(iso: string) {
 }
 
 // ダッシュボードの「スタッフへのお知らせ」。出したお知らせはスタッフの「お知らせ」に溜まり、
-// 出すと必ずプッシュ通知が届く。出した後もタイトル・本文・添付は直せる（宛先は変えない）。
+// 出すと必ずプッシュ通知が届く。出した後もタイトル・本文・添付・固定は直せる（宛先は変えない）。
+// 「固定して残す」にすると一覧のいちばん上に出し続ける（年末調整の案内・管理職のルールなどの資料）。
+// 宛先「管理者だけ」は本部の管理者・編集者とマネージャーが、この一覧で読む。
 export function CompanyAnnouncementsCard({
   announcements,
   teams,
@@ -104,7 +108,7 @@ export function CompanyAnnouncementsCard({
           {announcements.map((a) => {
             const isOpen = openId === a.id;
             return (
-            <li key={a.id} className="rounded-xl border border-border bg-white text-sm">
+            <li key={a.id} className={`rounded-xl border bg-white text-sm ${a.pinned ? "border-accent" : "border-border"}`}>
               {/* 一覧はタイトルと日付・宛先だけ。押すと本文と添付が開く。編集・削除は鉛筆から */}
               <div className="flex items-start gap-2 px-3 py-2.5">
                 <button
@@ -113,13 +117,19 @@ export function CompanyAnnouncementsCard({
                   aria-expanded={isOpen}
                   className="min-w-0 flex-1 text-left"
                 >
-                  <p className="font-semibold">{a.title}</p>
+                  <p className="font-semibold">
+                    {a.pinned ? (
+                      <span className="mr-1.5 rounded bg-accent/15 px-1.5 py-0.5 text-[10px] font-semibold text-primary">📌 固定</span>
+                    ) : null}
+                    {a.title}
+                  </p>
                   <p className="mt-0.5 text-xs text-muted">
                     {formatDate(a.createdAt)} ／ {a.audienceLabel}
                     {a.edited ? "（編集済み）" : ""}
                     {a.attachments.length > 0 ? ` ／ 添付${a.attachments.length}件` : ""}
                   </p>
                 </button>
+                {a.canEdit ? (
                 <button
                   type="button"
                   onClick={() => setEditing(a)}
@@ -130,6 +140,7 @@ export function CompanyAnnouncementsCard({
                     <path d="M13.5 3.5l3 3L7 16H4v-3l9.5-9.5z" stroke="currentColor" strokeWidth="1.6" strokeLinejoin="round" />
                   </svg>
                 </button>
+                ) : null}
               </div>
               {isOpen ? (
                 <div className="border-t border-border/60 px-3 pb-3 pt-2">
@@ -152,7 +163,7 @@ export function CompanyAnnouncementsCard({
                     type="button"
                     disabled={pending}
                     onClick={() => {
-                      if (!window.confirm(`「${a.title}」を削除しますか？スタッフのお知らせからも消えます。`)) return;
+                      if (!window.confirm(`「${a.title}」を削除しますか？${a.audienceLabel.startsWith("管理者だけ") ? "" : "スタッフのお知らせからも消えます。"}`)) return;
                       startTransition(async () => {
                         await deleteCompanyAnnouncementAction(a.id);
                         setEditing(null);
@@ -219,6 +230,7 @@ function AnnouncementForm({
     announcement?.attachments.map(({ url, fileName, contentType, size }) => ({ url, fileName, contentType, size })) ?? [],
   );
   const [uploading, setUploading] = useState(false);
+  const [pinned, setPinned] = useState(announcement?.pinned ?? false);
   const [audience, setAudience] = useState<Audience>(canPostToAll ? "ALL" : "TEAMS");
   const [teamIds, setTeamIds] = useState<string[]>(!canPostToAll && teams.length === 1 ? [teams[0].id] : []);
   const [staffUserIds, setStaffUserIds] = useState<string[]>([]);
@@ -238,11 +250,11 @@ function AnnouncementForm({
     startTransition(async () => {
       try {
         if (mode === "edit" && announcement) {
-          await updateCompanyAnnouncementAction(announcement.id, { title, body, attachments });
+          await updateCompanyAnnouncementAction(announcement.id, { title, body, attachments, pinned });
           onDone("お知らせを直しました");
         } else {
-          const r = await createCompanyAnnouncementAction({ title, body, audience, teamIds, staffUserIds, attachments });
-          onDone(`${r.recipientCount}人にお知らせしました`);
+          const r = await createCompanyAnnouncementAction({ title, body, audience, teamIds, staffUserIds, attachments, pinned });
+          onDone(audience === "MANAGERS" ? "管理者にお知らせしました" : `${r.recipientCount}人にお知らせしました`);
         }
       } catch {
         setError(
@@ -276,6 +288,13 @@ function AnnouncementForm({
         />
       </label>
       <NoteAttachmentPicker value={attachments} onChange={setAttachments} onUploadingChange={setUploading} />
+      <label className="flex items-start gap-2 text-sm">
+        <input type="checkbox" checked={pinned} onChange={(e) => setPinned(e.target.checked)} className="mt-0.5 h-4 w-4" />
+        <span>
+          📌 固定して残す
+          <span className="block text-xs text-muted">いちばん上に出し続けます（ルールや手順などの資料に）。あとから外せます。</span>
+        </span>
+      </label>
 
       {mode === "create" ? (
         <>
@@ -294,6 +313,7 @@ function AnnouncementForm({
               ) : null}
               <option value="TEAMS">チームを選ぶ</option>
               {canPostToAll ? <option value="INDIVIDUAL">個別に選ぶ</option> : null}
+              {canPostToAll ? <option value="MANAGERS">管理者だけ（本部・マネージャー）</option> : null}
             </select>
           </label>
 
@@ -340,7 +360,11 @@ function AnnouncementForm({
               </div>
             </div>
           ) : null}
-          <p className="text-xs text-muted">出すと、宛先のスタッフにプッシュ通知が届きます。</p>
+          <p className="text-xs text-muted">
+            {audience === "MANAGERS"
+              ? "スタッフには届きません。本部の管理者・編集者とマネージャーに通知が届き、このお知らせ一覧で読めます。"
+              : "出すと、宛先のスタッフにプッシュ通知が届きます。"}
+          </p>
         </>
       ) : (
         <p className="text-xs text-muted">直した内容は、受け取ったスタッフのお知らせにも反映されます（通知は送り直しません）。宛先は変えられません。</p>

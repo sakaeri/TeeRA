@@ -764,7 +764,8 @@ model CompanyAnnouncement {
   id                 String    @id @default(cuid())
   companyId          String
   // 宛先：ALL＝全スタッフ（自社＋派遣）、OWN＝自社スタッフのみ、TEAMS＝チームを選ぶ（teamIds）、
-  // INDIVIDUAL＝個別に選ぶ（staffUserIds）。宛先は出した時点で決まり、後から変えない
+  // INDIVIDUAL＝個別に選ぶ（staffUserIds）、MANAGERS＝管理者だけ（本部の管理者・編集者とマネージャー。
+  // スタッフのお知らせには入れず、ダッシュボードのお知らせで読む）。宛先は出した時点で決まり、後から変えない
   audience           String    @default("ALL")
   teamIds            Json      @default("[]")
   staffUserIds       Json      @default("[]")
@@ -779,6 +780,8 @@ model CompanyAnnouncement {
   createdAt          DateTime  @default(now())
   // 出した後にタイトル・本文・添付を直した日時（一覧に「編集済み」と出す）
   editedAt           DateTime?
+  // 固定して残す（資料）。会社側の一覧・スタッフのお知らせのいちばん上に出し続ける
+  pinned             Boolean   @default(false)
 
   company     Company          @relation(fields: [companyId], references: [id], onDelete: Cascade)
   team        Team?            @relation(fields: [teamId], references: [id], onDelete: SetNull)
