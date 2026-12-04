@@ -97,6 +97,11 @@ try {
   const feeShift = shift(cancelFee, `${lastMonth}-12`, false);
   psql(`update "Shift" set status='CANCELLED' where id='${feeShift}';`);
   psql(`insert into "ShiftCancellation" (id, "shiftId", "cancelledByCompanyId", source, "feeAmount") values (gen_random_uuid()::text, '${feeShift}', '${companyId}', 'CLIENT_APP', 3000);`);
+  // キャンセル料の目安は入っているが、まだ請求書に入れていない取消は実績表に載せない
+  const pendingFee = staff("未請求六郎");
+  const pendingShift = shift(pendingFee, `${lastMonth}-13`, false);
+  psql(`update "Shift" set status='CANCELLED' where id='${pendingShift}';`);
+  psql(`insert into "ShiftCancellation" (id, "shiftId", "cancelledByCompanyId", source, "feeAmount", "feeReviewPending") values (gen_random_uuid()::text, '${pendingShift}', '${companyId}', 'CLIENT_APP', 3000, true);`);
   const actualRes = await page.request.get(`http://localhost:3000/api/calendar/pdf?y=${ly}&m=${lm}&kind=actual`);
   const actual = (await pdfText(await actualRes.body())).replace(/\s+/g, " ");
   log("実績表のタイトルは「実績表」", actual.includes("実績表"));
@@ -106,11 +111,12 @@ try {
     log("絞り込みなしの実績表は「スタッフ／時間／業務内容／依頼主」の4列", row.includes("08:05〜15:20") && row.includes("確認") && row.includes("自社"), row);
   }
   log("実績表にキャンセル料のある取消が載る", actual.includes("料金五郎") && actual.includes("キャンセル") && !actual.includes("取消（キャンセル料あり）"));
+  log("請求書に入れていないキャンセル料の取消は実績表に載らない", !actual.includes("未請求六郎"));
   log(
     "実績表に欠勤・料金なしの取消・未報告は載らない",
     !actual.includes("欠勤花子") && !actual.includes("取消次郎") && !actual.includes("未報告三郎") && !actual.includes("未報告未定子"),
   );
-  log("実績表に「承認済みの業務報告…のみ」の注記", actual.includes("承認済みの業務報告"));
+  log("実績表に「承認済みの業務報告と、請求書に入れたキャンセル料のみ」の注記", actual.includes("請求書に入れたキャンセル料のみ"));
   log(
     "実績表の上に合計（件数・人数・出勤・実働・キャンセル料ありの取消）が出る",
     /合計 ?2件・2人（出勤 ?1件・実働 ?6時間40分／キャンセル ?1件）/.test(actual),
