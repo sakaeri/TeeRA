@@ -185,6 +185,7 @@ model Company {
   @@index([name])
   shiftDeletionLogs ShiftDeletionLog[]
   teamExpenses      TeamExpense[]
+  expensePresets    ExpensePreset[]
   staffFinanceTeams StaffFinanceTeam[]
 }
 
@@ -1918,6 +1919,19 @@ model StaffFinanceTeam {
   company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
 
   @@unique([companyId, staffUserId, fromMonth])
+}
+
+// 収支の経費の「よく使う項目」（名前と金額。押すと経費の入力欄に入る）。会社で共有
+model ExpensePreset {
+  id        String   @id @default(cuid())
+  companyId String
+  name      String
+  amount    Int
+  createdAt DateTime @default(now())
+
+  company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+
+  @@index([companyId])
 }
 
 model TeamExpense {

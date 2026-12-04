@@ -4,7 +4,14 @@ import { revalidatePath } from "next/cache";
 import { requireCompanyAdminOrEditor } from "@/lib/auth/session";
 import { isCompanyScopeAdmin, isLeaderOnly } from "@/lib/auth/permissions";
 import { setStaffFinanceTeam } from "@/lib/domain/teamFinance";
-import { createTeamExpense, deleteTeamExpense, updateTeamExpense, type TeamExpenseInput } from "@/lib/domain/teamExpenses";
+import {
+  addExpensePreset,
+  createTeamExpense,
+  deleteExpensePreset,
+  deleteTeamExpense,
+  updateTeamExpense,
+  type TeamExpenseInput,
+} from "@/lib/domain/teamExpenses";
 
 async function requireFinanceMember() {
   const { userId, membership } = await requireCompanyAdminOrEditor();
@@ -35,5 +42,18 @@ export async function setStaffFinanceTeamAction(staffUserId: string, fromMonth: 
   const { membership } = await requireFinanceMember();
   if (!isCompanyScopeAdmin(membership)) throw new Error("forbidden");
   await setStaffFinanceTeam({ companyId: membership.companyId, staffUserId, fromMonth, target });
+  revalidatePath("/company/finance");
+}
+
+// 経費の「よく使う項目」
+export async function addExpensePresetAction(input: { name: string; amount: number }) {
+  const { membership } = await requireFinanceMember();
+  await addExpensePreset(membership.companyId, input);
+  revalidatePath("/company/finance");
+}
+
+export async function deleteExpensePresetAction(id: string) {
+  const { membership } = await requireFinanceMember();
+  await deleteExpensePreset(membership.companyId, id);
   revalidatePath("/company/finance");
 }

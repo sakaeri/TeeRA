@@ -9,6 +9,8 @@ import type { FinanceDetail, FinanceRow } from "@/lib/domain/teamFinance";
 import {
   createTeamExpenseAction,
   deleteTeamExpenseAction,
+  addExpensePresetAction,
+  deleteExpensePresetAction,
   setStaffFinanceTeamAction,
   updateTeamExpenseAction,
 } from "@/app/company/finance/actions";
@@ -32,6 +34,7 @@ function addMonths(monthStr: string, delta: number) {
 
 type Expense = FinanceDetail["expenses"][number];
 type TeamOption = { id: string; name: string };
+type Preset = { id: string; name: string; amount: number };
 
 const NAV_BUTTON = "rounded-full p-1.5 text-muted hover:bg-background hover:text-primary";
 
@@ -58,6 +61,7 @@ export function FinanceView({
   details,
   teams,
   canUseHq,
+  presets,
 }: {
   mode: "month" | "year";
   targetMonth: string;
@@ -67,6 +71,7 @@ export function FinanceView({
   details: Record<string, FinanceDetail>;
   teams: TeamOption[];
   canUseHq: boolean;
+  presets: Preset[];
 }) {
   const [openKey, setOpenKey] = useState<string | null>(null);
   const [form, setForm] = useState<{ expense: Expense | null; teamKey: string } | null>(null);
@@ -212,6 +217,7 @@ export function FinanceView({
           defaultDate={mode === "month" && targetMonth !== todayMonth ? `${targetMonth}-01` : undefined}
           teams={teams}
           canUseHq={canUseHq}
+          presets={presets}
           onClose={() => setForm(null)}
         />
       ) : null}
@@ -254,6 +260,7 @@ function DetailPanel({
   const router = useRouter();
   const [pending, startTransition] = useTransition();
   const [error, setError] = useState<string | null>(null);
+  const [openExpense, setOpenExpense] = useState<Expense | null>(null);
 
   function remove(expense: Expense) {
     if (!confirm(`「${expense.name}」を削除しますか？`)) return;
@@ -309,27 +316,34 @@ function DetailPanel({
             {(detail?.expenses ?? []).length === 0 ? (
               <p className="text-xs text-muted">まだ経費はありません。</p>
             ) : (
-              <ul className="flex flex-col gap-2">
+              <ul className="flex flex-col divide-y divide-border rounded-lg border border-border text-sm">
                 {detail!.expenses.map((e) => (
-                  <li key={e.id} className="rounded-lg border border-border px-3 py-2 text-sm">
-                    <div className="flex items-start justify-between gap-2">
-                      <div className="min-w-0">
-                        <p className="text-xs text-muted">{e.date.replaceAll("-", "/")}</p>
-                        <p className="font-semibold break-words">{e.name}</p>
-                      </div>
-                      <p className="shrink-0 font-semibold tabular-nums">{yen(e.amount)}</p>
-                    </div>
-                    {e.memo ? <p className="mt-1 whitespace-pre-wrap text-xs text-muted">{e.memo}</p> : null}
-                    <NoteAttachmentList attachments={e.attachments.map(noteAttachmentView)} />
+                  <li key={e.id} className="flex items-center gap-2 pr-1">
+                    <button
+                      type="button"
+                      onClick={() => setOpenExpense(e)}
+                      aria-label={`${e.name}の詳細`}
+                      className="flex min-w-0 flex-1 items-center justify-between gap-2 px-3 py-2 text-left hover:bg-primary/5"
+                    >
+                      <span className="min-w-0">
+                        <span className="block truncate font-semibold">
+                          {e.name}
+                          {e.attachments.length > 0 ? <span className="ml-1 text-xs font-normal text-muted">📎{e.attachments.length}</span> : null}
+                        </span>
+                        <span className="block text-[11px] text-muted">{e.date.slice(5).replace("-", "/")}</span>
+                      </span>
+                      <span className="shrink-0 font-semibold tabular-nums">{yen(e.amount)}</span>
+                    </button>
                     {canAdd ? (
-                      <div className="mt-1.5 flex justify-end gap-3 text-xs">
-                        <button type="button" onClick={() => onEdit(e)} className="font-semibold text-primary underline">
-                          直す
-                        </button>
-                        <button type="button" disabled={pending} onClick={() => remove(e)} className="text-red-600 underline disabled:opacity-50">
-                          削除
-                        </button>
-                      </div>
+                      <button
+                        type="button"
+                        disabled={pending}
+                        onClick={() => remove(e)}
+                        aria-label={`${e.name}を削除`}
+                        className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-muted hover:bg-red-50 hover:text-red-600 disabled:opacity-50"
+                      >
+                        ✕
+                      </button>
                     ) : null}
                   </li>
                 ))}
@@ -338,6 +352,18 @@ function DetailPanel({
           </section>
         </div>
       </aside>
+      {openExpense ? (
+        <ExpenseDetail
+          expense={openExpense}
+          canEdit={canAdd}
+          onClose={() => setOpenExpense(null)}
+          onEdit={() => {
+            const e = openExpense;
+            setOpenExpense(null);
+            onEdit(e);
+          }}
+        />
+      ) : null}
     </div>
   );
 }
@@ -469,7 +495,47 @@ function todayString() {
   return d.toISOString().slice(0, 10);
 }
 
-const INPUT = "w-full rounded-lg border border-border bg-white px-3 py-2 text-sm";
+// ラベル（薄い色）の中に入れるので、入力した文字の色・太さは入力欄側で決める
+const INPUT = "w-full rounded-lg border border-border bg-white px-3 py-2 text-sm font-normal text-foreground";
+
+// 経費の詳細（一覧の行を押すと開く）。ここから「直す」
+function ExpenseDetail({ expense, canEdit, onClose, onEdit }: { expense: Expense; canEdit: boolean; onClose: () => void; onEdit: () => void }) {
+  return (
+    <div
+      className="fixed inset-0 z-50 flex items-end justify-center bg-black/40 sm:items-center"
+      onClick={(e) => {
+        e.stopPropagation();
+        onClose();
+      }}
+    >
+      <div
+        role="dialog"
+        aria-label="経費の詳細"
+        onClick={(e) => e.stopPropagation()}
+        className="flex max-h-[90vh] w-full max-w-md flex-col overflow-y-auto rounded-t-2xl bg-white p-5 sm:rounded-2xl"
+      >
+        <div className="flex items-start justify-between gap-2">
+          <span className="rounded bg-red-50 px-2 py-0.5 text-xs font-semibold text-red-700">経費</span>
+          <span className="text-xs text-muted">{expense.date.replaceAll("-", "/")}</span>
+        </div>
+        <p className="mt-3 text-lg font-bold break-words">{expense.name}</p>
+        <p className="text-2xl font-bold tabular-nums text-red-700">−{yen(expense.amount)}</p>
+        {expense.memo ? <p className="mt-3 whitespace-pre-wrap text-sm text-foreground/80">{expense.memo}</p> : null}
+        <NoteAttachmentList attachments={expense.attachments.map(noteAttachmentView)} />
+        <div className="mt-5 flex justify-end gap-2">
+          <button type="button" onClick={onClose} className="rounded-lg border border-border px-4 py-2 text-sm">
+            閉じる
+          </button>
+          {canEdit ? (
+            <button type="button" onClick={onEdit} className="rounded-lg bg-primary px-4 py-2 text-sm font-semibold text-white">
+              直す
+            </button>
+          ) : null}
+        </div>
+      </div>
+    </div>
+  );
+}
 
 function ExpenseForm({
   expense,
@@ -477,6 +543,7 @@ function ExpenseForm({
   defaultDate,
   teams,
   canUseHq,
+  presets,
   onClose,
 }: {
   expense: Expense | null;
@@ -484,9 +551,11 @@ function ExpenseForm({
   defaultDate?: string;
   teams: TeamOption[];
   canUseHq: boolean;
+  presets: Preset[];
   onClose: () => void;
 }) {
   const router = useRouter();
+  const [presetPending, startPresetTransition] = useTransition();
   const [date, setDate] = useState(expense?.date ?? defaultDate ?? todayString());
   const [name, setName] = useState(expense?.name ?? "");
   const [amount, setAmount] = useState(expense ? String(expense.amount) : "");
@@ -497,6 +566,25 @@ function ExpenseForm({
   const [uploading, setUploading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
+
+  const amountValue = Number(amount.replace(/[,，円¥]/g, ""));
+  const canSavePreset =
+    name.trim() !== "" &&
+    Number.isFinite(amountValue) &&
+    amountValue > 0 &&
+    !presets.some((p) => p.name === name.trim() && p.amount === amountValue);
+
+  function presetAction(run: () => Promise<void>) {
+    setError(null);
+    startPresetTransition(async () => {
+      try {
+        await run();
+        router.refresh();
+      } catch {
+        setError("よく使う項目を保存できませんでした。");
+      }
+    });
+  }
 
   function submit(e: React.FormEvent) {
     e.preventDefault();
@@ -544,10 +632,57 @@ function ExpenseForm({
               />
             </label>
           </div>
+          {presets.length > 0 ? (
+            <div className="text-xs font-semibold text-muted">
+              よく使う項目
+              <div className="mt-1 flex flex-wrap gap-1.5">
+                {presets.map((p) => {
+                  const selected = name.trim() === p.name && amountValue === p.amount;
+                  return (
+                    <span
+                      key={p.id}
+                      className={`flex items-center rounded-lg border text-sm font-normal ${selected ? "border-primary bg-primary/5 text-primary" : "border-border text-foreground"}`}
+                    >
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setName(p.name);
+                          setAmount(String(p.amount));
+                        }}
+                        className="py-1 pl-2.5 pr-1"
+                      >
+                        {selected ? "✓ " : ""}
+                        {p.name} <span className="text-muted tabular-nums">{yen(p.amount)}</span>
+                      </button>
+                      <button
+                        type="button"
+                        disabled={presetPending}
+                        aria-label={`よく使う項目から${p.name}を外す`}
+                        onClick={() => presetAction(() => deleteExpensePresetAction(p.id))}
+                        className="px-1.5 py-1 text-muted hover:text-red-600 disabled:opacity-50"
+                      >
+                        ✕
+                      </button>
+                    </span>
+                  );
+                })}
+              </div>
+            </div>
+          ) : null}
           <label className="text-xs font-semibold text-muted">
             名前
             <input required value={name} onChange={(e) => setName(e.target.value)} placeholder="例：駐車場代" maxLength={100} className={`${INPUT} mt-1`} />
           </label>
+          {canSavePreset ? (
+            <button
+              type="button"
+              disabled={presetPending}
+              onClick={() => presetAction(() => addExpensePresetAction({ name: name.trim(), amount: amountValue }))}
+              className="-mt-1 self-start text-xs font-semibold text-primary disabled:opacity-50"
+            >
+              ＋この名前と金額を「よく使う項目」に保存
+            </button>
+          ) : null}
           <label className="text-xs font-semibold text-muted">
             チーム
             <select value={teamKey} onChange={(e) => setTeamKey(e.target.value)} className={`${INPUT} mt-1`}>

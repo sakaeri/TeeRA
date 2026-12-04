@@ -17,7 +17,8 @@ const insertId = (sql) => psql(`with ins as (${sql} returning id) select id from
 // - 売上は依頼主の担当チームへ（担当なしは本部）。下書きの請求書は「未発行あり」
 // - 人件費は勤務のチームへ。勤務に結びつかない行はその明細でいちばん多いチームへ
 // - 同じ月にスタッフの請求書（提出済み）があるスタッフは給料明細を数えない
-// - 経費を追加・直す・削除でき、写真が横の詳細に出る
+// - 経費を追加・直す・削除でき、一覧は「経費名・金額・✕」の1行、行を押すと詳細（写真）と「直す」
+// - よく使う項目を保存して、押すと名前と金額が入る・✕で外せる
 // - 年間表示に切り替えられる
 // - 勤務の無い管理職の月給は本部に入り、横の詳細で「月給などのチーム」を選ぶとその月から（最初は過去にも）そのチームへ
 
@@ -136,6 +137,15 @@ try {
   const form = page.locator("form[aria-label='経費を追加']");
   await form.locator("input[inputmode=numeric]").fill("3,000");
   await form.locator("input[placeholder='例：駐車場代']").fill("駐車場代");
+  log(
+    "入力した文字は濃い色（ラベルの薄い色を引き継がない）",
+    (await form.locator("input[placeholder='例：駐車場代']").evaluate((el) => getComputedStyle(el).color)) !==
+      (await form.locator("label", { hasText: "名前" }).evaluate((el) => getComputedStyle(el).color)),
+  );
+  // よく使う項目に保存
+  await form.getByRole("button", { name: /よく使う項目」に保存/ }).click();
+  await form.getByRole("button", { name: "よく使う項目から駐車場代を外す" }).waitFor();
+  log("よく使う項目に保存できる", psql(`select name || '=' || amount from "ExpensePreset" where "companyId"='${companyId}';`) === "駐車場代=3000");
   log("チームは開いていたAチームが選ばれている", (await form.locator("select").inputValue()) === teamA);
   await form.locator("textarea").fill("現場の近くのコインパーキング");
   await form.locator("button[type=submit]").click();
@@ -151,11 +161,15 @@ try {
   );
   await page.reload();
   await page.locator("tbody tr", { hasText: "Aチーム" }).click();
-  await page.locator("aside img[alt='レシート.png']").waitFor();
-  log("経費の写真が詳細に出る", true);
+  const rowLi = page.locator("aside li", { has: page.getByRole("button", { name: "駐車場代の詳細" }) });
+  log("経費は1行（直す・削除の段が無い）", !(await rowLi.textContent()).includes("直す") && (await rowLi.getByRole("button", { name: "駐車場代を削除" }).count()) === 1);
+  await page.getByRole("button", { name: "駐車場代の詳細" }).click();
+  const detailDialog = page.getByRole("dialog", { name: "経費の詳細" });
+  await detailDialog.locator("img[alt='レシート.png']").waitFor();
+  log("行を押すと詳細が開き、写真とメモが出る", (await detailDialog.textContent()).includes("現場の近くのコインパーキング"));
 
   // 直す（金額とチームを変える）→ Bチームへ移る
-  await page.locator("aside button", { hasText: "直す" }).click();
+  await detailDialog.getByRole("button", { name: "直す" }).click();
   const edit = page.locator("form[aria-label='経費を直す']");
   log("写真は直す画面にも残っている", (await edit.textContent()).includes("レシート.png"));
   await edit.locator("input[inputmode=numeric]").fill("4000");
@@ -177,12 +191,25 @@ try {
   // 削除
   await page.locator("tbody tr", { hasText: "Bチーム" }).click();
   page.once("dialog", (d) => d.accept());
-  await page.locator("aside button", { hasText: "削除" }).click();
+  await page.getByRole("button", { name: "駐車場代を削除" }).click();
   await page.waitForFunction(() => document.querySelector("aside")?.textContent?.includes("まだ経費はありません"));
   log(
     "削除すると経費も写真も消える",
     psql(`select count(*) from "TeamExpense" where id='${expenseId}';`) === "0" && psql(`select count(*) from "NoteAttachment" where "teamExpenseId"='${expenseId}';`) === "0",
   );
+
+  // よく使う項目を押すと名前と金額が入る → ✕で外す
+  await page.locator("aside button", { hasText: "＋経費を追加" }).click();
+  const form2 = page.locator("form[aria-label='経費を追加']");
+  await form2.getByRole("button", { name: /^駐車場代/ }).click();
+  log(
+    "よく使う項目を押すと名前と金額が入る",
+    (await form2.locator("input[placeholder='例：駐車場代']").inputValue()) === "駐車場代" && (await form2.locator("input[inputmode=numeric]").inputValue()) === "3000",
+  );
+  await form2.getByRole("button", { name: "よく使う項目から駐車場代を外す" }).click();
+  await form2.getByRole("button", { name: "よく使う項目から駐車場代を外す" }).waitFor({ state: "detached" });
+  log("✕でよく使う項目から外せる", psql(`select count(*) from "ExpensePreset" where "companyId"='${companyId}';`) === "0");
+  await form2.getByRole("button", { name: "やめる" }).click();
 
   // 管理職：勤務が無く月給だけ（先月・今月・来月）→ 最初は本部
   const boss = newStaff("収支管理職");

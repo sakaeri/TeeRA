@@ -6,6 +6,7 @@ import { prisma } from "@/lib/prisma";
 import { FinanceTabs } from "@/components/company/FinanceTabs";
 import { FinanceView } from "@/components/company/FinanceView";
 import { computeTeamFinance, monthsOf } from "@/lib/domain/teamFinance";
+import { listExpensePresets } from "@/lib/domain/teamExpenses";
 import { todayJstParts, earliestAllowedMonth, cutoffMonthString } from "@/lib/date";
 
 function currentMonth() {
@@ -42,6 +43,8 @@ export default async function FinancePage({ searchParams }: PageProps<"/company/
     select: { id: true, name: true },
   });
 
+  const presets = await listExpensePresets(membership.companyId);
+
   const atHistoryCutoff = minMonth !== null && (yearParam ? Number(minMonth.slice(0, 4)) >= yearParam : monthParam === minMonth);
 
   return (
@@ -64,6 +67,7 @@ export default async function FinancePage({ searchParams }: PageProps<"/company/
         details={finance.details}
         teams={teams}
         canUseHq={isAdmin}
+        presets={presets}
       />
     </main>
   );
