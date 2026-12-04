@@ -877,7 +877,7 @@ function RolePermissionsTabs() {
   const current = ROLE_PERMISSIONS.find((r) => r.role === role) ?? ROLE_PERMISSIONS[0];
   return (
     <div data-testid="role-permissions">
-      <div role="tablist" className="mb-3 grid grid-cols-4 gap-1.5">
+      <div role="tablist" className="mb-3 grid grid-cols-4 gap-1.5 sm:flex sm:flex-wrap">
         {ROLE_PERMISSIONS.map((r) => (
           <button
             key={r.role}
@@ -885,9 +885,11 @@ function RolePermissionsTabs() {
             role="tab"
             aria-selected={r.role === role}
             onClick={() => setRole(r.role)}
-            className={`whitespace-nowrap rounded-full px-1 py-1.5 text-xs font-semibold ${r.role === role ? "bg-primary text-primary-foreground" : "border border-border bg-white text-primary"}`}
+            className={`whitespace-nowrap rounded-full px-1 py-1.5 sm:px-3 text-xs font-semibold ${r.role === role ? "bg-primary text-primary-foreground" : "border border-border bg-white text-primary"}`}
           >
-            {r.tab}
+            {/* スマホは短い名前、PCは正式な名前 */}
+            <span className="sm:hidden">{r.tab}</span>
+            <span className="hidden sm:inline">{r.role}</span>
           </button>
         ))}
       </div>
