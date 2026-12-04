@@ -91,7 +91,7 @@ export async function GET(request: Request) {
     })),
   };
 
-  // 実績表（請求の内容）：請求書と同じ条件で、承認済みの出勤と、キャンセル料が発生した取消だけを載せる
+  // 実績表（請求の内容）：請求書と同じ条件で、承認済みの出勤と、キャンセル料を請求書に入れた取消だけを載せる
   if (kind === "actual") {
     const monthStart = new Date(Date.UTC(year, month - 1, 1));
     const monthEnd = new Date(Date.UTC(year, month, 1));
@@ -108,7 +108,7 @@ export async function GET(request: Request) {
       orderBy: [{ date: "asc" }, { startTime: "asc" }],
     });
     data.title = "実績表";
-    data.note = "※承認済みの業務報告と、キャンセル料が発生した取消のみを載せています。";
+    data.note = "※承認済みの業務報告と、請求書に入れたキャンセル料のみを載せています。";
     data.shifts = await workRecordRows(actualShifts.filter(isBillableWorkRecord));
   }
 

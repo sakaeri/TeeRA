@@ -114,6 +114,21 @@ function summaryLabel(data: CalendarPdfData) {
 }
 
 export function CalendarPdfDocument({ data }: { data: CalendarPdfData }) {
+  const renderRow = (s: CalendarPdfShift, i: number) =>
+    data.thirdColumn === "task" ? (
+      <View key={i} style={styles.row} wrap={false}>
+        <Text style={styles.colStaff}>{s.staffName}</Text>
+        <Text style={styles.colTime}>{timeLabel(s, data.issuedAt)}</Text>
+        <Text style={styles.colSource}>{s.cancelled ? "" : (s.taskName ?? "―")}</Text>
+      </View>
+    ) : (
+      <View key={i} style={styles.row} wrap={false}>
+        <Text style={styles.colStaff4}>{s.staffName}</Text>
+        <Text style={styles.colTime4}>{timeLabel(s, data.issuedAt)}</Text>
+        <Text style={styles.colTask4}>{s.cancelled ? "" : (s.taskName ?? "―")}</Text>
+        <Text style={styles.colSource4}>{s.clientName ?? "自社"}</Text>
+      </View>
+    );
   const byDate = new Map<string, CalendarPdfShift[]>();
   for (const s of data.shifts) {
     if (!byDate.has(s.date)) byDate.set(s.date, []);
@@ -155,29 +170,18 @@ export function CalendarPdfDocument({ data }: { data: CalendarPdfData }) {
           const monthOfDate = Number(date.slice(5, 7));
           const day = Number(date.slice(8, 10));
           return (
-            <View key={date} style={styles.dayGroup} wrap={false}>
-              <View style={styles.dayHeader}>
-                <Text>
-                  {monthOfDate}月{day}日（{WEEKDAYS[dow]}）
-                </Text>
-                <Text>{byDate.get(date)!.length}件</Text>
+            <View key={date} style={styles.dayGroup}>
+              {/* 日付ごとに改ページせず詰める。見出しだけがページの最後に残らないよう、見出しと1行目は離さない */}
+              <View wrap={false}>
+                <View style={styles.dayHeader}>
+                  <Text>
+                    {monthOfDate}月{day}日（{WEEKDAYS[dow]}）
+                  </Text>
+                  <Text>{byDate.get(date)!.length}件</Text>
+                </View>
+                {renderRow(byDate.get(date)![0], 0)}
               </View>
-              {byDate.get(date)!.map((s, i) =>
-                data.thirdColumn === "task" ? (
-                  <View key={i} style={styles.row}>
-                    <Text style={styles.colStaff}>{s.staffName}</Text>
-                    <Text style={styles.colTime}>{timeLabel(s, data.issuedAt)}</Text>
-                    <Text style={styles.colSource}>{s.cancelled ? "" : (s.taskName ?? "―")}</Text>
-                  </View>
-                ) : (
-                  <View key={i} style={styles.row}>
-                    <Text style={styles.colStaff4}>{s.staffName}</Text>
-                    <Text style={styles.colTime4}>{timeLabel(s, data.issuedAt)}</Text>
-                    <Text style={styles.colTask4}>{s.cancelled ? "" : (s.taskName ?? "―")}</Text>
-                    <Text style={styles.colSource4}>{s.clientName ?? "自社"}</Text>
-                  </View>
-                ),
-              )}
+              {byDate.get(date)!.slice(1).map((s, i) => renderRow(s, i + 1))}
             </View>
           );
         })}

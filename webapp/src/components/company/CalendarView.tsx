@@ -409,6 +409,8 @@ export function CalendarView({
   const [showFilterSheet, setShowFilterSheet] = useState(false);
   const [showPdfMenu, setShowPdfMenu] = useState(false);
   const pdfMenuRef = useClickOutside<HTMLDivElement>(showPdfMenu, () => setShowPdfMenu(false));
+  const [showImageMenu, setShowImageMenu] = useState(false);
+  const imageMenuRef = useClickOutside<HTMLDivElement>(showImageMenu, () => setShowImageMenu(false));
   const shareRef = useRef<HTMLDivElement>(null);
 
   // 月送り（押した瞬間に次の月の枠を出す・指に合わせて動く・横スワイプ中は縦に動かない）
@@ -497,8 +499,28 @@ export function CalendarView({
     }
   }
 
+  // PDFと同じ表（シフト表・実績表）を画像にして共有する
+  const pdfHref = (kind: "schedule" | "actual") =>
+    `/api/calendar/pdf?y=${year}&m=${month}${selectedTeamId ? `&team=${selectedTeamId}` : ""}${selectedRelationshipId ? `&rel=${selectedRelationshipId}` : ""}${selectedStaffId ? `&staff=${selectedStaffId}` : ""}${kind === "actual" ? "&kind=actual" : ""}`;
+  async function sharePdfAsImage(kind: "schedule" | "actual") {
+    if (sharingImage) return;
+    setShowImageMenu(false);
+    setSharingImage(true);
+    try {
+      const { pdfUrlToPngFiles, shareOrDownloadFiles } = await import("@/lib/pdfToImages");
+      const files = await pdfUrlToPngFiles(pdfHref(kind), `${kind === "actual" ? "work-record" : "shift-table"}-${year}-${String(month).padStart(2, "0")}`);
+      await shareOrDownloadFiles(files);
+    } catch (error) {
+      console.error("[sharePdfAsImage]", error);
+      window.alert("画像にできませんでした。もう一度お試しください。");
+    } finally {
+      setSharingImage(false);
+    }
+  }
+
   async function shareAsImage() {
     if (!shareRef.current || sharingImage) return;
+    setShowImageMenu(false);
     setSharingImage(true);
     try {
       const { toBlob } = await import("html-to-image");
@@ -656,12 +678,12 @@ export function CalendarView({
                 {(
                   [
                     ["schedule", "シフト表（予定）", "予定と、報告があれば実際の時間"],
-                    ["actual", "実績表（請求の内容）", "承認済みの出勤とキャンセル料のみ"],
+                    ["actual", "実績表（請求の内容）", "請求した出勤とキャンセル料"],
                   ] as const
                 ).map(([kind, label, sub]) => (
                   <PdfLink
                     key={kind}
-                    href={`/api/calendar/pdf?y=${year}&m=${month}${selectedTeamId ? `&team=${selectedTeamId}` : ""}${selectedRelationshipId ? `&rel=${selectedRelationshipId}` : ""}${selectedStaffId ? `&staff=${selectedStaffId}` : ""}${kind === "actual" ? "&kind=actual" : ""}`}
+                    href={pdfHref(kind)}
                     className="block border-b border-border/60 px-4 py-3 last:border-b-0 hover:bg-background"
                   >
                     <span className="block font-semibold text-primary">{label}</span>
@@ -671,21 +693,48 @@ export function CalendarView({
               </div>
             ) : null}
           </div>
-          <button
-            type="button"
-            disabled={sharingImage}
-            onClick={shareAsImage}
-            aria-label="画像でシフトを共有"
-            title="画像でシフトを共有"
-            className="flex h-9 w-9 shrink-0 items-center justify-center gap-1.5 rounded-lg lg:w-auto lg:px-3 bg-sky-50 text-sky-700 hover:bg-sky-100 disabled:opacity-60"
-          >
-            <svg viewBox="0 0 24 24" fill="none" className="h-4 w-4 shrink-0">
-              <rect x="3" y="4" width="18" height="16" rx="2" stroke="currentColor" strokeWidth="1.8" />
-              <circle cx="8.5" cy="9.5" r="1.5" stroke="currentColor" strokeWidth="1.4" />
-              <path d="M4 17l5-5 3 3 4-5 4 6" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
-            </svg>
-            <span className="hidden text-sm font-semibold lg:inline">画像で共有</span>
-          </button>
+          <div ref={imageMenuRef} className="relative">
+            <button
+              type="button"
+              disabled={sharingImage}
+              onClick={() => setShowImageMenu((v) => !v)}
+              aria-label="画像で共有"
+              title="画像で共有"
+              className="flex h-9 w-9 shrink-0 items-center justify-center gap-1.5 rounded-lg lg:w-auto lg:px-3 bg-sky-50 text-sky-700 hover:bg-sky-100 disabled:opacity-60"
+            >
+              <svg viewBox="0 0 24 24" fill="none" className="h-4 w-4 shrink-0">
+                <rect x="3" y="4" width="18" height="16" rx="2" stroke="currentColor" strokeWidth="1.8" />
+                <circle cx="8.5" cy="9.5" r="1.5" stroke="currentColor" strokeWidth="1.4" />
+                <path d="M4 17l5-5 3 3 4-5 4 6" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
+              </svg>
+              <span className="hidden text-sm font-semibold lg:inline">{sharingImage ? "作成中…" : "画像で共有"}</span>
+            </button>
+            {/* PDFと同じく、シフト表（予定）と実績表（請求の内容）を選んで画像にする */}
+            {showImageMenu ? (
+              <div className="absolute right-0 top-11 z-30 w-56 overflow-hidden rounded-xl border border-border bg-white text-sm shadow-lg" data-testid="image-share-menu">
+                {(
+                  [
+                    ["schedule", "シフト表（予定）", "予定と、報告があれば実際の時間"],
+                    ["actual", "実績表（請求の内容）", "請求した出勤とキャンセル料"],
+                  ] as const
+                ).map(([kind, label, sub]) => (
+                  <button
+                    key={kind}
+                    type="button"
+                    onClick={() => sharePdfAsImage(kind)}
+                    className="block w-full border-b border-border/60 px-4 py-3 text-left hover:bg-background"
+                  >
+                    <span className="block font-semibold text-primary">{label}</span>
+                    <span className="block text-xs text-muted">{sub}</span>
+                  </button>
+                ))}
+                <button type="button" onClick={shareAsImage} className="block w-full px-4 py-3 text-left hover:bg-background">
+                  <span className="block font-semibold text-primary">カレンダー（画面のまま）</span>
+                  <span className="block text-xs text-muted">今見ている月のカレンダー</span>
+                </button>
+              </div>
+            ) : null}
+          </div>
         </div>
       </div>
 

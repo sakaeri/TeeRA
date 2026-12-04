@@ -15,7 +15,7 @@ type WorkRecordShift = {
   status: string;
   taskName: string | null;
   staff: { name: string };
-  cancellation: { feeAmount: number | null } | null;
+  cancellation: { feeAmount: number | null; feeReviewPending?: boolean } | null;
   workReport: (NonNullable<Parameters<typeof reportDisplay>[0]> & { outcome: string; approvalStatus: string; computedMinutes?: number | null }) | null;
   companyRelationship: { proxyName: string | null; clientCompany: { name: string } | null } | null;
 };
@@ -85,9 +85,10 @@ export async function workRecordRows(shifts: WorkRecordShift[]) {
   return shifts.map((s, i) => workRecordRow(s, { daily: daily.has(i) }));
 }
 
-// 請求の対象になる実績（承認済みの出勤と、キャンセル料が発生した取消）だけを残す
+// 請求の対象になる実績（承認済みの出勤と、キャンセル料を請求書に入れた取消）だけを残す。
+// キャンセル料は規定から目安の額が入るが、請求書の「この月のキャンセル」で「請求書に入れる」まで（feeReviewPending）は載せない
 export function isBillableWorkRecord(s: WorkRecordShift) {
-  if (isCancelled(s)) return (s.cancellation?.feeAmount ?? 0) > 0;
+  if (isCancelled(s)) return (s.cancellation?.feeAmount ?? 0) > 0 && !s.cancellation?.feeReviewPending;
   return s.workReport?.outcome === "WORKED" && s.workReport.approvalStatus === "APPROVED";
 }
 
