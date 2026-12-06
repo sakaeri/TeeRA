@@ -46,7 +46,7 @@ try {
   await page.fill("#name", "規約確認");
   await page.fill("#email", email);
   await page.click("button[type=submit]");
-  await page.waitForTimeout(500);
+  await page.getByText("確認メールを送信しました").waitFor({ timeout: 30000 });
   log("登録すると同意した版と日時が残る", psql(`select "termsAcceptedVersion" || '|' || ("termsAcceptedAt" is not null)::text from "User" where email='${email}';`) === "2026-12-06|true");
 
   await page.goto(extractMagicLinkFromLog());

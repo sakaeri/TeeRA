@@ -123,8 +123,6 @@ export default function PrivacyPage() {
             <p>
               {op.name}
               <br />
-              {op.address}
-              <br />
               {op.email}
             </p>
           ),
