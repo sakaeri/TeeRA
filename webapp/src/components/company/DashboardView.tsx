@@ -954,7 +954,13 @@ function PromoItemModal({ editingItem, onClose }: { editingItem?: PromoItem; onC
               onChange={(e) => setProhibitedChecked(e.target.checked)}
               className="mt-0.5 h-4 w-4 shrink-0"
             />
-            <span>お酒・たばこ・医薬品・金券など、登録できない商品ではありません</span>
+            <span>
+              お酒・たばこ・医薬品・金券など、登録できない商品ではありません（
+              <a href="/terms" target="_blank" rel="noreferrer" className="text-primary underline" onClick={(e) => e.stopPropagation()}>
+                利用規約 第6条
+              </a>
+              ）
+            </span>
           </label>
         )}
 

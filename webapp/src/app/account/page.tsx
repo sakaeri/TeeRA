@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { LegalLinks } from "@/components/legal/LegalPage";
 import { verifySession, getActiveMembership } from "@/lib/auth/session";
 import { prisma } from "@/lib/prisma";
 import { AccountView } from "@/components/account/AccountView";
@@ -40,6 +41,7 @@ export default async function AccountPage({
             : undefined
         }
       />
+      <LegalLinks className="mt-10 text-muted" />
     </main>
   );
 }

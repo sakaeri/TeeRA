@@ -42,6 +42,9 @@ model User {
   invoiceRegistrationNumber  String?
   // カレンダーの週の始まり（false=日曜始まり、true=月曜始まり）。アカウント設定で本人が選ぶ
   weekStartsMonday           Boolean   @default(false)
+  // 登録時に同意した利用規約・プライバシーポリシーの版（src/lib/legal.ts の LEGAL_VERSION）と日時
+  termsAcceptedVersion       String?
+  termsAcceptedAt            DateTime?
   // — 家族宛て等、本人以外に送る場合もあるため name 自体は上書きしない。
   createdAt                  DateTime  @default(now())
   updatedAt                  DateTime  @updatedAt
