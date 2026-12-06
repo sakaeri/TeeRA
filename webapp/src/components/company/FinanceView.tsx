@@ -410,7 +410,7 @@ function DetailPanel({
         onClick={(e) => e.stopPropagation()}
         aria-label={`${row.name}の収支`}
       >
-        <div className="sticky top-0 z-10 flex items-center justify-between border-b border-border bg-white px-4 pb-3 pt-[calc(0.75rem+env(safe-area-inset-top))]">
+        <div className="sticky top-0 z-10 flex items-center justify-between border-b border-border bg-white px-4 pb-3 pt-[calc(0.75rem+env(safe-area-inset-top)*1.5)]">
           <div>
             <p className="text-xs text-muted">{periodLabel}</p>
             <h2 className="font-serif-jp text-lg font-bold text-primary">{row.name}</h2>

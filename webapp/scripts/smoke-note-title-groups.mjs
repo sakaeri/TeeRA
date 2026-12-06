@@ -96,9 +96,10 @@ try {
   const group = panel.locator("[data-testid=note-group]", { hasText: "請求書" });
   const entries = await group.locator("[data-testid=note-group-entry]").allInnerTexts();
   log("同じタイトルのメモが1つの塊にまとまる（2件）", entries.length === 2, entries.length);
-  log("塊の中は古い順（Aさん→Bさん）", entries[0]?.includes("Aさん") && entries[1]?.includes("Bさん"), JSON.stringify(entries));
-  log("最後のメモに「最新」", entries[1]?.includes("最新") && !entries[0]?.includes("最新"));
-  log("見出しに件数が出る", (await group.locator("button[aria-expanded]").innerText()).includes("2件"));
+  log("塊の中は新しい順（Bさん→Aさん）", entries[0]?.includes("Bさん") && entries[1]?.includes("Aさん"), JSON.stringify(entries));
+  log("「最新」のラベルは出ない", !entries.some((e) => e.includes("最新")));
+  const groupHeader = await group.locator("button[aria-expanded]").innerText();
+  log("見出しに件数が出て「最終」の日付は出ない", groupHeader.includes("2件") && !groupHeader.includes("最終"), groupHeader);
   log("タイトルなしのメモは1件ずつ並ぶ", (await panel.locator("[data-testid=note-single]").count()) === 2);
   // 一番最近書いた塊が一番上
   const firstItem = panel.locator("[data-testid=note-group], [data-testid=note-single]").first();
@@ -150,7 +151,7 @@ try {
   await writeNote(clientPanel, { title: "請求書", content: "依頼主：2026年はAさん" });
   await writeNote(clientPanel, { content: "依頼主：翌年はBさん", viaContinue: "請求書" });
   const clientEntries = await clientPanel.locator("[data-testid=note-group]", { hasText: "請求書" }).locator("[data-testid=note-group-entry]").allInnerTexts();
-  log("依頼主の社内メモも塊にまとまり古い順", clientEntries.length === 2 && clientEntries[0].includes("Aさん") && clientEntries[1].includes("Bさん"), JSON.stringify(clientEntries));
+  log("依頼主の社内メモも塊にまとまり新しい順", clientEntries.length === 2 && clientEntries[0].includes("Bさん") && clientEntries[1].includes("Aさん"), JSON.stringify(clientEntries));
   log("依頼主のメモにもタイトルが保存される", psql(`select count(*) from "RelationshipNote" where "companyRelationshipId"='${relId}' and title='請求書';`) === "2");
 
   console.log(process.exitCode ? "NOTE TITLE GROUPS SMOKE TEST HAD FAILURES" : "NOTE TITLE GROUPS SMOKE TEST PASSED");

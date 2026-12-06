@@ -164,9 +164,9 @@ export function NoteAttachmentList({ attachments }: { attachments: NoteAttachmen
               e.stopPropagation();
               setOpenImage(null);
             }}
-            className="absolute right-4 top-[max(1rem,env(safe-area-inset-top))] rounded-full bg-white/90 px-3 py-1 text-sm font-semibold text-primary"
+            className="absolute right-4 top-[calc(1rem+env(safe-area-inset-top)*1.5)] flex h-10 w-10 items-center justify-center rounded-full bg-white/90 text-lg text-primary"
           >
-            ✕ 閉じる
+            ✕
           </button>
           {/* eslint-disable-next-line @next/next/no-img-element -- 同上 */}
           <img
