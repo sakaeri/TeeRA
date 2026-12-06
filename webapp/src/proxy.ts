@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { auth } from "@/auth";
 
-const PUBLIC_ROUTES = ["/", "/login", "/register", "/forgot-password"];
+const PUBLIC_ROUTES = ["/", "/login", "/register", "/forgot-password", "/terms", "/privacy", "/tokushoho"];
 const PUBLIC_PREFIXES = ["/invite/", "/reset-password/", "/confirm-email-change/", "/email-actions/", "/email-login/", "/magic-link/", "/login/password/", "/cancel-password-reset/"];
 
 export default auth((req) => {

@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { LegalLinks } from "@/components/legal/LegalPage";
 import { auth } from "@/auth";
 import { redirect } from "next/navigation";
 import { LandingNav } from "@/components/LandingNav";
@@ -73,6 +74,7 @@ export default async function LandingPage() {
         <Link href="/login" className="hover:underline">
           ログイン
         </Link>
+        <LegalLinks className="mt-3" />
       </footer>
     </main>
   );

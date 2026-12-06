@@ -1,4 +1,5 @@
 import "server-only";
+import { LEGAL_VERSION } from "@/lib/legal";
 import { randomBytes, randomInt, createHash, timingSafeEqual } from "node:crypto";
 import bcrypt from "bcryptjs";
 import { prisma } from "@/lib/prisma";
@@ -303,10 +304,12 @@ export async function registerPendingUser(params: { name: string; email: string 
     throw new Error("email_already_registered");
   }
 
+  // 「確認メールを送信する」を押した時点で利用規約・プライバシーポリシーに同意したものとして、版と日時を残す
+  const terms = { termsAcceptedVersion: LEGAL_VERSION, termsAcceptedAt: new Date() };
   const user = existing
-    ? await prisma.user.update({ where: { id: existing.id }, data: { name: params.name } })
+    ? await prisma.user.update({ where: { id: existing.id }, data: { name: params.name, ...terms } })
     : await prisma.user.create({
-        data: { name: params.name, email: normalizedEmail, passwordHash: null, emailVerified: false },
+        data: { name: params.name, email: normalizedEmail, passwordHash: null, emailVerified: false, ...terms },
       });
   return user;
 }

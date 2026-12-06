@@ -86,6 +86,18 @@ export function RegisterForm({ inviteToken }: { inviteToken?: string }) {
         <p className="text-sm text-red-600">{state.message}</p>
       ) : null}
 
+      <p className="mt-1 text-xs text-muted" data-testid="register-terms">
+        「確認メールを送信する」を押すと、
+        <Link href="/terms" target="_blank" className="text-primary underline">
+          利用規約
+        </Link>
+        と
+        <Link href="/privacy" target="_blank" className="text-primary underline">
+          プライバシーポリシー
+        </Link>
+        に同意したものとします。
+      </p>
+
       <button
         type="submit"
         disabled={pending}
