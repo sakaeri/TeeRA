@@ -60,6 +60,12 @@ try {
   await admin.waitForTimeout(300);
   body = await admin.textContent("body");
   log("edit modal pre-filled", body.includes("販促品を編集") && body.includes("夏用タオル"));
+  // 「i」に登録できない商品（お酒・たばこ等）と税金の注意が入っている
+  await admin.locator("h3", { hasText: "販促品を編集" }).getByRole("button", { name: "説明を見る" }).click();
+  const rules = (await admin.getByTestId("promo-rules").textContent()) ?? "";
+  log("「i」に登録できない商品（お酒・たばこ・医薬品・金券）が書いてある", ["お酒", "たばこ", "医薬品", "金券"].every((w) => rules.includes(w)));
+  log("「i」に現物給与の注意が書いてある", (await admin.getByTestId("info-popup").textContent()).includes("現物給与"));
+  await admin.getByTestId("info-popup").getByRole("button", { name: "閉じる" }).last().click();
 
   // 画像は最大5枚。お知らせの添付と同じく並べて表示し、✕で外せる（5枚あると追加できない）
   log("編集画面に登録済みの画像が5枚並ぶ", (await admin.locator("img[alt^='商品画像']").count()) === 5);
