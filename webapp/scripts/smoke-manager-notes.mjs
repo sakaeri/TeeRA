@@ -81,7 +81,7 @@ try {
   await write({ title: "給与の締め", content: "毎月20日締め" });
   const dorm = panel.locator("[data-testid=note-group]", { hasText: "寮情報" });
   const entries = await dorm.locator("[data-testid=note-group-entry]").allInnerTexts();
-  log("続きを書くと同じ塊に古い順で入る", entries.length === 2 && entries[0].includes("A寮：") && entries[1].includes("金庫"), JSON.stringify(entries));
+  log("続きを書くと同じ塊の上（新しい順）に入る", entries.length === 2 && entries[0].includes("金庫") && entries[1].includes("A寮："), JSON.stringify(entries));
   log("固定のボタンは出ない", (await panel.getByRole("button", { name: /固定/ }).count()) === 0);
   log("最後に書いた塊がいちばん上", (await panel.locator("[data-testid=note-group], [data-testid=note-single]").first().innerText()).includes("給与の締め"));
 

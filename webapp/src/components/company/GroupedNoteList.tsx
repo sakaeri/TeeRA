@@ -3,7 +3,7 @@
 import { useId, useState, type ReactNode } from "react";
 import { MAX_NOTE_TITLE_LENGTH } from "@/lib/noteAttachments";
 
-// 社内メモ（スタッフ・依頼主）の一覧。同じタイトルのメモは1つの塊にまとめて古い順（時系列）に並べ、
+// 社内メモ（スタッフ・依頼主）の一覧。同じタイトルのメモは1つの塊にまとめて新しい順（上が最新）に並べ、
 // タイトルなしのメモは今まで通り1件ずつ並べる。塊もメモも、最後に書いた日が新しい順。
 // 例：「請求書」→ 2026年はAさんにメール → 翌年はBさんにメール
 
@@ -16,7 +16,7 @@ export type GroupableNote = {
 
 type Item<N> = { kind: "group"; title: string; notes: N[] } | { kind: "single"; note: N };
 
-// notes は新しい順で渡される
+// notes は新しい順で渡される。塊の中も新しい順のまま（いちばん上が最新）
 function groupNotes<N extends GroupableNote>(notes: N[]): Item<N>[] {
   const items: Item<N>[] = [];
   const groups = new Map<string, N[]>();
@@ -34,8 +34,7 @@ function groupNotes<N extends GroupableNote>(notes: N[]): Item<N>[] {
       items.push({ kind: "group", title: n.title, notes: list });
     }
   }
-  // 塊の中は古い順（上から読むと経緯が分かる）
-  return items.map((it) => (it.kind === "group" ? { ...it, notes: [...it.notes].reverse() } : it));
+  return items;
 }
 
 export function noteTitles(notes: GroupableNote[]): string[] {
@@ -181,30 +180,30 @@ export function GroupedNoteList<N extends GroupableNote>({
               {footer(it.note)}
             </li>
           ) : (
-            <li key={`g:${it.title}`} className="rounded-lg border border-primary/40 text-sm" data-testid="note-group">
+            <li key={`g:${it.title}`} className="rounded-lg border border-border text-sm" data-testid="note-group">
               <button
                 type="button"
                 onClick={() => toggle(it.title)}
-                className="flex w-full items-center justify-between gap-2 rounded-t-lg bg-primary/5 px-3 py-2 text-left"
+                className="flex w-full items-center justify-between gap-3 px-3 py-2.5 text-left"
                 aria-expanded={!closed.has(it.title)}
               >
-                <span className="min-w-0 truncate font-semibold text-primary">
-                  {closed.has(it.title) ? "▶" : "▼"} {it.title}
-                </span>
-                <span className="shrink-0 text-xs text-muted">
-                  {it.notes.length}件・最終 {it.notes[it.notes.length - 1].createdAt}
+                <span className="min-w-0 truncate font-semibold text-primary">{it.title}</span>
+                <span className="flex shrink-0 items-center gap-2">
+                  <span className="rounded-full bg-primary/10 px-2 py-0.5 text-xs font-semibold text-primary">{it.notes.length}件</span>
+                  <svg
+                    viewBox="0 0 20 20"
+                    aria-hidden="true"
+                    className={`h-4 w-4 text-muted transition-transform ${closed.has(it.title) ? "-rotate-90" : ""}`}
+                  >
+                    <path d="M5 8l5 5 5-5" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
+                  </svg>
                 </span>
               </button>
               {closed.has(it.title) ? null : (
                 <>
-                  <ol className="divide-y divide-border/60">
-                    {it.notes.map((n, i) => (
+                  <ol className="divide-y divide-border/60 border-t border-border/60">
+                    {it.notes.map((n) => (
                       <li key={n.id} className="px-3 py-2.5" data-testid="note-group-entry">
-                        {i === it.notes.length - 1 && it.notes.length > 1 ? (
-                          <span className="mb-1 mr-1 inline-block rounded-full bg-primary px-2 py-0.5 text-[10px] font-semibold text-primary-foreground">
-                            最新
-                          </span>
-                        ) : null}
                         {renderBody(n)}
                         {footer(n)}
                       </li>
