@@ -825,7 +825,10 @@ function PromoItemModal({ editingItem, onClose }: { editingItem?: PromoItem; onC
   const [visibility, setVisibility] = useState<"OWN_STAFF" | "PUBLIC">(editingItem?.visibility ?? "OWN_STAFF");
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
 
-  const canSubmit = imageUrls.length > 0 && !uploading && Boolean(name) && Boolean(pointsCost) && Boolean(stock);
+  // 新しく登録する時だけ「登録できない商品ではありません」の✅が必要（編集では聞かない）
+  const [prohibitedChecked, setProhibitedChecked] = useState(false);
+  const canSubmit =
+    imageUrls.length > 0 && !uploading && Boolean(name) && Boolean(pointsCost) && Boolean(stock) && (Boolean(editingItem) || prohibitedChecked);
 
   return (
     <div className="fixed inset-0 z-30 flex items-center justify-center bg-black/30 p-4" onClick={onClose}>
@@ -839,6 +842,14 @@ function PromoItemModal({ editingItem, onClose }: { editingItem?: PromoItem; onC
               販促品を{editingItem ? "編集" : "登録"}
               <InfoPopupButton title="販促品について">
                 TeeRAで稼働するスタッフに販促品を提供し、自社をPRできる機能です。スタッフは業務報告のたびにポイントが貯まり、そのポイントでこの販促品と交換できます。「フリー掲載」にすると、自社のスタッフ以外（TeeRAで働くほかの会社のスタッフ）も交換できます。商品の価値に見合った交換ポイント数を設定してください。
+                <span data-testid="promo-rules" className="mt-3 block">
+                  <span className="block font-semibold text-primary">登録できない商品</span>
+                  お酒・たばこ（20歳未満のスタッフもいるため）、医薬品、商品券・金券などの現金に近いもの、危険物、生き物は登録できません。
+                </span>
+                <span className="mt-3 block">
+                  <span className="block font-semibold text-primary">発送と税金について</span>
+                  発送・商品の品質・お問い合わせは登録した会社の対応になります。自社のスタッフに渡す販促品は給与（現物給与）として課税の対象になる場合があるため、扱いは顧問の税理士などにご確認ください。
+                </span>
               </InfoPopupButton>
             </h3>
             <button type="button" onClick={onClose} className="text-muted">
@@ -935,6 +946,18 @@ function PromoItemModal({ editingItem, onClose }: { editingItem?: PromoItem; onC
           ) : null}
         </div>
 
+        {editingItem ? null : (
+          <label className="mt-4 flex items-start gap-2 text-sm">
+            <input
+              type="checkbox"
+              checked={prohibitedChecked}
+              onChange={(e) => setProhibitedChecked(e.target.checked)}
+              className="mt-0.5 h-4 w-4 shrink-0"
+            />
+            <span>お酒・たばこ・医薬品・金券など、登録できない商品ではありません</span>
+          </label>
+        )}
+
         <button
           type="button"
           disabled={pending || !canSubmit}
@@ -951,7 +974,7 @@ function PromoItemModal({ editingItem, onClose }: { editingItem?: PromoItem; onC
               if (editingItem) {
                 await updatePromoItemAction(editingItem.id, payload);
               } else {
-                await createPromoItemAction(payload);
+                await createPromoItemAction({ ...payload, prohibitedItemsChecked: prohibitedChecked });
               }
               onClose();
             })
