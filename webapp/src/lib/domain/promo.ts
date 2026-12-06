@@ -34,9 +34,17 @@ export async function createPromoItem(params: {
   stock: number;
   description?: string;
   visibility?: PromoVisibility;
+  prohibitedItemsCheckedByUserId?: string;
 }) {
-  const { imageUrls, visibility, ...rest } = params;
-  return prisma.promoItem.create({ data: { ...rest, visibility: normalizeVisibility(visibility), ...promoImageColumns(imageUrls) } });
+  const { imageUrls, visibility, prohibitedItemsCheckedByUserId, ...rest } = params;
+  return prisma.promoItem.create({
+    data: {
+      ...rest,
+      visibility: normalizeVisibility(visibility),
+      ...promoImageColumns(imageUrls),
+      ...(prohibitedItemsCheckedByUserId ? { prohibitedItemsCheckedAt: new Date(), prohibitedItemsCheckedByUserId } : {}),
+    },
+  });
 }
 
 export async function updatePromoItem(

@@ -825,7 +825,10 @@ function PromoItemModal({ editingItem, onClose }: { editingItem?: PromoItem; onC
   const [visibility, setVisibility] = useState<"OWN_STAFF" | "PUBLIC">(editingItem?.visibility ?? "OWN_STAFF");
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
 
-  const canSubmit = imageUrls.length > 0 && !uploading && Boolean(name) && Boolean(pointsCost) && Boolean(stock);
+  // 新しく登録する時だけ「登録できない商品ではありません」の✅が必要（編集では聞かない）
+  const [prohibitedChecked, setProhibitedChecked] = useState(false);
+  const canSubmit =
+    imageUrls.length > 0 && !uploading && Boolean(name) && Boolean(pointsCost) && Boolean(stock) && (Boolean(editingItem) || prohibitedChecked);
 
   return (
     <div className="fixed inset-0 z-30 flex items-center justify-center bg-black/30 p-4" onClick={onClose}>
@@ -943,6 +946,18 @@ function PromoItemModal({ editingItem, onClose }: { editingItem?: PromoItem; onC
           ) : null}
         </div>
 
+        {editingItem ? null : (
+          <label className="mt-4 flex items-start gap-2 text-sm">
+            <input
+              type="checkbox"
+              checked={prohibitedChecked}
+              onChange={(e) => setProhibitedChecked(e.target.checked)}
+              className="mt-0.5 h-4 w-4 shrink-0"
+            />
+            <span>お酒・たばこ・医薬品・金券など、登録できない商品ではありません</span>
+          </label>
+        )}
+
         <button
           type="button"
           disabled={pending || !canSubmit}
@@ -959,7 +974,7 @@ function PromoItemModal({ editingItem, onClose }: { editingItem?: PromoItem; onC
               if (editingItem) {
                 await updatePromoItemAction(editingItem.id, payload);
               } else {
-                await createPromoItemAction(payload);
+                await createPromoItemAction({ ...payload, prohibitedItemsChecked: prohibitedChecked });
               }
               onClose();
             })

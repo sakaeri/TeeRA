@@ -13,11 +13,15 @@ export async function createPromoItemAction(input: {
   stock: number;
   description?: string;
   visibility?: "OWN_STAFF" | "PUBLIC";
+  // 「お酒・たばこ・医薬品・金券など、登録できない商品ではありません」に✅したか
+  prohibitedItemsChecked: boolean;
 }) {
-  const { membership } = await requireCompanyAdminOrEditor();
+  const { userId, membership } = await requireCompanyAdminOrEditor();
   if (!canManage(membership)) throw new Error("forbidden");
+  const { prohibitedItemsChecked, ...rest } = input;
+  if (!prohibitedItemsChecked) throw new Error("登録できない商品ではないことを確認してください。");
 
-  await createPromoItem({ ...input, companyId: membership.companyId });
+  await createPromoItem({ ...rest, companyId: membership.companyId, prohibitedItemsCheckedByUserId: userId });
   revalidatePath("/company");
 }
 

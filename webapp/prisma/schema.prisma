@@ -1819,6 +1819,9 @@ model PromoItem {
   description String?
   // 掲載先：OWN_STAFF＝自社のスタッフだけ／PUBLIC＝フリー掲載（TeeRAのスタッフなら誰でも交換できる）
   visibility  String   @default("OWN_STAFF")
+  // 登録時に「登録できない商品ではありません」に✅した日時と人（記録用）
+  prohibitedItemsCheckedAt       DateTime?
+  prohibitedItemsCheckedByUserId String?
   createdAt   DateTime @default(now())
 
   company     Company           @relation(fields: [companyId], references: [id], onDelete: Cascade)
