@@ -78,7 +78,7 @@ export default function PrivacyPage() {
                   "サーバー・ファイルの保管：Vercel Inc.（米国）",
                   "決済：Stripe, Inc.（米国）",
                   "メールの送信：Resend, Inc.（米国）",
-                  "データベースの保管：【データベースの事業者名（国）】",
+                  "データベースの保管：Supabase, Inc.（米国）",
                 ]}
               />
               <p>これらの事業者は外国にあるため、個人情報が外国で保管・処理されることがあります。</p>
