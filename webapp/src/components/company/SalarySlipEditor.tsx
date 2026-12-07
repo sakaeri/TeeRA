@@ -3,6 +3,8 @@
 import { MonthCancellations, type MonthCancellation } from "@/components/company/MonthCancellations";
 
 import { RateFixList } from "@/components/company/RateFixList";
+import { ContractNotice } from "@/components/company/SalaryContractNotice";
+import type { SalaryContractNotice } from "@/lib/domain/payroll";
 import { PdfLink } from "@/components/PdfLink";
 import { applyLineOrder } from "@/lib/invoiceLineGrouping";
 import { isFixedAmountRow } from "@/lib/quantityUnit";
@@ -81,6 +83,8 @@ export function SalarySlipEditor({
     unresolved: UnresolvedShift[];
     // スタッフの請求書で受け取った（ので載せていない）勤務の数
     invoicedShiftCount?: number;
+    // 雇用契約まわりで勤務が入らない理由（同意待ち・契約がない・開始日より前）
+    contractNotice?: SalaryContractNotice | null;
     // ×で外した勤務（「明細に戻す」で戻せる）
     excludedShifts?: { shiftId: string; date: string; taskName: string | null; workplace: string | null; cancelled?: boolean }[];
     // ✕で外した手当・残業・月給・勤務から入る控除
@@ -195,6 +199,7 @@ export function SalarySlipEditor({
             : "この月の勤務は、すべてスタッフの請求書で受け取り済みです。"}
         </p>
       ) : null}
+      {slip.contractNotice ? <ContractNotice notice={slip.contractNotice} staffName={staffName} staffUserId={staffUserId} /> : null}
       {slip.unresolved.length > 0 ? <UnresolvedWarning salarySlipId={slip.id} staffUserId={staffUserId} unresolved={slip.unresolved} /> : null}
 
       <section className="rounded-2xl border border-border bg-white/60 p-6">

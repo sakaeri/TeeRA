@@ -618,6 +618,65 @@ export async function computeApprovedWorkLines(params: {
   return { lines: [...lines, ...cancelPayLines], unresolved, hasContract: true, deductionUses };
 }
 
+// 給料明細に勤務が入らない理由（雇用契約まわり）。理由がわからないまま0円にならないよう、明細の上に案内を出す。
+// none＝雇用契約書がない／pending＝同意待ちの契約しかない／before_start＝契約の開始日より前の勤務がある
+export type SalaryContractNotice =
+  | { kind: "none" }
+  | { kind: "pending" }
+  | { kind: "before_start"; contractId: string; contractStart: string; firstDate: string; lastDate: string; count: number };
+
+export async function salaryContractNotice(params: { companyId: string; staffUserId: string; targetMonth: string }): Promise<SalaryContractNotice | null> {
+  const { start, end } = await payrollPeriod(params.companyId, params.targetMonth);
+  const reports = await prisma.workReport.findMany({
+    where: {
+      staffUserId: params.staffUserId,
+      outcome: "WORKED",
+      approvalStatus: "APPROVED",
+      computedMinutes: { gt: 0 },
+      shift: { companyId: params.companyId, date: { gte: start, lt: end } },
+    },
+    select: { shift: { select: { date: true } } },
+  });
+  if (reports.length === 0) return null;
+  const usable = await contractsWithWageVersions(params.companyId, params.staffUserId);
+  if (usable.length === 0) {
+    const any = await prisma.staffContract.count({ where: { staffUserId: params.staffUserId, template: { companyId: params.companyId } } });
+    return any > 0 ? { kind: "pending" } : { kind: "none" };
+  }
+  // いちばん早く始まる契約より前の勤務（その契約の開始日を、いちばん早い勤務の日に直せば入る）
+  const startOf = (c: ContractWithWageVersions) => c.contractStartDate ?? c.template.contractStartDate;
+  const earliest = usable.reduce((a, b) => (startOf(b) < startOf(a) ? b : a));
+  const earliestStart = startOf(earliest);
+  const before = reports.map((r) => r.shift.date).filter((d) => d < earliestStart && !pickContractForDate(usable, d));
+  if (before.length === 0) return null;
+  before.sort((a, b) => a.getTime() - b.getTime());
+  const ymd = (d: Date) => d.toISOString().slice(0, 10);
+  return {
+    kind: "before_start",
+    contractId: earliest.id,
+    contractStart: ymd(earliestStart),
+    firstDate: ymd(before[0]),
+    lastDate: ymd(before[before.length - 1]),
+    count: before.length,
+  };
+}
+
+// 雇用契約の開始日を前にずらす（実際に働き始めた日に合わせる）。最初の基本給の開始日も一緒にずらす
+// （基本給の開始日が契約の開始日のままだと、ずらした期間の基本給が決まらないため）
+export async function moveContractStartEarlier(contractId: string, newStart: Date) {
+  const contract = await prisma.staffContract.findUniqueOrThrow({ where: { id: contractId }, include: { template: true, wageVersions: true } });
+  const currentStart = contract.contractStartDate ?? contract.template.contractStartDate;
+  if (newStart >= currentStart) throw new Error("not_earlier");
+  const firstWage = contract.wageVersions.reduce<(typeof contract.wageVersions)[number] | null>((a, v) => (!a || v.effectiveFrom < a.effectiveFrom ? v : a), null);
+  await prisma.$transaction(async (tx) => {
+    await tx.staffContract.update({ where: { id: contract.id }, data: { contractStartDate: newStart } });
+    if (firstWage && firstWage.effectiveFrom > newStart) {
+      await tx.staffContractWageVersion.update({ where: { id: firstWage.id }, data: { effectiveFrom: newStart } });
+    }
+  });
+  return contract;
+}
+
 // 稼働支給額 always recalculates fresh from that month's approved shifts —
 // unfinalized months regenerate their SHIFT lines each time this runs, but
 // CUSTOM lines and deductions/leave settings are left untouched.
