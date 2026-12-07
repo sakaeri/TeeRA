@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState, useTransition } from "react";
+import { InfoPopupButton } from "@/components/InfoPopupButton";
 import { useRouter } from "next/navigation";
 import { redeemPromoItemAction } from "@/app/staff/points/actions";
 
@@ -287,35 +288,34 @@ export function StaffPointsView({
       </div>
 
       {tab === "list" ? (
-        <div className="flex flex-col gap-5">
-          {items.length + publicItems.length > 1 ? (
-            <div className="-mb-2 flex justify-end">
-              <select
-                value={sortKey}
-                onChange={(e) => changeSort(isSortKey(e.target.value) ? e.target.value : "recommended")}
-                aria-label="並び順"
-                data-testid="promo-sort"
-                className="rounded-lg border border-border bg-white px-2 py-1 text-xs text-foreground"
-              >
-                {(Object.keys(SORT_LABELS) as SortKey[]).map((k) => (
-                  <option key={k} value={k}>
-                    {SORT_LABELS[k]}
-                  </option>
-                ))}
-              </select>
+        <div className="flex flex-col gap-3">
+          {items.length + publicItems.length > 1 || publicItems.length > 0 ? (
+            <div className="flex items-center justify-end gap-1.5">
+              {publicItems.length > 0 ? (
+                <InfoPopupButton title="ほかの会社の販促品">
+                  <p>「提供：〇〇」と出ている商品は、TeeRAのほかの会社がフリー掲載している販促品です。ポイントはどの会社で貯めた分でも使えます。</p>
+                  <p className="mt-2">交換すると、発送のために送り先（名前・住所・電話番号）が提供の会社に伝わります。</p>
+                </InfoPopupButton>
+              ) : null}
+              {items.length + publicItems.length > 1 ? (
+                <select
+                  value={sortKey}
+                  onChange={(e) => changeSort(isSortKey(e.target.value) ? e.target.value : "recommended")}
+                  aria-label="並び順"
+                  data-testid="promo-sort"
+                  className="rounded-lg border border-border bg-white px-2 py-1 text-xs text-foreground"
+                >
+                  {(Object.keys(SORT_LABELS) as SortKey[]).map((k) => (
+                    <option key={k} value={k}>
+                      {SORT_LABELS[k]}
+                    </option>
+                  ))}
+                </select>
+              ) : null}
             </div>
           ) : null}
-          <div>
-            {publicItems.length > 0 ? <h3 className="mb-2 text-sm font-semibold text-primary">所属先の販促品</h3> : null}
-            {renderGrid(sortItems(items, sortKey), "商品がありません。")}
-          </div>
-          {publicItems.length > 0 ? (
-            <div data-testid="public-promo-items">
-              <h3 className="mb-0.5 text-sm font-semibold text-primary">みんなの販促品</h3>
-              <p className="mb-2 text-xs text-muted">TeeRAの会社がフリー掲載している販促品です。ポイントはどの会社で貯めた分でも使えます。</p>
-              {renderGrid(sortItems(publicItems, sortKey), "")}
-            </div>
-          ) : null}
+          {/* 所属先の分とほかの会社のフリー掲載を1つの一覧に。おすすめ順は所属先が先、ほかの会社の分にはカードに「提供：」が出る */}
+          <div data-testid="promo-list">{renderGrid(sortItems([...items, ...publicItems], sortKey), "商品がありません。")}</div>
         </div>
       ) : (
         <ul className="flex flex-col gap-2">

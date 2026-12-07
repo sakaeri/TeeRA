@@ -4,7 +4,7 @@ import { extractMagicLinkFromLog } from "./_lib/magicLinkAuth.mjs";
 
 // 販促品の掲載先：
 // ・「自社スタッフのみ」は自社のスタッフだけに見え、ほかの会社のスタッフは交換できない
-// ・「フリー掲載」はほかの会社のスタッフにも「みんなの販促品」として見え、交換できる（送り先が伝わる確認つき）
+// ・「フリー掲載」はほかの会社のスタッフにも同じ一覧に「提供：会社名」つきで見え、交換できる（送り先が伝わる確認つき）
 // ・会社の注文一覧で、自社のスタッフでない人の注文に「外部」と出る
 // ・販促品の登録画面で掲載先を選べる
 
@@ -91,14 +91,15 @@ try {
   psql(`update "PromoItem" set description=E'改行1行目\\n改行2行目' where name='A社フリーキャップ${suffix}';`);
   // B社スタッフのポイント画面
   await staffB.goto("http://localhost:3000/staff/points");
-  const pub = staffB.getByTestId("public-promo-items");
+  const pub = staffB.getByTestId("promo-list");
   await pub.waitFor();
   const pubText = await pub.innerText();
-  log("ほかの会社のフリー掲載は「みんなの販促品」に出る", pubText.includes(`A社フリーキャップ${suffix}`));
+  log("ほかの会社のフリー掲載も同じ一覧に出る", pubText.includes(`A社フリーキャップ${suffix}`));
+  log("一覧を「所属先／みんな」に分けない", !(await staffB.locator("main").innerText()).includes("みんなの販促品"));
   log("ほかの会社の自社スタッフのみは出ない", !(await staffB.locator("body").innerText()).includes(`A社社員限定タオル${suffix}`));
 
-  log("一覧のカードに出している会社の名前が出る", (await pub.getByTestId("promo-card-company").first().innerText()) === `提供：販促A社${suffix}`);
-  log("所属先の販促品のカードには会社名を出さない", (await staffB.locator("[data-testid=promo-card-company]").count()) === (await pub.getByTestId("promo-card-company").count()));
+  log("ほかの会社の商品のカードに出している会社の名前が出る", (await pub.getByTestId("promo-card-company").first().innerText()) === `提供：販促A社${suffix}`);
+  log("所属先の販促品のカードには会社名を出さない", (await pub.getByTestId("promo-card-company").count()) === Number(psql(`select count(*) from "PromoItem" where visibility='PUBLIC' and "companyId"<>'${companyB}';`)));
 
   // フリー掲載を交換する
   await pub.getByText(`A社フリーキャップ${suffix}`).click();
