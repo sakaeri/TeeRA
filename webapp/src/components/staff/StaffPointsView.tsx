@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, useTransition } from "react";
+import { useEffect, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { redeemPromoItemAction } from "@/app/staff/points/actions";
 
@@ -395,6 +395,14 @@ function ItemDetailModal({
   const canRedeem = !pendingSince && !outOfStock && !insufficientPoints;
   const images = item.imageUrls.length > 0 ? item.imageUrls : [item.imageUrl];
   const [imageIndex, setImageIndex] = useState(0);
+  // 画像は指で横にスライドして見られる（スクロールスナップ）。矢印・点を押した時はそこまでスクロールする
+  const sliderRef = useRef<HTMLDivElement>(null);
+  function showImage(i: number) {
+    const el = sliderRef.current;
+    const next = (i + images.length) % images.length;
+    if (el) el.scrollTo({ left: next * el.clientWidth, behavior: "smooth" });
+    setImageIndex(next);
+  }
 
   return (
     <div className="fixed inset-0 z-30 flex items-center justify-center bg-black/30 p-4" onClick={onClose}>
@@ -412,14 +420,26 @@ function ItemDetailModal({
         {images.length > 0 ? (
           <div className="relative mb-3">
             <div className="relative aspect-square w-full overflow-hidden rounded-lg bg-background">
-              {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img src={images[imageIndex]} alt="" className="h-full w-full object-cover" />
+              <div
+                ref={sliderRef}
+                data-testid="promo-image-slider"
+                onScroll={(e) => {
+                  const el = e.currentTarget;
+                  if (el.clientWidth > 0) setImageIndex(Math.round(el.scrollLeft / el.clientWidth));
+                }}
+                className="flex h-full w-full snap-x snap-mandatory overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+              >
+                {images.map((url) => (
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img key={url} src={url} alt="" draggable={false} className="h-full w-full shrink-0 snap-center object-cover" />
+                ))}
+              </div>
               {images.length > 1 ? (
                 <>
                   <button
                     type="button"
                     aria-label="前の画像"
-                    onClick={() => setImageIndex((i) => (i - 1 + images.length) % images.length)}
+                    onClick={() => showImage(imageIndex - 1)}
                     className="absolute left-1.5 top-1/2 flex h-7 w-7 -translate-y-1/2 items-center justify-center rounded-full bg-black/40 text-sm text-white"
                   >
                     ＜
@@ -427,7 +447,7 @@ function ItemDetailModal({
                   <button
                     type="button"
                     aria-label="次の画像"
-                    onClick={() => setImageIndex((i) => (i + 1) % images.length)}
+                    onClick={() => showImage(imageIndex + 1)}
                     className="absolute right-1.5 top-1/2 flex h-7 w-7 -translate-y-1/2 items-center justify-center rounded-full bg-black/40 text-sm text-white"
                   >
                     ＞
@@ -442,7 +462,8 @@ function ItemDetailModal({
                     key={url}
                     type="button"
                     aria-label={`${i + 1}枚目の画像を表示`}
-                    onClick={() => setImageIndex(i)}
+                    onClick={() => showImage(i)}
+                    aria-current={i === imageIndex ? "true" : undefined}
                     className={`h-1.5 w-1.5 rounded-full ${i === imageIndex ? "bg-primary" : "bg-border"}`}
                   />
                 ))}

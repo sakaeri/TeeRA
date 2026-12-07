@@ -183,17 +183,24 @@ try {
   body = await staff.textContent("body");
   log("detail popup opens with shipping form", body.includes("お届け先を入力して交換してください"));
 
-  // ①: 4 images registered → ＜＞ carousel with dot indicators, not a stacked grid
-  const modalImg = staff.locator("div.relative.mb-3 img[alt='']").first();
-  const firstSrc = await modalImg.getAttribute("src");
+  // ①: 4 images registered → 横スライド（スクロールスナップ）＋＜＞＋点で切り替え
+  const slider = staff.getByTestId("promo-image-slider");
+  const activeDot = async () =>
+    (await staff.locator("button[aria-label$='枚目の画像を表示']").evaluateAll((els) => els.findIndex((e) => e.getAttribute("aria-current") === "true")));
+  const shown = () => slider.evaluate((el) => Math.round(el.scrollLeft / el.clientWidth));
   log("carousel shows 4 dot indicators", (await staff.locator("button[aria-label$='枚目の画像を表示']").count()) === 4);
+  log("slider holds all 4 images side by side", (await slider.locator("img").count()) === 4 && (await slider.evaluate((el) => el.scrollWidth >= el.clientWidth * 4 - 2)));
   await staff.getByRole("button", { name: "次の画像" }).click();
-  await staff.waitForTimeout(200);
-  const secondSrc = await modalImg.getAttribute("src");
-  log("next arrow (＞) slides to the 2nd image", secondSrc !== firstSrc && secondSrc === "https://example.com/mug2.png");
+  await staff.waitForTimeout(700);
+  log("next arrow (＞) slides to the 2nd image", (await shown()) === 1 && (await activeDot()) === 1);
   await staff.getByRole("button", { name: "前の画像" }).click();
-  await staff.waitForTimeout(200);
-  log("prev arrow (＜) slides back to the 1st image", (await modalImg.getAttribute("src")) === firstSrc);
+  await staff.waitForTimeout(700);
+  log("prev arrow (＜) slides back to the 1st image", (await shown()) === 0 && (await activeDot()) === 0);
+  // 指で横にスライドした時と同じく、スクロールすると点も追いかける
+  await slider.evaluate((el) => el.scrollTo({ left: el.clientWidth * 2 }));
+  await staff.waitForTimeout(500);
+  log("swiping sideways moves to the 3rd image and the dot follows", (await shown()) === 2 && (await activeDot()) === 2);
+  log("slider snaps horizontally", (await slider.evaluate((el) => getComputedStyle(el).scrollSnapType)).startsWith("x"));
 
   await staff.fill('input[placeholder="例：山田 太郎"]', "テスト 花子");
   await staff.fill('input[placeholder="例：123-4567"]', "160-0000");
