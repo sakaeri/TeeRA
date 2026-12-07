@@ -737,6 +737,86 @@ export async function reopenInvoiceForEdit(invoiceId: string) {
   return prisma.invoice.update({ where: { id: invoiceId }, data: { status: "DRAFT" } });
 }
 
+// 請求書の下書きを消す（手で足した行・メモも消える。依頼主はまた「新しく作成」に出る）。
+// 発行してから「内容を修正する」で下書きに戻したものも消せる。載っていた勤務は未請求に戻る
+// （発行の記録は無料枠の数え方に使うので、請求書から切り離して残す）
+export async function deleteDraftInvoice(invoiceId: string) {
+  const invoice = await prisma.invoice.findUniqueOrThrow({ where: { id: invoiceId } });
+  if (invoice.status !== "DRAFT") throw new Error("not_deletable");
+  await prisma.invoice.delete({ where: { id: invoice.id } });
+}
+
+// 「内容を修正する」で下書きに戻した請求書を、最後に発行した内容に戻して発行済みにする（修正をやめる）
+export async function cancelInvoiceRevision(invoiceId: string) {
+  const invoice = await prisma.invoice.findUniqueOrThrow({ where: { id: invoiceId }, include: { issues: { orderBy: { issuedAt: "desc" }, take: 1 } } });
+  const latest = invoice.issues[0];
+  if (invoice.status !== "DRAFT" || !latest) throw new Error("not_revising");
+  const snap = latest.snapshot as unknown as {
+    dueDate?: string | null;
+    note?: string | null;
+    groupLinesByTask?: boolean;
+    lineOrder?: unknown;
+    workRecord?: unknown;
+    invoiceRegistrationNumber?: string | null;
+    bankName?: string | null;
+    branchName?: string | null;
+    accountType?: string | null;
+    accountNumber?: string | null;
+    accountHolderName?: string | null;
+    lines?: {
+      shiftId: string | null;
+      staffName: string;
+      description: string;
+      hours: number;
+      rate: number;
+      amount: number;
+      taxRatePercent: number;
+      unit?: string | null;
+      sortOrder?: number;
+      isManuallyEdited?: boolean;
+    }[];
+  };
+  const lines = snap.lines ?? [];
+  await prisma.$transaction(async (tx) => {
+    await tx.invoiceLine.deleteMany({ where: { invoiceId: invoice.id } });
+    if (lines.length > 0) {
+      await tx.invoiceLine.createMany({
+        data: lines.map((l) => ({
+          invoiceId: invoice.id,
+          shiftId: l.shiftId ?? null,
+          staffName: l.staffName,
+          description: l.description,
+          hours: l.hours,
+          rate: l.rate,
+          amount: l.amount,
+          taxRatePercent: l.taxRatePercent,
+          unit: l.unit ?? null,
+          sortOrder: l.sortOrder ?? 0,
+          isManuallyEdited: l.isManuallyEdited ?? false,
+        })),
+      });
+    }
+    await tx.invoice.update({
+      where: { id: invoice.id },
+      data: {
+        status: "ISSUED",
+        dueDate: snap.dueDate ? new Date(snap.dueDate) : invoice.dueDate,
+        note: snap.note ?? null,
+        groupLinesByTask: snap.groupLinesByTask ?? invoice.groupLinesByTask,
+        attachWorkRecord: snap.workRecord !== undefined ? Boolean(snap.workRecord) : invoice.attachWorkRecord,
+        lineOrder: (snap.lineOrder as string[] | undefined) ?? invoice.lineOrder ?? [],
+        invoiceRegistrationNumberSnapshot: snap.invoiceRegistrationNumber ?? invoice.invoiceRegistrationNumberSnapshot,
+        bankName: snap.bankName ?? null,
+        branchName: snap.branchName ?? null,
+        accountType: snap.accountType ?? null,
+        accountNumber: snap.accountNumber ?? null,
+        accountHolderName: snap.accountHolderName ?? null,
+        invoicedShiftIds: lines.map((l) => l.shiftId).filter((id): id is string => Boolean(id)),
+      },
+    });
+  });
+}
+
 // 発行: 給料明細と同じく、同月内（同じInvoice行）の初回発行だけ1Tee課金し、
 // 以降の同月内の再発行（内容を修正しての再発行を含む）は無料。
 // invoicedShiftIdsは編集中ではなく実際の発行時点でロックする。
@@ -785,6 +865,8 @@ export async function issueInvoice(params: { invoiceId: string; issuedByUserId: 
     return tx.invoiceIssue.create({
       data: {
         invoiceId: invoice.id,
+        issuingCompanyId: invoice.issuingCompanyId,
+        periodLabel: invoice.periodLabel,
         countsAgainstQuota,
         snapshot: {
           periodLabel: invoice.periodLabel,

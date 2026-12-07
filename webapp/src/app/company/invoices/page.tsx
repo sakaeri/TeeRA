@@ -22,6 +22,7 @@ import { MonthNavBar } from "@/components/company/MonthNavBar";
 import { CreateRecordButton } from "@/components/company/CreateRecordButton";
 import { todayJstParts, earliestAllowedMonth, cutoffMonthString } from "@/lib/date";
 import Link from "next/link";
+import { DraftInvoiceActions } from "@/components/company/DraftInvoiceActions";
 import { PdfLink } from "@/components/PdfLink";
 import { IssueHistory } from "@/components/company/IssueHistory";
 import { invoiceRecipientName } from "@/lib/invoiceRecipient";
@@ -246,25 +247,25 @@ export default async function InvoicesPage({
               <p className="text-sm text-muted">下書き中の請求書はありません。</p>
             ) : (
               <ul className="flex flex-col gap-1">
-                {draftInvoices.map((inv) => (
-                  <li key={inv.id}>
-                    <Link
-                      href={`/company/invoices?month=${periodLabel}&client=${inv.companyRelationshipId}`}
-                      className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border bg-white/60 px-4 py-2 text-sm hover:bg-background"
-                    >
-                      <span className="flex items-center gap-2">
-                        <span className="font-medium">
-                          {inv.companyRelationship.clientCompany?.name ?? inv.companyRelationship.proxyName}
-                        </span>
+                {draftInvoices.map((inv) => {
+                  const name = inv.companyRelationship.clientCompany?.name ?? inv.companyRelationship.proxyName ?? "";
+                  return (
+                    <li key={inv.id} className="flex items-center gap-1" data-testid="draft-invoice-row">
+                      <Link
+                        href={`/company/invoices?month=${periodLabel}&client=${inv.companyRelationshipId}`}
+                        className="flex min-w-0 flex-1 items-center gap-2 rounded-lg border border-border bg-white/60 px-4 py-2 text-sm hover:bg-background"
+                      >
+                        <span className="min-w-0 flex-1 truncate font-medium">{name}</span>
                         {inv.issues.length > 0 ? (
-                          <span className="rounded-full bg-accent/20 px-2 py-0.5 text-xs text-accent">
+                          <span className="shrink-0 whitespace-nowrap rounded-full bg-accent/20 px-2 py-0.5 text-xs text-accent">
                             発行済み（修正中）
                           </span>
                         ) : null}
-                      </span>
-                    </Link>
-                  </li>
-                ))}
+                      </Link>
+                      <DraftInvoiceActions invoiceId={inv.id} clientName={name} revising={inv.issues.length > 0} />
+                    </li>
+                  );
+                })}
               </ul>
             )}
           </section>

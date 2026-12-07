@@ -45,7 +45,11 @@ async function countPdfQuotaUsed(tx: Tx | typeof prisma, companyId: string, targ
       where: { countsAgainstQuota: true, OR: [{ companyId, targetMonth }, { companyId: null, salarySlip: { companyId, targetMonth } }] },
     }),
     tx.invoiceIssue.count({
-      where: { countsAgainstQuota: true, invoice: { issuingCompanyId: companyId, periodLabel: targetMonth } },
+      // 請求書を削除した発行分も数える（会社・対象月は発行の記録に持っている）
+      where: {
+        countsAgainstQuota: true,
+        OR: [{ issuingCompanyId: companyId, periodLabel: targetMonth }, { issuingCompanyId: null, invoice: { issuingCompanyId: companyId, periodLabel: targetMonth } }],
+      },
     }),
     // 業務委託のスタッフから届いた請求書を開いた分（staffInvoices.ts）
     tx.staffInvoice.count({ where: { countsAgainstQuota: true, companyId, targetMonth } }),

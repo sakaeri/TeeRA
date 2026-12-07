@@ -1648,14 +1648,20 @@ model InvoiceLine {
 // 以降の同月内の再発行は無料（issuing.tsのissueInvoice参照）。
 model InvoiceIssue {
   id                 String   @id @default(cuid())
-  invoiceId          String
+  // 発行後に請求書ごと削除した時はnull（無料枠の数え方に使うので、発行の記録は残す）
+  invoiceId          String?
+  // 無料枠を数えるための会社・対象月（請求書を削除しても数えられるように持っておく）
+  issuingCompanyId   String?
+  periodLabel        String?
   snapshot           Json
   countsAgainstQuota Boolean  @default(false) // true if it consumed the plan's monthly free-PDF quota instead of Tee
   issuedAt           DateTime @default(now())
   // 会社が発行履歴から「削除」した過去の発行分（画面に出さないだけ。無料枠の数え方に使うので記録は残す）
   hiddenAt           DateTime?
 
-  invoice Invoice @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
+  invoice Invoice? @relation(fields: [invoiceId], references: [id], onDelete: SetNull)
+
+  @@index([issuingCompanyId, periodLabel])
 }
 
 // ---------------------------------------------------------------------------
