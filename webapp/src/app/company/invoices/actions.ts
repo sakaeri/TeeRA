@@ -21,6 +21,8 @@ import {
   setInvoiceRegistrationNumber,
   issueInvoice,
   reopenInvoiceForEdit,
+  deleteDraftInvoice,
+  cancelInvoiceRevision,
   includeEarlierShifts,
   markEarlierShiftsBilled,
   unmarkShiftBilled,
@@ -147,6 +149,20 @@ export async function issueInvoiceAction(invoiceId: string) {
 export async function reopenInvoiceForEditAction(invoiceId: string) {
   await assertAccess(invoiceId);
   await reopenInvoiceForEdit(invoiceId);
+  revalidatePath("/company/invoices");
+}
+
+// 請求書の下書き（発行後に修正中のものを含む）を消す
+export async function deleteDraftInvoiceAction(invoiceId: string) {
+  await assertAccess(invoiceId);
+  await deleteDraftInvoice(invoiceId);
+  revalidatePath("/company/invoices");
+}
+
+// 修正中の請求書を、最後に発行した内容に戻す
+export async function cancelInvoiceRevisionAction(invoiceId: string) {
+  await assertAccess(invoiceId);
+  await cancelInvoiceRevision(invoiceId);
   revalidatePath("/company/invoices");
 }
 
