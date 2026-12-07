@@ -124,25 +124,25 @@ export function StaffPointsView({
                     setErrors((prev) => ({ ...prev, [i.id]: "" }));
                     setDetailItem(i);
                   }}
-                  className="block w-full rounded-xl border border-border bg-white/60 p-2 text-left text-sm hover:border-primary"
+                  className="block h-full w-full rounded-xl border border-border bg-white/60 p-1.5 text-left text-sm hover:border-primary"
                 >
                   <div className="relative mb-2 aspect-square w-full overflow-hidden rounded-lg bg-background">
                     {i.imageUrl ? (
                       // eslint-disable-next-line @next/next/no-img-element
                       <img src={i.imageUrl} alt="" className="h-full w-full object-cover" />
                     ) : null}
-                    <span className="absolute left-1.5 top-1.5 rounded-md bg-primary/85 px-1.5 py-0.5 text-[11px] font-bold tabular-nums text-primary-foreground">
+                    <span className="absolute left-1 top-1 rounded bg-primary/85 px-1 py-px text-[10px] font-bold tabular-nums text-primary-foreground">
                       {i.pointsCost}pt
                     </span>
                   </div>
-                  <div className="truncate font-medium">{i.name}</div>
+                  <div className="line-clamp-2 text-xs font-medium leading-snug">{i.name}</div>
                   {i.companyName ? (
                     <p className="truncate text-[11px] text-muted" data-testid="promo-card-company">
                       提供：{i.companyName}
                     </p>
                   ) : null}
                   {pendingSince || outOfStock ? (
-                    <p className="text-xs text-muted">
+                    <p className="text-[11px] text-muted">
                       {pendingSince ? `${formatMD(pendingSince)}注文済み` : "在庫切れ"}
                     </p>
                   ) : null}
