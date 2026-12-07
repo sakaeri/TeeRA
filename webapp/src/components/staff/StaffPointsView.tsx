@@ -396,7 +396,7 @@ function ItemDetailModal({
           </div>
         ) : null}
         <p className="mb-1 font-serif-jp text-lg font-bold text-primary">{item.pointsCost}pt</p>
-        {item.description ? <p className="mb-3 text-sm text-muted">{item.description}</p> : null}
+        {item.description ? <p className="mb-3 whitespace-pre-line text-sm text-muted">{item.description}</p> : null}
 
         {!canRedeem ? (
           <button

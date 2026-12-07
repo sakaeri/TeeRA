@@ -88,6 +88,7 @@ try {
   log("登録画面で掲載先を変えられる", psql(`select visibility from "PromoItem" where id='${ownOnlyId}';`) === "PUBLIC");
   psql(`update "PromoItem" set visibility='OWN_STAFF' where id='${ownOnlyId}';`);
 
+  psql(`update "PromoItem" set description=E'改行1行目\\n改行2行目' where name='A社フリーキャップ${suffix}';`);
   // B社スタッフのポイント画面
   await staffB.goto("http://localhost:3000/staff/points");
   const pub = staffB.getByTestId("public-promo-items");
@@ -102,6 +103,10 @@ try {
   // フリー掲載を交換する
   await pub.getByText(`A社フリーキャップ${suffix}`).click();
   await staffB.getByText(`提供：販促A社${suffix}（発送もこの会社がします）`).waitFor();
+  {
+    const desc = staffB.getByText("改行1行目");
+    log("詳細の説明文は改行どおりに表示される", (await desc.count()) === 1 && (await desc.evaluate((el) => getComputedStyle(el).whiteSpace)) === "pre-line" && (await desc.innerText()).includes("\n"));
+  }
   await staffB.getByPlaceholder("例：山田 太郎").fill("B社 太郎");
   await staffB.getByPlaceholder("例：123-4567").fill("100-0001");
   await staffB.getByPlaceholder("例：東京都渋谷区〇〇1-2-3").fill("東京都千代田区1-1");
