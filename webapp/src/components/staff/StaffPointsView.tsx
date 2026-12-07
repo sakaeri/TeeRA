@@ -136,6 +136,11 @@ export function StaffPointsView({
                     </span>
                   </div>
                   <div className="truncate font-medium">{i.name}</div>
+                  {i.companyName ? (
+                    <p className="truncate text-[11px] text-muted" data-testid="promo-card-company">
+                      提供：{i.companyName}
+                    </p>
+                  ) : null}
                   {pendingSince || outOfStock ? (
                     <p className="text-xs text-muted">
                       {pendingSince ? `${formatMD(pendingSince)}注文済み` : "在庫切れ"}

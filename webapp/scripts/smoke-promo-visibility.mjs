@@ -96,9 +96,12 @@ try {
   log("ほかの会社のフリー掲載は「みんなの販促品」に出る", pubText.includes(`A社フリーキャップ${suffix}`));
   log("ほかの会社の自社スタッフのみは出ない", !(await staffB.locator("body").innerText()).includes(`A社社員限定タオル${suffix}`));
 
+  log("一覧のカードに出している会社の名前が出る", (await pub.getByTestId("promo-card-company").first().innerText()) === `提供：販促A社${suffix}`);
+  log("所属先の販促品のカードには会社名を出さない", (await staffB.locator("[data-testid=promo-card-company]").count()) === (await pub.getByTestId("promo-card-company").count()));
+
   // フリー掲載を交換する
   await pub.getByText(`A社フリーキャップ${suffix}`).click();
-  await staffB.getByText(`提供：販促A社${suffix}`).waitFor();
+  await staffB.getByText(`提供：販促A社${suffix}（発送もこの会社がします）`).waitFor();
   await staffB.getByPlaceholder("例：山田 太郎").fill("B社 太郎");
   await staffB.getByPlaceholder("例：123-4567").fill("100-0001");
   await staffB.getByPlaceholder("例：東京都渋谷区〇〇1-2-3").fill("東京都千代田区1-1");
