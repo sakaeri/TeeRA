@@ -30,6 +30,7 @@ import {
   type UploadOnlyTemplateInput,
 } from "@/lib/domain/contracts";
 import { createStaffNotice } from "@/lib/domain/notices";
+import { moveContractStartEarlier } from "@/lib/domain/payroll";
 import { listAllowances } from "@/lib/domain/allowances";
 import {
   alignStaffRateName,
@@ -601,6 +602,23 @@ export async function moveStaffTaskRateStartAction(staffTaskRateId: string, newF
   await moveFirstVersionStart(rate.versions, newFrom, (id, effectiveFrom) =>
     prisma.staffTaskRateVersion.update({ where: { id }, data: { effectiveFrom } }),
   );
+  revalidatePath("/company/payroll");
+  revalidatePath("/company/roster");
+}
+
+// 給料明細の案内から：雇用契約の開始日を、実際に働き始めた日に合わせる（契約はそのまま有効・スタッフにお知らせ）
+export async function moveContractStartEarlierAction(staffContractId: string, newStart: string) {
+  const { membership } = await requireCompanyAdminOrEditor();
+  const contract = await prisma.staffContract.findFirstOrThrow({ where: { id: staffContractId, template: { companyId: membership.companyId } } });
+  if (!canManageAny(membership, await getStaffTeamIds(contract.staffUserId))) throw new Error("forbidden");
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(newStart)) throw new Error("invalid_date");
+  await moveContractStartEarlier(contract.id, new Date(`${newStart}T00:00:00.000Z`));
+  const [, m, d] = newStart.split("-").map(Number);
+  await createStaffNotice({
+    companyId: membership.companyId,
+    staffUserId: contract.staffUserId,
+    message: `雇用契約の開始日を${m}月${d}日に変更しました（実際に働き始めた日に合わせました）`,
+  });
   revalidatePath("/company/payroll");
   revalidatePath("/company/roster");
 }
