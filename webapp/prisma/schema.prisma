@@ -1831,6 +1831,8 @@ model PromoItem {
   // 登録時に「登録できない商品ではありません」に✅した日時と人（記録用）
   prohibitedItemsCheckedAt       DateTime?
   prohibitedItemsCheckedByUserId String?
+  // スタッフの商品一覧に出す順番（会社が↑↓で並べ替え。小さいほど上）
+  sortOrder   Int      @default(0)
   createdAt   DateTime @default(now())
 
   company     Company           @relation(fields: [companyId], references: [id], onDelete: Cascade)

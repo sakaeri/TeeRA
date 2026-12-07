@@ -4,7 +4,7 @@ import { revalidatePath } from "next/cache";
 import { requireCompanyAdminOrEditor } from "@/lib/auth/session";
 import { canManage } from "@/lib/auth/permissions";
 import { prisma } from "@/lib/prisma";
-import { createPromoItem, updatePromoItem, deletePromoItem, markRedemptionShipped } from "@/lib/domain/promo";
+import { createPromoItem, updatePromoItem, deletePromoItem, markRedemptionShipped, movePromoItem } from "@/lib/domain/promo";
 
 export async function createPromoItemAction(input: {
   imageUrls: string[];
@@ -51,6 +51,16 @@ export async function deletePromoItemAction(id: string) {
 
   await deletePromoItem(id);
   revalidatePath("/company");
+}
+
+export async function movePromoItemAction(id: string, direction: "up" | "down") {
+  const { membership } = await requireCompanyAdminOrEditor();
+  const item = await prisma.promoItem.findUniqueOrThrow({ where: { id } });
+  if (item.companyId !== membership.companyId || !canManage(membership)) throw new Error("forbidden");
+
+  await movePromoItem(membership.companyId, id, direction === "up" ? "up" : "down");
+  revalidatePath("/company");
+  revalidatePath("/staff/points");
 }
 
 export async function markRedemptionShippedAction(redemptionId: string) {

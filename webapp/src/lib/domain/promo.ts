@@ -3,7 +3,21 @@ import { prisma } from "@/lib/prisma";
 import { promoImageColumns } from "@/lib/promoImages";
 
 export async function listPromoItems(companyId: string) {
-  return prisma.promoItem.findMany({ where: { companyId }, orderBy: { createdAt: "asc" } });
+  return prisma.promoItem.findMany({ where: { companyId }, orderBy: PROMO_ORDER });
+}
+
+// 会社が決めた並び順（同じ番号なら古い順）
+const PROMO_ORDER = [{ sortOrder: "asc" as const }, { createdAt: "asc" as const }];
+
+// 販促品を1つ上／下に動かす。並びを振り直してから隣と入れ替える
+export async function movePromoItem(companyId: string, id: string, direction: "up" | "down") {
+  const items = await prisma.promoItem.findMany({ where: { companyId }, orderBy: PROMO_ORDER, select: { id: true } });
+  const ids = items.map((i) => i.id);
+  const from = ids.indexOf(id);
+  const to = direction === "up" ? from - 1 : from + 1;
+  if (from < 0 || to < 0 || to >= ids.length) return;
+  [ids[from], ids[to]] = [ids[to], ids[from]];
+  await prisma.$transaction(ids.map((itemId, idx) => prisma.promoItem.update({ where: { id: itemId }, data: { sortOrder: idx + 1 } })));
 }
 
 // 販促品の掲載先。OWN_STAFF＝自社のスタッフだけが見られる／PUBLIC＝フリー掲載（TeeRAのスタッフなら誰でも交換できる）
@@ -16,7 +30,7 @@ export function normalizeVisibility(v: unknown): PromoVisibility {
 // ほかの会社がフリー掲載にしている分（出している会社の名前つき）
 export async function listPromoItemsForStaff(activeCompanyId: string) {
   const [own, others] = await Promise.all([
-    prisma.promoItem.findMany({ where: { companyId: activeCompanyId }, orderBy: { createdAt: "asc" } }),
+    prisma.promoItem.findMany({ where: { companyId: activeCompanyId }, orderBy: PROMO_ORDER }),
     prisma.promoItem.findMany({
       where: { visibility: "PUBLIC", companyId: { not: activeCompanyId } },
       include: { company: { select: { name: true } } },
@@ -37,9 +51,12 @@ export async function createPromoItem(params: {
   prohibitedItemsCheckedByUserId?: string;
 }) {
   const { imageUrls, visibility, prohibitedItemsCheckedByUserId, ...rest } = params;
+  // 新しい商品はいちばん下に足す
+  const last = await prisma.promoItem.aggregate({ where: { companyId: params.companyId }, _max: { sortOrder: true } });
   return prisma.promoItem.create({
     data: {
       ...rest,
+      sortOrder: (last._max.sortOrder ?? 0) + 1,
       visibility: normalizeVisibility(visibility),
       ...promoImageColumns(imageUrls),
       ...(prohibitedItemsCheckedByUserId ? { prohibitedItemsCheckedAt: new Date(), prohibitedItemsCheckedByUserId } : {}),

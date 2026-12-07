@@ -38,6 +38,7 @@ export default async function StaffPointsPage() {
           pointsCost: i.pointsCost,
           stock: i.stock,
           description: i.description,
+          createdAt: i.createdAt.toISOString(),
         }))}
         publicItems={publicItems.map((i) => ({
           id: i.id,
@@ -47,6 +48,7 @@ export default async function StaffPointsPage() {
           pointsCost: i.pointsCost,
           stock: i.stock,
           description: i.description,
+          createdAt: i.createdAt.toISOString(),
           companyName: i.company.name,
         }))}
         orders={redemptions.map((r) => ({
