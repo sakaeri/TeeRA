@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useTransition } from "react";
+import { useEffect, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { redeemPromoItemAction } from "@/app/staff/points/actions";
 
@@ -15,7 +15,30 @@ type Item = {
   description: string | null;
   // ほかの会社がフリー掲載にしている販促品の、出している会社の名前（所属先の分はnull）
   companyName?: string | null;
+  // 登録日時（ISO）。「新しい順」の並べ替えに使う
+  createdAt?: string;
 };
+
+// 商品一覧の並び順。おすすめ順＝会社が決めた順番
+type SortKey = "recommended" | "pointsAsc" | "pointsDesc" | "newest";
+const SORT_LABELS: Record<SortKey, string> = {
+  recommended: "おすすめ順",
+  pointsAsc: "ポイントが少ない順",
+  pointsDesc: "ポイントが多い順",
+  newest: "新しい順",
+};
+const SORT_STORAGE_KEY = "teera.promoSort";
+function isSortKey(v: unknown): v is SortKey {
+  return typeof v === "string" && v in SORT_LABELS;
+}
+function sortItems(list: Item[], key: SortKey): Item[] {
+  if (key === "recommended") return list;
+  const copy = [...list];
+  if (key === "pointsAsc") copy.sort((a, b) => a.pointsCost - b.pointsCost);
+  else if (key === "pointsDesc") copy.sort((a, b) => b.pointsCost - a.pointsCost);
+  else copy.sort((a, b) => (b.createdAt ?? "").localeCompare(a.createdAt ?? ""));
+  return copy;
+}
 type Order = { id: string; itemName: string; itemImageUrl: string; pointsSpent: number; status: string; createdAt: string };
 type Tier = {
   approvedCount: number;
@@ -66,6 +89,21 @@ export function StaffPointsView({
 }) {
   const router = useRouter();
   const [tab, setTab] = useState<"list" | "orders">("list");
+  const [sortKey, setSortKey] = useState<SortKey>("recommended");
+  // 選んだ並び順は、この端末で覚えておく（次に開いた時もそのまま）
+  useEffect(() => {
+    try {
+      const saved = window.localStorage.getItem(SORT_STORAGE_KEY);
+      // eslint-disable-next-line react-hooks/set-state-in-effect
+      if (isSortKey(saved)) setSortKey(saved);
+    } catch {}
+  }, []);
+  function changeSort(key: SortKey) {
+    setSortKey(key);
+    try {
+      window.localStorage.setItem(SORT_STORAGE_KEY, key);
+    } catch {}
+  }
   const [pending, startTransition] = useTransition();
   const [errors, setErrors] = useState<Record<string, string>>({});
   // 交換できる商品だけでなく、交換不可（在庫切れ／pt不足）の商品も
@@ -250,15 +288,32 @@ export function StaffPointsView({
 
       {tab === "list" ? (
         <div className="flex flex-col gap-5">
+          {items.length + publicItems.length > 1 ? (
+            <div className="-mb-2 flex justify-end">
+              <select
+                value={sortKey}
+                onChange={(e) => changeSort(isSortKey(e.target.value) ? e.target.value : "recommended")}
+                aria-label="並び順"
+                data-testid="promo-sort"
+                className="rounded-lg border border-border bg-white px-2 py-1 text-xs text-foreground"
+              >
+                {(Object.keys(SORT_LABELS) as SortKey[]).map((k) => (
+                  <option key={k} value={k}>
+                    {SORT_LABELS[k]}
+                  </option>
+                ))}
+              </select>
+            </div>
+          ) : null}
           <div>
             {publicItems.length > 0 ? <h3 className="mb-2 text-sm font-semibold text-primary">所属先の販促品</h3> : null}
-            {renderGrid(items, "商品がありません。")}
+            {renderGrid(sortItems(items, sortKey), "商品がありません。")}
           </div>
           {publicItems.length > 0 ? (
             <div data-testid="public-promo-items">
               <h3 className="mb-0.5 text-sm font-semibold text-primary">みんなの販促品</h3>
               <p className="mb-2 text-xs text-muted">TeeRAの会社がフリー掲載している販促品です。ポイントはどの会社で貯めた分でも使えます。</p>
-              {renderGrid(publicItems, "")}
+              {renderGrid(sortItems(publicItems, sortKey), "")}
             </div>
           ) : null}
         </div>
@@ -340,6 +395,14 @@ function ItemDetailModal({
   const canRedeem = !pendingSince && !outOfStock && !insufficientPoints;
   const images = item.imageUrls.length > 0 ? item.imageUrls : [item.imageUrl];
   const [imageIndex, setImageIndex] = useState(0);
+  // 画像は指で横にスライドして見られる（スクロールスナップ）。矢印・点を押した時はそこまでスクロールする
+  const sliderRef = useRef<HTMLDivElement>(null);
+  function showImage(i: number) {
+    const el = sliderRef.current;
+    const next = (i + images.length) % images.length;
+    if (el) el.scrollTo({ left: next * el.clientWidth, behavior: "smooth" });
+    setImageIndex(next);
+  }
 
   return (
     <div className="fixed inset-0 z-30 flex items-center justify-center bg-black/30 p-4" onClick={onClose}>
@@ -357,14 +420,26 @@ function ItemDetailModal({
         {images.length > 0 ? (
           <div className="relative mb-3">
             <div className="relative aspect-square w-full overflow-hidden rounded-lg bg-background">
-              {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img src={images[imageIndex]} alt="" className="h-full w-full object-cover" />
+              <div
+                ref={sliderRef}
+                data-testid="promo-image-slider"
+                onScroll={(e) => {
+                  const el = e.currentTarget;
+                  if (el.clientWidth > 0) setImageIndex(Math.round(el.scrollLeft / el.clientWidth));
+                }}
+                className="flex h-full w-full snap-x snap-mandatory overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+              >
+                {images.map((url) => (
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img key={url} src={url} alt="" draggable={false} className="h-full w-full shrink-0 snap-center object-cover" />
+                ))}
+              </div>
               {images.length > 1 ? (
                 <>
                   <button
                     type="button"
                     aria-label="前の画像"
-                    onClick={() => setImageIndex((i) => (i - 1 + images.length) % images.length)}
+                    onClick={() => showImage(imageIndex - 1)}
                     className="absolute left-1.5 top-1/2 flex h-7 w-7 -translate-y-1/2 items-center justify-center rounded-full bg-black/40 text-sm text-white"
                   >
                     ＜
@@ -372,7 +447,7 @@ function ItemDetailModal({
                   <button
                     type="button"
                     aria-label="次の画像"
-                    onClick={() => setImageIndex((i) => (i + 1) % images.length)}
+                    onClick={() => showImage(imageIndex + 1)}
                     className="absolute right-1.5 top-1/2 flex h-7 w-7 -translate-y-1/2 items-center justify-center rounded-full bg-black/40 text-sm text-white"
                   >
                     ＞
@@ -387,7 +462,8 @@ function ItemDetailModal({
                     key={url}
                     type="button"
                     aria-label={`${i + 1}枚目の画像を表示`}
-                    onClick={() => setImageIndex(i)}
+                    onClick={() => showImage(i)}
+                    aria-current={i === imageIndex ? "true" : undefined}
                     className={`h-1.5 w-1.5 rounded-full ${i === imageIndex ? "bg-primary" : "bg-border"}`}
                   />
                 ))}

@@ -23,6 +23,7 @@ import {
   createPromoItemAction,
   updatePromoItemAction,
   deletePromoItemAction,
+  movePromoItemAction,
   markRedemptionShippedAction,
 } from "@/app/company/promo/actions";
 import { approveWorkReportsAction, approveWorkReportAction, rejectWorkReportAction } from "@/app/company/workreports/actions";
@@ -811,6 +812,33 @@ function TodoModal({
         </button>
       </div>
     </div>
+  );
+}
+
+// 販促品の並び順を1つ上／下へ（スタッフの商品一覧にこの順で出る）
+function PromoMoveButton({ id, direction, disabled }: { id: string; direction: "up" | "down"; disabled: boolean }) {
+  const [pending, startTransition] = useTransition();
+  const router = useRouter();
+  const label = direction === "up" ? "前へ" : "後ろへ";
+  return (
+    <button
+      type="button"
+      aria-label={label}
+      title={label}
+      data-testid={`promo-move-${direction}`}
+      disabled={disabled || pending}
+      onClick={() =>
+        startTransition(async () => {
+          await movePromoItemAction(id, direction);
+          router.refresh();
+        })
+      }
+      className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border border-border text-muted hover:border-primary hover:text-primary disabled:opacity-30 disabled:hover:border-border disabled:hover:text-muted"
+    >
+      <svg viewBox="0 0 20 20" className={`h-3.5 w-3.5 ${direction === "up" ? "" : "rotate-180"}`} fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
+        <path d="M5 12l5-5 5 5" strokeLinecap="round" strokeLinejoin="round" />
+      </svg>
+    </button>
   );
 }
 
@@ -1915,7 +1943,12 @@ function TodoSection({
       {tab === "promoList" ? (
         <div>
           <div className="mb-3 flex items-center justify-between gap-2">
-            <p className="text-xs text-muted">登録済みの販促品一覧です（{promoItems.length}件）</p>
+            <p className="flex items-center gap-1 text-xs text-muted">
+              登録済みの販促品一覧です（{promoItems.length}件）
+              <InfoPopupButton title="並び順について">
+                <p>矢印ボタンで並び順を変えられます。スタッフの商品一覧（おすすめ順）にこの順番で表示されます。</p>
+              </InfoPopupButton>
+            </p>
             <button
               type="button"
               onClick={onAddPromoItem}
@@ -1925,8 +1958,8 @@ function TodoSection({
             </button>
           </div>
           <div className="grid grid-cols-2 gap-4 sm:grid-cols-4">
-            {promoItems.map((p) => (
-              <div key={p.id} className="flex flex-col gap-2">
+            {promoItems.map((p, idx) => (
+              <div key={p.id} className="flex flex-col gap-2" data-testid="admin-promo-item">
                 <div className="relative">
                   {p.imageUrl ? (
                     // eslint-disable-next-line @next/next/no-img-element
@@ -1949,13 +1982,17 @@ function TodoSection({
                 >
                   {p.visibility === "PUBLIC" ? "フリー掲載" : "自社スタッフのみ"}
                 </span>
-                <button
-                  type="button"
-                  onClick={() => onEditPromoItem(p)}
-                  className="w-full rounded-lg border border-border px-3 py-1.5 text-xs hover:border-primary hover:text-primary"
-                >
-                  編集
-                </button>
+                <div className="flex gap-1">
+                  <PromoMoveButton id={p.id} direction="up" disabled={idx === 0} />
+                  <PromoMoveButton id={p.id} direction="down" disabled={idx === promoItems.length - 1} />
+                  <button
+                    type="button"
+                    onClick={() => onEditPromoItem(p)}
+                    className="flex-1 rounded-lg border border-border px-3 py-1.5 text-xs hover:border-primary hover:text-primary"
+                  >
+                    編集
+                  </button>
+                </div>
               </div>
             ))}
           </div>
