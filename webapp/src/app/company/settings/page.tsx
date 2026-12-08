@@ -1,3 +1,4 @@
+import { clockSource } from "@/lib/clockSource";
 import { redirect } from "next/navigation";
 import { requireCompanyAdminOrEditor } from "@/lib/auth/session";
 import { canManage, isCompanyScopeAdmin, isLeaderOnly } from "@/lib/auth/permissions";
@@ -165,6 +166,7 @@ export default async function SettingsPage({ searchParams }: PageProps<"/company
             taskName: r.taskName ?? shift?.taskName ?? null,
             clockInTime: r.clockIn ? formatJstTime(r.clockIn) : null,
             clockOutTime: r.clockOut ? formatJstTime(r.clockOut) : null,
+            clockSource: clockSource(r),
             breakMinutes: r.breakMinutes,
             isUnscheduled: r.shift.createdVia === "STAFF_REPORT",
             workplaceName: r.shift.companyRelationship

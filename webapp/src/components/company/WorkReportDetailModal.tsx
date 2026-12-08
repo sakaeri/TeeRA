@@ -11,6 +11,8 @@ import {
   revokeWorkReportApprovalAction,
 } from "@/app/company/workreports/actions";
 import { WorkReportCorrectionForm } from "@/components/company/WorkReportCorrectionForm";
+import { InfoPopupButton } from "@/components/InfoPopupButton";
+import { ClockSourceBadge, CLOCK_SOURCE_HELP } from "@/components/company/ClockSourceBadge";
 import { CancellationNote } from "@/components/company/CancellationNote";
 import { CompanyReportEntryForm } from "@/components/company/CompanyReportEntry";
 import { setShiftAllowancesAction } from "@/app/company/allowanceActions";
@@ -224,7 +226,15 @@ export function WorkReportDetailModal({
             {mode === "correct" || detail.outcome === "ABSENT" || detail.outcome === "CANCELLED_BY_EMPLOYER" ? null : (
               <dl className="grid grid-cols-[80px_1fr] gap-y-1.5 rounded-xl bg-background px-3 py-2.5 text-xs">
                 <dt className="text-muted">出勤〜退勤</dt>
-                <dd>{detail.clockIn || detail.clockOut ? `${detail.clockIn ?? "--:--"}〜${detail.clockOut ?? "--:--"}` : "打刻なし"}</dd>
+                <dd className="flex flex-wrap items-center gap-1.5">
+                  {detail.clockIn || detail.clockOut ? `${detail.clockIn ?? "--:--"}〜${detail.clockOut ?? "--:--"}` : "打刻なし"}
+                  {detail.clockSource ? (
+                    <>
+                      <ClockSourceBadge source={detail.clockSource} />
+                      <InfoPopupButton title="時刻の印">{CLOCK_SOURCE_HELP}</InfoPopupButton>
+                    </>
+                  ) : null}
+                </dd>
                 {detail.submitted ? (
                   <>
                     <dt className="text-muted">休憩</dt>

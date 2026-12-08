@@ -11,6 +11,7 @@ import { submitShiftRequest } from "@/lib/domain/shifts";
 import { applyToRecruitment } from "@/lib/domain/recruitment";
 import {
   clockIn,
+  normalizeClockVia,
   clockOut,
   submitWorkReport,
   saveWorkReportDraft,
@@ -103,10 +104,11 @@ export async function addStaffRelationshipNoteAction(
   revalidatePath(`/staff/contracts/${companyId}`);
 }
 
-export async function clockInAction(shiftId: string) {
+// via：打刻用QRから開いた画面で押した時は "QR"（会社側の業務報告に「QR」の印を出す）
+export async function clockInAction(shiftId: string, via?: "APP" | "QR") {
   const { userId } = await requireCompanyStaffRole();
   await assertOwnShift(shiftId, userId);
-  await clockIn({ shiftId, staffUserId: userId });
+  await clockIn({ shiftId, staffUserId: userId, via: normalizeClockVia(via) });
   revalidatePath("/staff/timecard");
   revalidatePath("/staff");
 }
@@ -207,11 +209,12 @@ export async function clockOutAndSubmitAction(input: {
   comment?: string | null;
   clockInTime?: string;
   allowances?: ShiftAllowanceInput[];
+  via?: "APP" | "QR";
 }) {
   const { userId } = await requireCompanyStaffRole();
   await assertOwnShift(input.shiftId, userId);
-  const { allowances, ...rest } = input;
-  const report = await clockOutAndSubmit({ ...rest, staffUserId: userId });
+  const { allowances, via, ...rest } = input;
+  const report = await clockOutAndSubmit({ ...rest, staffUserId: userId, via: normalizeClockVia(via) });
   if (Array.isArray(allowances)) {
     await setShiftAllowances({ shiftId: input.shiftId, items: allowances, actorUserId: userId, byStaff: true });
   }

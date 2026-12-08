@@ -1171,6 +1171,14 @@ model WorkReport {
   workplaceChangedByStaff Boolean @default(false)
   // 会社が直した時に、実際に変えた項目（例：「勤務先・業務内容」）。経緯の表示に使う
   correctionSummary       String?
+  // ボタンで打刻した時刻（あとで報告の時刻を直しても残す）と、打刻した方法（APP＝アプリのボタン／QR＝打刻用QRから開いた画面）。
+  // 会社側で「打刻／QR／手入力」の印を出すのに使う
+  clockInPunchedAt     DateTime?
+  clockOutPunchedAt    DateTime?
+  clockInVia           String?
+  clockOutVia          String?
+  // 打刻の記録を始めた後の報告か（それより前の報告は元の打刻時刻が無いので印を出さない）
+  clockTracked         Boolean           @default(true)
   createdAt            DateTime          @default(now())
   updatedAt            DateTime          @updatedAt
 

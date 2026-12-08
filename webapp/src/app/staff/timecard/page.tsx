@@ -30,6 +30,8 @@ export default async function StaffTimecardPage({ searchParams }: PageProps<"/st
   // シフト前のお知らせ・打刻用QRから来た時は、今日のシフトを一番上に出す（QRなら読み取った会社の分だけ）
   const focusToday = sp.focus === "today";
   const focusCompanyId = typeof sp.c === "string" ? sp.c : null;
+  // 打刻用QRから来た時は、この画面で押した勤務開始・勤務終了を「QR」と記録する
+  const clockVia = sp.qr === "1" ? "QR" : "APP";
   const myMemberships = await listMyMemberships(userId);
   const companyIds = myMemberships.map((m) => m.companyId);
 
@@ -72,6 +74,7 @@ export default async function StaffTimecardPage({ searchParams }: PageProps<"/st
         openUnscheduled={openUnscheduled}
         openBulk={openBulk}
         focusToday={focusToday}
+        clockVia={clockVia}
         focusCompanyId={focusCompanyId && companyIds.includes(focusCompanyId) ? focusCompanyId : null}
         knownTaskNamesByCompany={knownTaskNames}
         taskNamesByWorkplace={taskNamesByWorkplace}
