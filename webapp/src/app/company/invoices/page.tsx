@@ -83,6 +83,7 @@ export default async function InvoicesPage({
     id: string;
     status: string;
     dueDate: string;
+    issueDate: string;
     note: string;
     invoiceRegistrationNumber: string;
     registered: boolean;
@@ -93,7 +94,7 @@ export default async function InvoicesPage({
     accountHolderName: string;
     lines: { id: string; shiftId: string | null; staffName: string; description: string; hours: number; unit: string | null; rate: number; amount: number; taxRatePercent: number }[];
     totals: ReturnType<typeof computeInvoiceTotals>;
-    issues: { id: string; issuedAt: string; hidden: boolean }[];
+    issues: { id: string; issuedAt: string; issueDate: string | null; hidden: boolean }[];
     unresolved: { shiftId: string; date: string; staffName: string; taskName: string | null; rateId: string | null; rateStartsFrom: string | null }[];
     groupLinesByTask: boolean;
     attachWorkRecord: boolean;
@@ -130,6 +131,7 @@ export default async function InvoicesPage({
       id: invoice.id,
       status: invoice.status,
       dueDate: invoice.dueDate?.toISOString().slice(0, 10) ?? "",
+      issueDate: invoice.issueDate ?? "",
       note: invoice.note ?? "",
       invoiceRegistrationNumber: invoice.invoiceRegistrationNumberSnapshot ?? "",
       registered,
@@ -150,7 +152,11 @@ export default async function InvoicesPage({
         taxRatePercent: l.taxRatePercent,
       })),
       totals,
-      issues: issues.map((i) => ({ id: i.id, issuedAt: i.issuedAt.toISOString(), hidden: i.hiddenAt !== null })),
+      issues: issues.map((i) => {
+        // 手で決めた発行日があれば、発行履歴にもその日を出す
+        const issueDate = (i.snapshot as { issueDate?: unknown } | null)?.issueDate;
+        return { id: i.id, issuedAt: i.issuedAt.toISOString(), issueDate: typeof issueDate === "string" ? issueDate : null, hidden: i.hiddenAt !== null };
+      }),
       unresolved: invoice.unresolved,
       groupLinesByTask: invoice.groupLinesByTask,
       attachWorkRecord: invoice.attachWorkRecord,

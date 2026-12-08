@@ -1,4 +1,5 @@
 import "server-only";
+import { todayJst } from "@/lib/date";
 import { normalizeRounding, roundWorkedMinutes, type TimeRounding } from "@/lib/timeRounding";
 import { overtimeHourlyRate, overtimeHours, overtimeRuleFrom } from "@/lib/overtime";
 import { prisma } from "@/lib/prisma";
@@ -626,6 +627,16 @@ export async function deleteLine(lineId: string) {
   });
 }
 
+// PDFの発行日（"YYYY-MM-DD"）。空なら発行した日が入る。下書き（修正中を含む）の時だけ
+export async function setInvoiceIssueDate(invoiceId: string, issueDate: string) {
+  const value = isIssueDateString(issueDate) ? issueDate : null;
+  return prisma.invoice.updateMany({ where: { id: invoiceId, status: "DRAFT" }, data: { issueDate: value } });
+}
+
+export function isIssueDateString(v: unknown): v is string {
+  return typeof v === "string" && /^\d{4}-\d{2}-\d{2}$/.test(v);
+}
+
 export async function setDueDate(invoiceId: string, dueDate: Date) {
   return prisma.invoice.update({ where: { id: invoiceId }, data: { dueDate } });
 }
@@ -752,6 +763,7 @@ export async function cancelInvoiceRevision(invoiceId: string) {
   const latest = invoice.issues[0];
   if (invoice.status !== "DRAFT" || !latest) throw new Error("not_revising");
   const snap = latest.snapshot as unknown as {
+    issueDate?: string | null;
     dueDate?: string | null;
     note?: string | null;
     groupLinesByTask?: boolean;
@@ -800,6 +812,7 @@ export async function cancelInvoiceRevision(invoiceId: string) {
       where: { id: invoice.id },
       data: {
         status: "ISSUED",
+        issueDate: isIssueDateString(snap.issueDate) ? snap.issueDate : null,
         dueDate: snap.dueDate ? new Date(snap.dueDate) : invoice.dueDate,
         note: snap.note ?? null,
         groupLinesByTask: snap.groupLinesByTask ?? invoice.groupLinesByTask,
@@ -894,7 +907,9 @@ export async function issueInvoice(params: { invoiceId: string; issuedByUserId: 
           sealImageDataUrl: issuer.sealImageDataUrl,
           sealOpacity: issuer.sealOpacity,
           ...totals,
-          issuedAt: new Date().toISOString(),
+          // 手で決めた発行日（空なら発行した日）。PDFには日付だけ載る
+          issueDate: isIssueDateString(invoice.issueDate) ? invoice.issueDate : null,
+          issuedAt: isIssueDateString(invoice.issueDate) ? invoice.issueDate : todayJst(),
         },
       },
     });

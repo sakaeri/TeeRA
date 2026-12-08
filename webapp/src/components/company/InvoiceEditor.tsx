@@ -2,6 +2,7 @@
 
 import { MonthCancellations, type MonthCancellation } from "@/components/company/MonthCancellations";
 import { PdfLink } from "@/components/PdfLink";
+import { InfoPopupButton } from "@/components/InfoPopupButton";
 import { InvoiceLineGroups } from "@/components/company/InvoiceLineGroups";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { useState, useTransition } from "react";
@@ -11,6 +12,7 @@ import { RateFixList } from "@/components/company/RateFixList";
 import {
   addCustomLineAction,
   setDueDateAction,
+  setInvoiceIssueDateAction,
   setNoteAction,
   setPdfLayoutAction,
   selectInvoiceBankAccountAction,
@@ -159,6 +161,8 @@ export function InvoiceEditor({
     id: string;
     status: string;
     dueDate: string;
+    // PDFの発行日（"YYYY-MM-DD"）。空なら発行した日
+    issueDate?: string;
     note: string;
     invoiceRegistrationNumber: string;
     registered: boolean;
@@ -203,6 +207,7 @@ export function InvoiceEditor({
     });
   }
   const [dueDate, setDueDateState] = useState(invoice.dueDate);
+  const [issueDate, setIssueDateState] = useState(invoice.issueDate ?? "");
   const [note, setNoteState] = useState(invoice.note);
   const [regNumber, setRegNumber] = useState(invoice.invoiceRegistrationNumber);
   const [showIssueConfirm, setShowIssueConfirm] = useState(false);
@@ -428,10 +433,49 @@ export function InvoiceEditor({
               className="rounded-lg border border-border px-2 py-1.5 text-sm"
             />
           </label>
+          <div className="flex flex-col gap-1 text-xs">
+            <span className="flex items-center gap-1">
+              <label htmlFor="invoice-issue-date">発行日</label>
+              <InfoPopupButton title="発行日">
+                <p>PDFに載る発行日です。空のままなら、発行した日が入ります。</p>
+                <p className="mt-2">発行したあとに変えたい時は「修正」を押してから変えて、もう一度発行してください。</p>
+              </InfoPopupButton>
+            </span>
+            <div className="flex items-center gap-2">
+              <input
+                id="invoice-issue-date"
+                type="date"
+                aria-label="発行日"
+                data-testid="invoice-issue-date"
+                value={issueDate}
+                disabled={!isEditable}
+                onChange={(e) => {
+                  const value = e.target.value;
+                  setIssueDateState(value);
+                  if (isEditable) startTransition(() => setInvoiceIssueDateAction(invoice.id, value));
+                }}
+                className="min-w-0 flex-1 rounded-lg border border-border px-2 py-1.5 text-sm"
+              />
+              {issueDate && isEditable ? (
+                <button
+                  type="button"
+                  aria-label="発行日を空にする"
+                  onClick={() => {
+                    setIssueDateState("");
+                    startTransition(() => setInvoiceIssueDateAction(invoice.id, ""));
+                  }}
+                  className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-muted hover:text-primary"
+                >
+                  ✕
+                </button>
+              ) : null}
+            </div>
+          </div>
           <label className="flex flex-col gap-1 text-xs">
             支払期限（必須）
             <input
               type="date"
+              data-testid="invoice-due-date"
               value={dueDate}
               disabled={!isEditable}
               onChange={(e) => setDueDateState(e.target.value)}

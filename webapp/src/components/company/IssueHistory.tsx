@@ -5,10 +5,11 @@ import { PdfLink } from "@/components/PdfLink";
 import { hideSalarySlipIssueAction } from "@/app/company/payroll/actions";
 import { hideInvoiceIssueAction } from "@/app/company/invoices/actions";
 
-type Issue = { id: string; issuedAt: string; hidden?: boolean };
+// issueDate: 手で決めた発行日（"YYYY-MM-DD"）。あればこちらを出す
+type Issue = { id: string; issuedAt: string; issueDate?: string | null; hidden?: boolean };
 
-function dateLabel(iso: string) {
-  const d = new Date(iso);
+function dateLabel(issue: Issue) {
+  const d = new Date(issue.issueDate ? `${issue.issueDate}T00:00:00+09:00` : issue.issuedAt);
   return d.toLocaleDateString("ja-JP", { timeZone: "Asia/Tokyo", month: "numeric", day: "numeric" });
 }
 
@@ -29,7 +30,7 @@ export function IssueHistory({ kind, docId, issues }: { kind: "salary" | "invoic
     <div className="mt-6" data-testid="slip-issue-history">
       <p className="mb-1.5 text-xs text-muted">発行履歴</p>
       <PdfLink href={`${pdfBase}?issueId=${latest.id}`} className="text-sm font-semibold text-primary underline">
-        PDF（{dateLabel(latest.issuedAt)}発行）
+        PDF（{dateLabel(latest)}発行）
       </PdfLink>
       {visibleOlder.length > 0 ? (
         <div className="mt-2">
@@ -41,7 +42,7 @@ export function IssueHistory({ kind, docId, issues }: { kind: "salary" | "invoic
               {visibleOlder.map((i) => (
                 <li key={i.id} className="flex items-center justify-between gap-3 rounded-md bg-background px-3 py-1.5">
                   <PdfLink href={`${pdfBase}?issueId=${i.id}`} className="text-muted underline">
-                    PDF（{dateLabel(i.issuedAt)}発行）
+                    PDF（{dateLabel(i)}発行）
                   </PdfLink>
                   <button
                     type="button"
