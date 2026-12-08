@@ -392,6 +392,20 @@ export async function sendShiftTimeChangedEmail(
   );
 }
 
+// シフトがなくなった・勤務先が変わった等を、プッシュ通知を受け取れない人に知らせる
+export async function sendStaffShiftNoticeEmail(to: string, params: { staffName: string; title: string; message: string; appUrl: string }) {
+  await sendMail(
+    to,
+    `【TeeRA】${params.title}`,
+    emailLayout(
+      params.title,
+      `${greeting(params.staffName)}
+       <p style="margin:0 0 12px;font-size:14px;line-height:1.6;">${escapeHtml(params.message)}</p>
+       ${button(params.appUrl, "シフトを確認する")}`,
+    ),
+  );
+}
+
 export async function sendUnsubmittedWorkReportReminderEmail(to: string, name: string, count: number, appUrl: string) {
   await sendMail(
     to,

@@ -50,6 +50,9 @@ type PendingRequestRow = {
   note?: string | null;
 };
 
+// 会社がシフトを解除して休みになった日
+type ReleasedShiftRow = { id: string; date: string; companyId: string; workplaceName: string };
+
 type ReportShiftRow = { id: string; date: string; label: string; startTime: string | null; endTime: string | null };
 
 type Company = { id: string; name: string; allowedRequestDesire?: string };
@@ -122,6 +125,7 @@ export function StaffCalendarView({
   pendingRequests,
   reportShifts = [],
   bulkReportCount = 0,
+  releasedShifts = [],
 }: {
   year: number;
   month: number;
@@ -130,6 +134,7 @@ export function StaffCalendarView({
   pendingRequests: PendingRequestRow[];
   reportShifts?: ReportShiftRow[];
   bulkReportCount?: number;
+  releasedShifts?: ReleasedShiftRow[];
 }) {
   const [showWizard, setShowWizard] = useState(false);
   // 「＋」で開く、何をするか選ぶメニュー（業務報告／シフト希望）
@@ -163,6 +168,16 @@ export function StaffCalendarView({
     }
     return map;
   }, [filteredShifts]);
+
+  const releasedByDate = useMemo(() => {
+    const map = new Map<string, ReleasedShiftRow[]>();
+    for (const r of releasedShifts) {
+      if (companyFilter && r.companyId !== companyFilter) continue;
+      if (!map.has(r.date)) map.set(r.date, []);
+      map.get(r.date)!.push(r);
+    }
+    return map;
+  }, [releasedShifts, companyFilter]);
 
   const requestsByDate = useMemo(() => {
     const map = new Map<string, PendingRequestRow[]>();
@@ -263,7 +278,9 @@ export function StaffCalendarView({
             (r) => r.status !== "DISMISSED" && !(r.desire === "OFF" && dayShifts.length > 0),
           );
           const isToday = dateStr === todayStr;
-          const totalCount = dayShifts.length + dayRequests.length;
+          // シフトを解除して休みになった日（ほかに予定がある日は出さない）
+          const dayReleased = dayShifts.length === 0 ? (releasedByDate.get(dateStr) ?? []).slice(0, 1) : [];
+          const totalCount = dayShifts.length + dayRequests.length + dayReleased.length;
           const visibleShifts = dayShifts.slice(0, CONFIRMED_SLOT_BUDGET);
           const visibleRequests = dayRequests.slice(0, Math.max(0, CONFIRMED_SLOT_BUDGET - visibleShifts.length));
           const hasOverflow = totalCount > CONFIRMED_SLOT_BUDGET;
@@ -304,6 +321,16 @@ export function StaffCalendarView({
                     </span>
                   );
                 })}
+                {dayReleased.map((r) => (
+                  <span
+                    key={r.id}
+                    data-released-tag="off"
+                    title={`${r.workplaceName}のシフトはなくなりました（休み）`}
+                    className="block w-full rounded bg-gray-200 px-0.5 py-px text-center text-[8px] font-medium leading-tight text-gray-700"
+                  >
+                    休み
+                  </span>
+                ))}
                 {/* 申請中（出勤・休みとも）＝薄い青、休みで確定＝グレー（シフト確定は上の緑） */}
                 {visibleRequests.map((r) =>
                   r.desire === "OFF" && r.acknowledged ? (
@@ -371,6 +398,7 @@ export function StaffCalendarView({
           date={selectedDay}
           shifts={shiftsByDate.get(selectedDay) ?? []}
           requests={requestsByDate.get(selectedDay) ?? []}
+          released={(shiftsByDate.get(selectedDay) ?? []).length === 0 ? (releasedByDate.get(selectedDay) ?? []) : []}
           onNavigate={setSelectedDay}
           onRequest={() => {
             setWizardInitialDate(selectedDay);
@@ -411,6 +439,7 @@ function DayDetailPanel({
   date,
   shifts,
   requests,
+  released = [],
   onNavigate,
   onRequest,
   onClose,
@@ -418,6 +447,7 @@ function DayDetailPanel({
   date: string;
   shifts: ShiftRow[];
   requests: PendingRequestRow[];
+  released?: ReleasedShiftRow[];
   onNavigate: (dateStr: string) => void;
   onRequest: () => void;
   onClose: () => void;
@@ -465,8 +495,18 @@ function DayDetailPanel({
           </button>
         </div>
 
+        {released.length > 0 ? (
+          <div className="mb-3 flex flex-col gap-1.5" data-testid="released-shift-detail">
+            {released.map((r) => (
+              <p key={r.id} className="rounded-xl bg-gray-100 px-4 py-3 text-sm text-gray-700">
+                <span className="mr-2 rounded bg-gray-200 px-1.5 py-0.5 text-xs font-semibold">休み</span>
+                {r.workplaceName}のシフトはなくなりました
+              </p>
+            ))}
+          </div>
+        ) : null}
         {shifts.length === 0 && requests.length === 0 ? (
-          <p className="mb-5 rounded-xl bg-background/60 px-4 py-6 text-center text-sm text-muted">この日の予定はありません。</p>
+          released.length > 0 ? null : <p className="mb-5 rounded-xl bg-background/60 px-4 py-6 text-center text-sm text-muted">この日の予定はありません。</p>
         ) : (
           <ul className="mb-5 flex flex-col gap-2">
             {shifts.map((s) => {

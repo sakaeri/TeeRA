@@ -14,6 +14,7 @@ import {
   sendShiftTimeChangedEmail,
   sendClientTimeChangeEmail,
   sendRecruitmentAnnouncementEmail,
+  sendStaffShiftNoticeEmail,
 } from "@/lib/email";
 import type { RecruitmentCancelImpact } from "@/lib/domain/cancellation";
 import { sendPushToUser, sendPushToUsers } from "@/lib/push";
@@ -663,31 +664,59 @@ export async function notifyAgencyOfClientCancellation(params: {
   // 振り替え先を決めるまで知らせない（通知が来た時点で休みと勘違いさせないため）。
   for (const impact of params.impacts) {
     if (impact.staffHandling !== "RELEASE") continue;
-    await notifyStaffShiftReleased({ staffUserId: impact.staffUserId, date: impact.date, workplaceName: params.clientName });
+    await notifyStaffShiftReleased({ staffUserId: impact.staffUserId, companyId: impact.agencyCompanyId, date: impact.date, workplaceName: params.clientName });
+  }
+}
+
+function shiftDateLabel(date: Date) {
+  return `${date.getUTCMonth() + 1}月${date.getUTCDate()}日（${WEEKDAY_JA[date.getUTCDay()]}）`;
+}
+
+// スタッフのホームの「お知らせ」に残し、プッシュ通知を送る（通知を受け取れる端末が無い人にはメール）。
+// 黙ってシフトが消えたり変わったりして「あれ？」とならないように。
+async function noticeStaffAboutShift(params: { staffUserId: string; companyId: string; title: string; message: string }) {
+  const staff = await prisma.user.findUnique({ where: { id: params.staffUserId } });
+  if (!staff || staff.isProxy) return;
+  await prisma.staffNotice.create({ data: { companyId: params.companyId, staffUserId: params.staffUserId, message: params.message } });
+  const pushDevices = await prisma.pushSubscription.count({ where: { userId: params.staffUserId } });
+  if (pushDevices > 0) {
+    await sendPushToUser(params.staffUserId, { title: params.title, body: params.message, url: "/staff" });
+    return;
+  }
+  if (staff.email) {
+    await sendStaffShiftNoticeEmail(staff.email, {
+      staffName: staff.name,
+      title: params.title,
+      message: params.message,
+      appUrl: await personalUrl(params.staffUserId, "/staff"),
+    });
   }
 }
 
 // シフトが無くなって休みになったことをスタッフ本人に知らせる。
-export async function notifyStaffShiftReleased(params: { staffUserId: string; date: Date; workplaceName: string | null }) {
-  await sendPushToUser(params.staffUserId, {
+export async function notifyStaffShiftReleased(params: { staffUserId: string; companyId: string; date: Date; workplaceName: string | null }) {
+  await noticeStaffAboutShift({
+    staffUserId: params.staffUserId,
+    companyId: params.companyId,
     title: "シフトがなくなりました",
-    body: `${params.date.toISOString().slice(0, 10)}${params.workplaceName ? `の${params.workplaceName}` : ""}のシフトはなくなりました（休み）。`,
-    url: "/staff",
+    message: `${shiftDateLabel(params.date)}${params.workplaceName ? `の${params.workplaceName}` : ""}のシフトはなくなりました（休み）。`,
   });
 }
 
 // 勤務先を振り替えた（元の勤務先がキャンセルになった等）ことをスタッフ本人に知らせる
 export async function notifyStaffWorkplaceChanged(params: {
   staffUserId: string;
+  companyId: string;
   date: Date;
   fromName: string;
   toName: string;
   timeLabel: string;
 }) {
-  await sendPushToUser(params.staffUserId, {
+  await noticeStaffAboutShift({
+    staffUserId: params.staffUserId,
+    companyId: params.companyId,
     title: "勤務先が変わりました",
-    body: `${params.date.toISOString().slice(0, 10)}：${params.fromName} → ${params.toName}（${params.timeLabel}）`,
-    url: "/staff",
+    message: `${shiftDateLabel(params.date)}の勤務先が変わりました：${params.fromName} → ${params.toName}（${params.timeLabel}）`,
   });
 }
 
