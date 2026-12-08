@@ -1,5 +1,6 @@
 "use client";
 
+import { timeRangeLabel } from "@/lib/timeRangeLabel";
 import { createContext, useContext, useState, useTransition } from "react";
 import {
   clockInAction,
@@ -515,7 +516,7 @@ export function ShiftCard({
           {submitted ? null : (
             <p className="mb-2 text-sm text-muted">
               {/* シフトなしで始めた勤務は、勤務終了するまで終わりの時刻が無い */}
-              {shift.startTime ? `${shift.startTime}〜${shift.endTime && shift.endTime !== shift.startTime ? shift.endTime : ""}` : "終日/未定"}
+              {shift.startTime ? timeRangeLabel(shift.startTime, shift.endTime) : "終日/未定"}
             </p>
           )}
           {shift.workplaceName ? <p className="mb-2 text-sm text-muted">勤務先：{shift.workplaceName}</p> : null}

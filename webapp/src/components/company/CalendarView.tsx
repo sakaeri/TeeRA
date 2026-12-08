@@ -1,5 +1,6 @@
 "use client";
 
+import { timeRangeLabel } from "@/lib/timeRangeLabel";
 import { CancellationNote } from "@/components/company/CancellationNote";
 import { buildWorkRequestColors } from "@/lib/requestNoteColors";
 
@@ -2369,7 +2370,7 @@ function MultiAssignModal({
               <p className="mb-1 font-semibold">{conflictTargetName}さんは他のシフトと重複しています。</p>
               <ul className="mb-2 list-disc pl-4">
                 {conflicts.map((c) => (
-                  <li key={c.id}>{c.startTime ? `${c.startTime}〜${c.endTime}` : "終日/未定"}</li>
+                  <li key={c.id}>{c.startTime ? timeRangeLabel(c.startTime, c.endTime) : "終日/未定"}</li>
                 ))}
               </ul>
               <label className="mb-2 flex items-center gap-1">
@@ -2597,7 +2598,7 @@ function RecruitmentAssignControls({
         >
           <ul className="mb-3 list-disc pl-4 text-sm text-muted">
             {conflicts.map((c) => (
-              <li key={c.id}>{c.startTime ? `${c.startTime}〜${c.endTime}` : "終日/未定"}</li>
+              <li key={c.id}>{c.startTime ? timeRangeLabel(c.startTime, c.endTime) : "終日/未定"}</li>
             ))}
           </ul>
           <label className="mb-4 flex items-center gap-1.5 text-sm">
@@ -3000,7 +3001,7 @@ function BulkShiftTimeModal({ dateLabel, shifts, onClose }: { dateLabel: string;
 function plannedTimeLabel(s: Pick<ShiftRow, "isAllDay" | "isUndecided" | "startTime" | "endTime">) {
   if (s.isAllDay) return "終日";
   if (s.isUndecided) return "未定";
-  return `${s.startTime}〜${s.endTime}`;
+  return timeRangeLabel(s.startTime, s.endTime);
 }
 
 // 出勤時間の入力・変更（「時間未定」で作ったシフトに、決まった時間を入れる等）。
@@ -4353,7 +4354,7 @@ function AssignShiftModal({
             <ul className="mb-2 list-disc pl-4">
               {conflictsByDate.map(({ date, conflicts }) => (
                 <li key={date}>
-                  {date}: {conflicts.map((c) => (c.startTime ? `${c.startTime}〜${c.endTime}` : "終日/未定")).join("、")}
+                  {date}: {conflicts.map((c) => (c.startTime ? timeRangeLabel(c.startTime, c.endTime) : "終日/未定")).join("、")}
                 </li>
               ))}
             </ul>
@@ -5173,7 +5174,7 @@ function OrderAssignDropdown({
         >
           <ul className="mb-3 list-disc pl-4 text-sm text-muted">
             {conflicts.map((c) => (
-              <li key={c.id}>{c.startTime ? `${c.startTime}〜${c.endTime}` : "終日/未定"}</li>
+              <li key={c.id}>{c.startTime ? timeRangeLabel(c.startTime, c.endTime) : "終日/未定"}</li>
             ))}
           </ul>
           <label className="mb-4 flex items-center gap-1.5 text-sm">
