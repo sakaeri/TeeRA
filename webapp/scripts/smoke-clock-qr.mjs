@@ -8,6 +8,8 @@ import { extractMagicLinkFromLog } from "./_lib/magicLinkAuth.mjs";
 //   今日のシフトが一番上に出る（複数の会社で働く人は、読み取った会社の分だけが上に出る）
 // ・シフト前のお知らせから来た時（?focus=today）も、今日のシフトが未提出の報告より上に出る
 // ・スタッフの「シフト前のお知らせ」オン／オフ：オフにした人にはリマインドが送られない
+// ・打刻の印：QRから開いた画面で押すと「QR」、ふつうに押すと「打刻」、あとで時刻を直すと「手入力（打刻 …）」。
+//   読み取った会社以外のシフトはQRの画面で押しても「打刻」。元の打刻時刻は直しても残る
 
 function log(label, ok) {
   console.log(`${ok ? "OK  " : "FAIL"} ${label}`);
@@ -67,7 +69,7 @@ try {
   // 2社目の所属はログインの後に足す（所属が複数だとログイン直後に会社の選択画面が出るため）
   psql(`insert into "CompanyMembership" (id, "userId", "companyId", role, "createdAt") values (gen_random_uuid()::text, '${staffId}', '${companyB}', 'STAFF', now() + interval '1 second');`);
   await staffPage.goto(`http://localhost:3000/staff/clock/${companyA}`);
-  await staffPage.waitForURL(/\/staff\/timecard\?focus=today&c=/);
+  await staffPage.waitForURL(/\/staff\/timecard\?focus=today&qr=1&c=/);
   const focus = staffPage.getByTestId("today-focus");
   await focus.waitFor();
   const firstSection = await staffPage.locator("main section").first().getAttribute("data-testid");
@@ -84,7 +86,7 @@ try {
   // ④ 会社の所属がない人がQRを読み取っても、打刻画面（会社の指定なし）になる
   const otherCompany = psql(`insert into "Company" (id, name, "updatedAt") values (gen_random_uuid()::text, '無関係${s}', now()) returning id;`);
   await staffPage.goto(`http://localhost:3000/staff/clock/${otherCompany}`);
-  await staffPage.waitForURL(/\/staff\/timecard\?focus=today$/);
+  await staffPage.waitForURL(/\/staff\/timecard\?focus=today&qr=1$/);
   log("④ 所属していない会社のQRでは会社を指定しない", true);
 
   // ⑤ アカウント設定の「シフト前のお知らせ」：最初はオン → オフにすると保存される
@@ -113,6 +115,38 @@ try {
   await sw.click();
   await staffPage.waitForTimeout(1200);
   log("⑦ オンに戻すと保存される", psql(`select "shiftReminderOptOut" from "User" where id='${staffId}';`) === "f");
+
+  // ⑧ 打刻の印
+  psql(`update "Shift" set "taskName"='キャディ' where id in ('${shA}', '${shB}');`);
+  await staffPage.goto(`http://localhost:3000/staff/clock/${companyA}`);
+  await staffPage.getByTestId("today-focus").getByRole("button", { name: "勤務開始" }).click();
+  await staffPage.waitForTimeout(1500);
+  log("⑧ QRの画面で押した勤務開始は「QR」で記録される", psql(`select "clockInVia" || ',' || ("clockInPunchedAt" is not null)::text from "WorkReport" where "shiftId"='${shA}';`) === "QR,true");
+  // 同じQRの画面の「ほかの今日のシフト」（別の会社）は「打刻」
+  await staffPage.getByRole("button", { name: "勤務開始" }).first().click();
+  await staffPage.waitForTimeout(1500);
+  log("⑧ 読み取った会社以外のシフトは「打刻」で記録される", psql(`select "clockInVia" from "WorkReport" where "shiftId"='${shB}';`) === "APP");
+  // 勤務時間が0分だと終了できないので、勤務開始を（打刻時刻ごと）1時間前にずらしてから終了する
+  psql(`update "WorkReport" set "clockIn"="clockIn" - interval '1 hour', "clockInPunchedAt"="clockInPunchedAt" - interval '1 hour' where "shiftId"='${shA}';`);
+  await staffPage.reload();
+  await staffPage.getByTestId("today-focus").getByRole("button", { name: /勤務終了/ }).click();
+  await staffPage.waitForTimeout(2000);
+  log("⑧ QRの画面で押した勤務終了も「QR」で記録される", psql(`select "clockOutVia" || ',' || ("submittedAt" is not null)::text from "WorkReport" where "shiftId"='${shA}';`) === "QR,true");
+
+  // Bの報告は時刻を直して出したことにする（元の打刻時刻は残る）
+  psql(`update "WorkReport" set "clockOut"=now(), "clockOutPunchedAt"=now(), "clockOutVia"='APP', "clockIn"="clockInPunchedAt" - interval '2 hours', "submittedAt"=now() where "shiftId"='${shB}';`);
+  const punchedB = psql(`select to_char("clockInPunchedAt" at time zone 'UTC' at time zone 'Asia/Tokyo', 'HH24:MI') from "WorkReport" where "shiftId"='${shB}';`);
+  // 会社Aの業務報告の一覧に「QR」が出る
+  await page.goto("http://localhost:3000/company/settings?tab=workreports");
+  const badgeA = page.getByTestId("clock-source").first();
+  await badgeA.waitFor();
+  log("⑧ 会社の業務報告の一覧に「QR」の印が出る", (await badgeA.getAttribute("data-kind")) === "QR" && (await badgeA.textContent()) === "QR");
+  // 会社Bの管理者として見る代わりに、Aに所属を足さずに済むよう、BのシフトをAに移して一覧で確かめる
+  psql(`update "Shift" set "companyId"='${companyA}', "companyRelationshipId"='${relA}' where id='${shB}';`);
+  await page.reload();
+  await page.waitForTimeout(1500);
+  const manualBadge = page.locator('[data-testid="clock-source"][data-kind="MANUAL"]');
+  log("⑧ 時刻を直した報告は「手入力（打刻 出勤…）」になり、元の打刻時刻が出る", (await manualBadge.count()) === 1 && (await manualBadge.textContent()) === `手入力（打刻 出勤${punchedB}）`);
 } catch (e) {
   console.error(e);
   process.exitCode = 1;

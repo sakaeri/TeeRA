@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useTransition } from "react";
+import { createContext, useContext, useState, useTransition } from "react";
 import {
   clockInAction,
   clockOutAndSubmitAction,
@@ -40,6 +40,9 @@ const APPROVAL_PILL: Record<string, string> = {
 
 const NEW_TASK_NAME_SENTINEL = "__new__";
 
+// 打刻用QRから開いた画面では、読み取った会社のシフトの勤務開始・勤務終了を「QR」と記録する
+const ClockViaContext = createContext<{ via: "APP" | "QR"; companyId: string | null }>({ via: "APP", companyId: null });
+
 // 労基法の目安（6時間超で45分、8時間超で60分）を踏まえたよくある休憩時間
 // をボタンで即選択できるようにする — 手入力欄は細かい調整用に残す。
 const BREAK_MINUTE_PRESETS = [0, 30, 45, 60, 90];
@@ -53,6 +56,7 @@ export function StaffTimecardView({
   openBulk = false,
   focusToday = false,
   focusCompanyId = null,
+  clockVia = "APP",
 }: {
   shifts: ShiftRow[];
   knownTaskNamesByCompany: Record<string, string[]>;
@@ -65,6 +69,8 @@ export function StaffTimecardView({
   focusToday?: boolean;
   // 打刻用QRを読み取った会社（その会社の今日のシフトだけを上に出す）
   focusCompanyId?: string | null;
+  // 打刻用QRから開いた時は "QR"
+  clockVia?: "APP" | "QR";
 }) {
   const actionable = shifts.filter((s) => !isDone(s));
   const done = shifts.filter(isDone);
@@ -88,6 +94,7 @@ export function StaffTimecardView({
   const [showBulk, setShowBulk] = useState(openBulk && bulkTargets.length >= 2);
 
   return (
+    <ClockViaContext.Provider value={{ via: clockVia, companyId: focusCompanyId }}>
     <div className="flex flex-col gap-6">
       {bulkTargets.length >= 2 ? (
         <button
@@ -165,6 +172,7 @@ export function StaffTimecardView({
         </details>
       ) : null}
     </div>
+    </ClockViaContext.Provider>
   );
 }
 
@@ -190,6 +198,8 @@ export function ShiftCard({
   // 勤務先として選べる依頼主（本人が配属されている依頼主）。社内はいつでも選べる
   workplaces?: { companyRelationshipId: string; name: string }[];
 }) {
+  const qrContext = useContext(ClockViaContext);
+  const clockVia = qrContext.via === "QR" && qrContext.companyId === shift.companyId ? "QR" : "APP";
   const [pending, startTransition] = useTransition();
   // 勤務先（当日に別の現場へ回った時に変える）。"" は社内
   const [workplaceId, setWorkplaceId] = useState(shift.companyRelationshipId ?? "");
@@ -618,7 +628,7 @@ export function ShiftCard({
               <button
                 type="button"
                 disabled={pending}
-                onClick={() => startTransition(() => clockInAction(shift.id))}
+                onClick={() => startTransition(() => clockInAction(shift.id, clockVia))}
                 className="w-full rounded-lg bg-primary px-4 py-2.5 text-sm font-bold text-primary-foreground disabled:opacity-60"
               >
                 {pending ? "記録中…" : "勤務開始"}
@@ -660,6 +670,7 @@ export function ShiftCard({
                           allowances: allowanceItems,
                           // 本人が直したときだけ送る（画面を開いたままの間に別の所で直された時刻を古い値で上書きしない）
                           clockInTime: clockInEdit && clockInEdit !== shift.clockInTime ? clockInEdit : undefined,
+                          via: clockVia,
                         });
                         showToast("勤務終了・業務報告を提出しました ✓");
                       } catch {

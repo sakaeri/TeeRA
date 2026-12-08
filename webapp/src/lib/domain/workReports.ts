@@ -2,6 +2,7 @@ import "server-only";
 import { prisma } from "@/lib/prisma";
 import { registerStaffTaskName, registerPlacementTaskName, isCoveredByBaseContract } from "@/lib/domain/contracts";
 import { todayJst } from "@/lib/date";
+import { clockSource } from "@/lib/clockSource";
 import { timeRangesOverlap, releaseHeldShiftsOnReassign } from "@/lib/domain/shifts";
 import { evaluateCancellation, findCancelRule } from "@/lib/domain/cancellation";
 import type { Prisma } from "@/generated/prisma/client";
@@ -75,23 +76,33 @@ export async function resolveApproverCompanyId(shiftId: string) {
   return rel.clientCompanyId ?? rel.ownerCompanyId;
 }
 
-export async function clockIn(params: { shiftId: string; staffUserId: string }) {
+// 打刻した方法：APP＝アプリのボタン／QR＝打刻用QRから開いた画面のボタン
+export type ClockVia = "APP" | "QR";
+export function normalizeClockVia(via: unknown): ClockVia {
+  return via === "QR" ? "QR" : "APP";
+}
+
+export async function clockIn(params: { shiftId: string; staffUserId: string; via?: ClockVia }) {
+  const now = new Date();
+  const via = normalizeClockVia(params.via);
   return prisma.workReport.upsert({
     where: { shiftId: params.shiftId },
     create: {
       shiftId: params.shiftId,
       staffUserId: params.staffUserId,
       outcome: "WORKED",
-      clockIn: new Date(),
+      clockIn: now,
+      clockInPunchedAt: now,
+      clockInVia: via,
     },
-    update: { clockIn: new Date() },
+    update: { clockIn: now, clockInPunchedAt: now, clockInVia: via },
   });
 }
 
 // 休憩時間はここでは聞かない — 退勤の瞬間は正確な休憩分数をまだ把握して
 // いないことが多いため、後段の業務報告提出時にまとめて確定させる
 // （submitWorkReport側でcomputedMinutesを再計算する）。
-export async function clockOut(params: { shiftId: string; staffUserId: string }) {
+export async function clockOut(params: { shiftId: string; staffUserId: string; via?: ClockVia }) {
   const report = await prisma.workReport.findUniqueOrThrow({ where: { shiftId: params.shiftId } });
   if (!report.clockIn) throw new Error("not_clocked_in");
 
@@ -101,7 +112,7 @@ export async function clockOut(params: { shiftId: string; staffUserId: string })
 
   return prisma.workReport.update({
     where: { shiftId: params.shiftId },
-    data: { clockOut: clockOutAt, computedMinutes },
+    data: { clockOut: clockOutAt, computedMinutes, clockOutPunchedAt: clockOutAt, clockOutVia: normalizeClockVia(params.via) },
   });
 }
 
@@ -142,9 +153,11 @@ export async function clockOutAndSubmit(params: {
   taskName?: string | null;
   comment?: string | null;
   clockInTime?: string;
+  via?: ClockVia;
 }) {
-  await saveWorkReportDraft(params);
-  const report = await clockOut(params);
+  const { via, ...draft } = params;
+  await saveWorkReportDraft(draft);
+  const report = await clockOut({ shiftId: params.shiftId, staffUserId: params.staffUserId, via });
   return submitWorkReport({
     shiftId: params.shiftId,
     staffUserId: params.staffUserId,
@@ -1110,6 +1123,8 @@ export async function getWorkReportDetail(shiftId: string) {
     approvalStatus: submitted ? r!.approvalStatus : null,
     clockIn: r?.clockIn ? formatJstClock(r.clockIn) : null,
     clockOut: r?.clockOut ? formatJstClock(r.clockOut) : null,
+    // 打刻／QR／手入力の印（打刻の記録を始める前の報告はnull）
+    clockSource: r && submitted ? clockSource(r) : null,
     breakMinutes: r?.breakMinutes ?? 0,
     computedMinutes: r?.computedMinutes ?? 0,
     comment: r?.comment ?? null,

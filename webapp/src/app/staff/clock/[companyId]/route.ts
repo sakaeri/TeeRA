@@ -16,6 +16,7 @@ export async function GET(request: Request, { params }: RouteContext<"/staff/clo
   });
   const target = new URL("/staff/timecard", request.url);
   target.searchParams.set("focus", "today");
+  target.searchParams.set("qr", "1");
   if (membership && (membership.role === "STAFF" || membership.canWorkShifts)) {
     target.searchParams.set("c", companyId);
     const store = await cookies();

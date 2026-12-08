@@ -3,6 +3,8 @@
 import { useState, useTransition } from "react";
 import { approveWorkReportAction, rejectWorkReportAction } from "@/app/company/workreports/actions";
 import { WorkReportCorrectionForm } from "@/components/company/WorkReportCorrectionForm";
+import { ClockSourceBadge } from "@/components/company/ClockSourceBadge";
+import type { ClockSource } from "@/lib/clockSource";
 
 type Row = {
   id: string;
@@ -14,6 +16,8 @@ type Row = {
   taskName: string | null;
   clockInTime: string | null;
   clockOutTime: string | null;
+  // 打刻／QR／手入力の印
+  clockSource?: ClockSource | null;
   breakMinutes: number;
   isUnscheduled: boolean;
   workplaceName?: string;
@@ -90,6 +94,11 @@ export function WorkReportsQueue({
                     <span className="whitespace-nowrap text-muted">
                       {r.clockInTime ?? "--:--"}〜{r.clockOutTime ?? "--:--"}
                     </span>
+                    {r.clockSource ? (
+                      <span className="flex items-center">
+                        <ClockSourceBadge source={r.clockSource} />
+                      </span>
+                    ) : null}
                     <span className="whitespace-nowrap text-muted">休憩 {r.breakMinutes}分</span>
                   </p>
                 ) : null}
