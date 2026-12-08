@@ -13,6 +13,7 @@ import {
 import type { FormState } from "@/app/actions/auth";
 import { PushNotificationToggle } from "@/components/account/PushNotificationToggle";
 import { ShiftReminderToggle } from "@/components/account/ShiftReminderToggle";
+import { InfoPopupButton } from "@/components/InfoPopupButton";
 
 function ChangePasswordForm({ onRemoved }: { onRemoved: () => void }) {
   const [changeState, changeAction, changePending] = useActionState<FormState, FormData>(
@@ -152,9 +153,6 @@ function SetPasswordForm({ onSet }: { onSet: () => void }) {
 
   return (
     <form action={action} className="flex flex-col gap-4">
-      <p className="text-xs text-muted">
-        現在はメールのログイン用リンクだけでログインしています。パスワードを設定すると、ログインのたびにメールのリンクを開いた後、このパスワードも入れる2段階のログインになり、より安全になります（削除していつでもリンクだけの状態に戻せます）。
-      </p>
       <div className="flex flex-col gap-1">
         <label htmlFor="newPassword" className="text-sm text-foreground/80">
           パスワード
@@ -188,7 +186,7 @@ function SetPasswordForm({ onSet }: { onSet: () => void }) {
   );
 }
 
-function ChangeEmailForm({ currentEmail }: { currentEmail: string }) {
+function ChangeEmailForm() {
   const [state, action, pending] = useActionState<FormState, FormData>(
     requestEmailChangeAction,
     undefined,
@@ -196,8 +194,6 @@ function ChangeEmailForm({ currentEmail }: { currentEmail: string }) {
 
   return (
     <form action={action} className="flex flex-col gap-4">
-      <p className="text-sm text-muted">現在のメールアドレス：{currentEmail}</p>
-
       <div className="flex flex-col gap-1">
         <label htmlFor="newEmail" className="text-sm text-foreground/80">
           新しいメールアドレス
@@ -269,21 +265,75 @@ function WeekStartSetting({ initialMondayFirst }: { initialMondayFirst: boolean 
       onClick={() => choose(value)}
       disabled={pending}
       aria-pressed={mondayFirst === value}
-      className={`flex-1 rounded-lg border px-3 py-2 text-sm font-semibold ${
-        mondayFirst === value ? "border-primary bg-primary text-primary-foreground" : "border-border bg-white text-foreground"
+      className={`rounded-md px-3 py-1.5 text-xs font-semibold ${
+        mondayFirst === value ? "bg-primary text-primary-foreground shadow-sm" : "text-muted"
       }`}
     >
       {label}
     </button>
   );
   return (
-    <div>
-      <h2 className="mb-3 font-serif-jp text-lg font-bold text-primary">カレンダーの週の始まり</h2>
-      <div className="flex gap-2" data-testid="week-start-setting">
-        {option(false, "日曜始まり")}
-        {option(true, "月曜始まり")}
+    <div className="flex items-center justify-between gap-3 py-3">
+      <div>
+        <p className="text-sm font-semibold">カレンダーの週の始まり</p>
+        {saved ? <p className="text-xs text-green-700">保存しました</p> : null}
       </div>
-      {saved ? <p className="mt-2 text-xs text-green-700">保存しました。</p> : null}
+      <div className="flex shrink-0 rounded-lg bg-background p-0.5" data-testid="week-start-setting">
+        {option(false, "日曜")}
+        {option(true, "月曜")}
+      </div>
+    </div>
+  );
+}
+
+// 設定のまとまり（小さな見出し＋白いカード。中の行は線で区切る）
+function SettingsGroup({ title, children }: { title: string; children: React.ReactNode }) {
+  return (
+    <section>
+      <h2 className="mb-1.5 px-1 text-xs font-bold text-muted">{title}</h2>
+      <div className="divide-y divide-border rounded-2xl border border-border bg-white px-4">{children}</div>
+    </section>
+  );
+}
+
+// 1行の設定。右の「設定」「変更」を押すと、その下に入力欄が開く（ふだんは閉じて画面をすっきりさせる）
+function ExpandableRow({
+  label,
+  value,
+  actionLabel,
+  info,
+  testId,
+  children,
+}: {
+  label: string;
+  value: string;
+  actionLabel: string;
+  info?: string;
+  testId?: string;
+  children: React.ReactNode;
+}) {
+  const [open, setOpen] = useState(false);
+  return (
+    <div className="py-3" data-testid={testId}>
+      <div className="flex items-center justify-between gap-3">
+        <div className="min-w-0">
+          <div className="flex items-center gap-1.5">
+            <p className="text-sm font-semibold">{label}</p>
+            {info ? <InfoPopupButton title={label}>{info}</InfoPopupButton> : null}
+          </div>
+          <p className="truncate text-xs text-muted">{value}</p>
+        </div>
+        <button
+          type="button"
+          onClick={() => setOpen((v) => !v)}
+          aria-expanded={open}
+          data-testid={testId ? `${testId}-toggle` : undefined}
+          className="shrink-0 rounded-lg border border-border bg-white px-3 py-1.5 text-xs font-semibold text-foreground"
+        >
+          {open ? "閉じる" : actionLabel}
+        </button>
+      </div>
+      {open ? <div className="mt-3 border-t border-border pt-3">{children}</div> : null}
     </div>
   );
 }
@@ -315,10 +365,10 @@ export function AccountView({
   const [passwordNotice, setPasswordNotice] = useState<"set" | "removed" | null>(null);
 
   return (
-    <div className="flex flex-col gap-8">
+    <div className="flex flex-col gap-6">
       <div>
         <h1 className="mb-1 font-serif-jp text-2xl font-bold">アカウント設定</h1>
-        <p className="text-sm text-muted">{userName}さんのログイン情報を管理します。</p>
+        <p className="text-sm text-muted">{userName}さん</p>
       </div>
 
       {emailChangeNotice === "success" ? (
@@ -351,71 +401,82 @@ export function AccountView({
         </div>
       ) : null}
 
-      <section className="rounded-2xl border border-border bg-white/60 p-6">
-        <PushNotificationToggle />
-      </section>
+      <SettingsGroup title="通知">
+        <div className="py-3">
+          <PushNotificationToggle />
+        </div>
+        {shiftReminderEnabled !== undefined ? (
+          <div className="py-3">
+            <ShiftReminderToggle initialEnabled={shiftReminderEnabled} />
+          </div>
+        ) : null}
+      </SettingsGroup>
 
-      {shiftReminderEnabled !== undefined ? (
-        <section className="rounded-2xl border border-border bg-white/60 p-6">
-          <ShiftReminderToggle initialEnabled={shiftReminderEnabled} />
-        </section>
-      ) : null}
-
-      <section className="rounded-2xl border border-border bg-white/60 p-6">
+      <SettingsGroup title="表示">
         <WeekStartSetting initialMondayFirst={weekStartsMonday} />
-      </section>
+      </SettingsGroup>
 
-      <section className="rounded-2xl border border-border bg-white/60 p-6">
-        <h2 className="mb-4 font-serif-jp text-lg font-bold text-primary">
-          {hasPasswordState ? "パスワードを変更する" : "パスワードを設定する"}
-        </h2>
-        {hasPasswordState ? (
-          <ChangePasswordForm
-            onRemoved={() => {
-              setHasPasswordState(false);
-              setPasswordNotice("removed");
-            }}
-          />
-        ) : (
-          <SetPasswordForm
-            onSet={() => {
-              setHasPasswordState(true);
-              setPasswordNotice("set");
-            }}
-          />
-        )}
-      </section>
-
-      <section className="rounded-2xl border border-border bg-white/60 p-6">
-        <h2 className="mb-4 font-serif-jp text-lg font-bold text-primary">メールアドレスを変更する</h2>
-        {hasPasswordState ? (
-          <ChangeEmailForm currentEmail={userEmail} />
-        ) : (
-          <p className="text-sm text-muted">
-            メールアドレスを変更するには、先にパスワードを設定してください。
-          </p>
-        )}
-      </section>
-
-      <section className="rounded-2xl border border-border bg-white/60 p-6">
-        <h2 className="mb-2 font-serif-jp text-lg font-bold text-primary">すべての端末からログアウト</h2>
-        <p className="mb-4 text-sm text-muted">
-          スマホをなくしたときや、身に覚えのないログインのお知らせが届いたときに使います。この端末も含めて、ログイン中のすべての端末がログアウトされます。
-        </p>
-        <form
-          action={logoutAllDevicesAction}
-          onSubmit={(e) => {
-            if (!confirm("すべての端末からログアウトしますか？（この端末もログアウトされます）")) e.preventDefault();
-          }}
+      <SettingsGroup title="ログイン">
+        <ExpandableRow
+          testId="password-row"
+          label="パスワード"
+          info={
+            hasPasswordState
+              ? "ログインのたびに、メールのリンクを開いた後このパスワードも入れる2段階のログインです。変更すると、すべての端末からログアウトします。"
+              : "今はメールのログイン用リンクだけでログインしています。パスワードを設定すると、リンクを開いた後にパスワードも入れる2段階のログインになり、より安全になります（いつでもリンクだけに戻せます）。"
+          }
+          value={hasPasswordState ? "設定済み" : "未設定"}
+          actionLabel={hasPasswordState ? "変更" : "設定"}
         >
-          <button
-            type="submit"
-            className="rounded-lg border border-red-300 bg-white px-4 py-2.5 text-sm font-semibold text-red-700"
+          {hasPasswordState ? (
+            <ChangePasswordForm
+              onRemoved={() => {
+                setHasPasswordState(false);
+                setPasswordNotice("removed");
+              }}
+            />
+          ) : (
+            <SetPasswordForm
+              onSet={() => {
+                setHasPasswordState(true);
+                setPasswordNotice("set");
+              }}
+            />
+          )}
+        </ExpandableRow>
+        <ExpandableRow testId="email-row" label="メールアドレス" value={userEmail} actionLabel="変更">
+          {hasPasswordState ? (
+            <ChangeEmailForm />
+          ) : (
+            <p className="text-sm text-muted">メールアドレスを変更するには、先にパスワードを設定してください。</p>
+          )}
+        </ExpandableRow>
+      </SettingsGroup>
+
+      <SettingsGroup title="安全">
+        <div className="flex items-center justify-between gap-3 py-3">
+          <div className="flex items-center gap-1.5">
+            <p className="text-sm font-semibold">すべての端末からログアウト</p>
+            <InfoPopupButton title="すべての端末からログアウト">
+              スマホをなくしたときや、身に覚えのないログインのお知らせが届いたときに使います。この端末も含めて、ログイン中のすべての端末がログアウトされます。
+            </InfoPopupButton>
+          </div>
+          <form
+            action={logoutAllDevicesAction}
+            onSubmit={(e) => {
+              if (!confirm("すべての端末からログアウトしますか？（この端末もログアウトされます）")) e.preventDefault();
+            }}
           >
-            すべての端末からログアウトする
-          </button>
-        </form>
-      </section>
+            <button
+              type="submit"
+              aria-label="すべての端末からログアウトする"
+              className="shrink-0 rounded-lg border border-red-300 bg-white px-3 py-1.5 text-xs font-semibold text-red-700"
+            >
+              ログアウトする
+            </button>
+          </form>
+        </div>
+      </SettingsGroup>
     </div>
   );
 }

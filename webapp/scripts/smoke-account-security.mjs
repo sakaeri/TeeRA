@@ -70,6 +70,7 @@ try {
 
   // --- パスワードを設定する（以後はリンク＋パスワードの2段階） ---
   await page.goto("http://localhost:3000/account");
+  await page.getByTestId("password-row-toggle").click();
   await page.fill("#newPassword", "password123");
   await page.getByRole("button", { name: "パスワードを設定する" }).click();
   await page.getByText("パスワードを設定しました。").waitFor({ timeout: 8000 });
@@ -195,8 +196,9 @@ try {
   await page.click('a[aria-label="アカウント設定"]');
   await page.waitForURL("http://localhost:3000/account");
   body = await page.textContent("body");
-  log("アカウント設定画面に「パスワードを変更する」セクションがある", body.includes("パスワードを変更する"));
-  log("アカウント設定画面に「メールアドレスを変更する」セクションがある", body.includes("メールアドレスを変更する"));
+  log("アカウント設定画面に「パスワード」の行がある", (await page.getByTestId("password-row").textContent()).includes("設定済み"));
+  log("アカウント設定画面に「メールアドレス」の行がある", (await page.getByTestId("email-row").textContent()).includes(email));
+  await page.getByTestId("password-row-toggle").click();
   log("アカウント設定画面に「すべての端末からログアウト」がある", body.includes("すべての端末からログアウト"));
   log("現在のメールアドレスが表示される", body.includes(email));
 
@@ -234,6 +236,7 @@ try {
 
   // --- メールアドレス変更: 現パスワード誤り ---
   await page.goto("http://localhost:3000/account");
+  await page.getByTestId("email-row-toggle").click();
   const newEmail = `account-sec-new-${Date.now()}@example.com`;
   await page.fill("#newEmail", newEmail);
   await page.fill("#currentPasswordForEmail", "wrongpassword");
