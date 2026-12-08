@@ -1,0 +1,44 @@
+import { chromium } from "playwright-core";
+import { execSync } from "node:child_process";
+import { extractMagicLinkFromLog } from "./_lib/magicLinkAuth.mjs";
+
+// 会社カレンダー：取り消したシフトの「変更履歴」は「キャンセル済みも表示」に関係なく日の詳細に出る
+function log(label, ok) {
+  console.log(`${ok ? "OK  " : "FAIL"} ${label}`);
+  if (!ok) process.exitCode = 1;
+}
+function psql(sql) {
+  return execSync(`PGPASSWORD=postgres psql -h localhost -U postgres -d teera -t -A -c "${sql.replace(/"/g, '\\"')}"`)
+    .toString().split("\n").filter((l) => !/^(INSERT|UPDATE|DELETE)\s/.test(l)).join("\n").trim();
+}
+
+const browser = await chromium.launch({ executablePath: "/opt/pw-browsers/chromium" });
+const page = await (await browser.newContext({ viewport: { width: 420, height: 900 } })).newPage();
+const suffix = Date.now();
+try {
+  await page.goto("http://localhost:3000/register");
+  await page.fill("#name", "履歴担当");
+  await page.fill("#email", `ch-admin-${suffix}@example.com`);
+  await page.click("button[type=submit]");
+  await page.waitForTimeout(400);
+  await page.goto(extractMagicLinkFromLog());
+  await page.waitForURL("http://localhost:3000/register/company");
+  await page.fill("#name", `履歴株式会社${suffix}`);
+  await page.click("button[type=submit]");
+  await page.waitForURL("http://localhost:3000/company");
+  const companyId = psql(`select id from "Company" where name='履歴株式会社${suffix}';`);
+  const staffId = psql(`insert into "User" (id, email, name, "isProxy", "createdAt", "updatedAt") values (gen_random_uuid()::text, 'ch-staff-${suffix}@example.com', '履歴スタッフ', true, now(), now()) returning id;`);
+  psql(`insert into "CompanyMembership" (id, "userId", "companyId", role, "createdAt") values (gen_random_uuid()::text, '${staffId}', '${companyId}', 'STAFF', now());`);
+  const date = psql(`select ((now() at time zone 'Asia/Tokyo')::date + 3)::text;`);
+  psql(`insert into "Shift" (id, "companyId", "staffUserId", source, date, "startTime", "endTime", "taskName", status, "createdVia", "updatedAt") values (gen_random_uuid()::text, '${companyId}', '${staffId}', 'INHOUSE', '${date}', '07:00', '13:00', 'キャディ', 'CANCELLED', 'ASSIGN', now());`);
+
+  await page.goto(`http://localhost:3000/company/calendar?month=${date.slice(0, 7)}&date=${date}&staff=${staffId}`);
+  await page.getByText("この日のシフトはありません").waitFor({ timeout: 30000 });
+  const hist = page.getByText(/変更履歴（1件）/);
+  log("キャンセル済みを隠していても変更履歴が出る", await hist.isVisible());
+  await hist.click();
+  log("開くと取り消したシフトが分かる", await page.getByText("履歴スタッフ").first().isVisible());
+  await page.screenshot({ path: "/tmp/claude-0/-home-user-TeeRA/080a6f73-edd8-511c-aeae-9c93d46ffc7b/scratchpad/cal-history.png" });
+} finally {
+  await browser.close();
+}
