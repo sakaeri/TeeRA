@@ -8,9 +8,11 @@ export default async function AccountPage({
   searchParams,
 }: PageProps<"/account">) {
   const { userId } = await verifySession();
-  const [user, membership] = await Promise.all([
+  const [user, membership, worksShifts] = await Promise.all([
     prisma.user.findUniqueOrThrow({ where: { id: userId } }),
     getActiveMembership(userId),
+    // どこかの会社でシフトに入る人（スタッフ・兼務の管理者）にだけ「シフト前のお知らせ」を出す
+    prisma.companyMembership.count({ where: { userId, OR: [{ role: "STAFF" }, { canWorkShifts: true }] } }),
   ]);
   const sp = await searchParams;
   const emailChangeNotice =
@@ -28,6 +30,7 @@ export default async function AccountPage({
         userEmail={user.email}
         hasPassword={user.passwordHash !== null}
         weekStartsMonday={user.weekStartsMonday}
+        shiftReminderEnabled={worksShifts > 0 ? !user.shiftReminderOptOut : undefined}
         emailChangeNotice={emailChangeNotice}
         pendingPasswordEffectiveAt={
           user.pendingPasswordEffectiveAt && user.pendingPasswordEffectiveAt > new Date()

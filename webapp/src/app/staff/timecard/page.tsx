@@ -27,6 +27,9 @@ export default async function StaffTimecardPage({ searchParams }: PageProps<"/st
   const openUnscheduled = sp.unscheduled === "1";
   // 「＋」→「まとめて報告」から来た時は、まとめて報告を開いた状態にする
   const openBulk = sp.bulk === "1";
+  // シフト前のお知らせ・打刻用QRから来た時は、今日のシフトを一番上に出す（QRなら読み取った会社の分だけ）
+  const focusToday = sp.focus === "today";
+  const focusCompanyId = typeof sp.c === "string" ? sp.c : null;
   const myMemberships = await listMyMemberships(userId);
   const companyIds = myMemberships.map((m) => m.companyId);
 
@@ -68,6 +71,8 @@ export default async function StaffTimecardPage({ searchParams }: PageProps<"/st
       <StaffTimecardView
         openUnscheduled={openUnscheduled}
         openBulk={openBulk}
+        focusToday={focusToday}
+        focusCompanyId={focusCompanyId && companyIds.includes(focusCompanyId) ? focusCompanyId : null}
         knownTaskNamesByCompany={knownTaskNames}
         taskNamesByWorkplace={taskNamesByWorkplace}
         unscheduledCompanies={myMemberships.map((m) => ({

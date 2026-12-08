@@ -6,7 +6,7 @@ import { useClickOutside } from "@/lib/useClickOutside";
 
 type Status = "checking" | "unsupported" | "unconfigured" | "off" | "on" | "working";
 
-function InfoTooltip({ text }: { text: string }) {
+export function InfoTooltip({ text }: { text: string }) {
   const [open, setOpen] = useState(false);
   const ref = useClickOutside<HTMLDivElement>(open, () => setOpen(false));
 
@@ -29,7 +29,7 @@ function InfoTooltip({ text }: { text: string }) {
   );
 }
 
-function Switch({ on, disabled, onToggle }: { on: boolean; disabled: boolean; onToggle: () => void }) {
+export function Switch({ on, disabled, onToggle }: { on: boolean; disabled: boolean; onToggle: () => void }) {
   return (
     <button
       type="button"

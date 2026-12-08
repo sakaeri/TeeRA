@@ -433,7 +433,7 @@ export async function runShiftStartReminders(now = new Date()) {
     const remindAt = new Date(startAt.getTime() - REMIND_BEFORE_MS);
     const giveUpAt = new Date(startAt.getTime() + GIVE_UP_AFTER_MS);
     if (now < remindAt || now > giveUpAt) continue;
-    if (shift.staff.isProxy) continue;
+    if (shift.staff.isProxy || shift.staff.shiftReminderOptOut) continue;
 
     await prisma.shift.update({ where: { id: shift.id }, data: { reminderSentAt: new Date() } });
     await sendShiftReminderEmail(shift.staff.email, {
@@ -442,13 +442,13 @@ export async function runShiftStartReminders(now = new Date()) {
       date: shift.date.toISOString().slice(0, 10),
       timeLabel: shiftTimeLabel(shift),
       taskLabel: shift.taskName,
-      appUrl: await personalUrl(shift.staffUserId, "/staff/timecard"),
+      appUrl: await personalUrl(shift.staffUserId, "/staff/timecard?focus=today"),
       ...recruitmentEmailDetails(shift.publicRecruitment),
     });
     await sendPushToUser(shift.staffUserId, {
       title: "まもなくシフト開始です",
       body: `${shift.date.toISOString().slice(0, 10)} ${shiftTimeLabel(shift)}${shift.taskName ? " " + shift.taskName : ""}`,
-      url: "/staff/timecard",
+      url: "/staff/timecard?focus=today",
     });
   }
 
@@ -469,7 +469,7 @@ export async function runShiftStartReminders(now = new Date()) {
     });
 
     for (const shift of allDayCandidates) {
-      if (shift.staff.isProxy) continue;
+      if (shift.staff.isProxy || shift.staff.shiftReminderOptOut) continue;
       await prisma.shift.update({ where: { id: shift.id }, data: { reminderSentAt: new Date() } });
       await sendShiftReminderEmail(shift.staff.email, {
         staffName: shift.staff.name,
@@ -477,14 +477,14 @@ export async function runShiftStartReminders(now = new Date()) {
         date: shift.date.toISOString().slice(0, 10),
         timeLabel: shiftTimeLabel(shift),
         taskLabel: shift.taskName,
-        appUrl: await personalUrl(shift.staffUserId, "/staff/timecard"),
+        appUrl: await personalUrl(shift.staffUserId, "/staff/timecard?focus=today"),
         isAllDay: true,
         ...recruitmentEmailDetails(shift.publicRecruitment),
       });
       await sendPushToUser(shift.staffUserId, {
         title: "本日のシフトがあります",
         body: `${shift.date.toISOString().slice(0, 10)} ${shiftTimeLabel(shift)}${shift.taskName ? " " + shift.taskName : ""}`,
-        url: "/staff/timecard",
+        url: "/staff/timecard?focus=today",
       });
     }
   }

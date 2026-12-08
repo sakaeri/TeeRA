@@ -42,6 +42,8 @@ model User {
   invoiceRegistrationNumber  String?
   // カレンダーの週の始まり（false=日曜始まり、true=月曜始まり）。アカウント設定で本人が選ぶ
   weekStartsMonday           Boolean   @default(false)
+  // スタッフ本人が「シフト前のお知らせ（1時間前・当日の朝）」を止めている
+  shiftReminderOptOut        Boolean   @default(false)
   // 登録時に同意した利用規約・プライバシーポリシーの版（src/lib/legal.ts の LEGAL_VERSION）と日時
   termsAcceptedVersion       String?
   termsAcceptedAt            DateTime?
