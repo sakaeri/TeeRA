@@ -25,6 +25,13 @@ type Row = {
   workplaceLocked?: boolean;
 };
 
+// 「2026-12-02」→「12/2(水)」（スマホで1行に収まるように）
+function dateLabel(date: string) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return date;
+  const d = new Date(`${date}T00:00:00Z`);
+  return `${d.getUTCMonth() + 1}/${d.getUTCDate()}(${"日月火水木金土"[d.getUTCDay()]})`;
+}
+
 export function WorkReportsQueue({
   reports,
   workplaceOptions,
@@ -66,7 +73,7 @@ export function WorkReportsQueue({
   const rejectingReport = reports.find((r) => r.id === rejectingId) ?? null;
 
   return (
-    <div className="rounded-2xl border border-border bg-white/60 p-3 sm:p-6">
+    <div className="rounded-2xl border border-border bg-white/60 p-2.5 sm:p-6">
       {reports.length === 0 ? (
         <p className="text-center text-sm text-muted">承認待ちの業務報告はありません。</p>
       ) : (
@@ -74,35 +81,38 @@ export function WorkReportsQueue({
           {reports.map((r) => {
             const worked = r.outcome === "出勤した";
             return (
-              <li key={r.id} className="rounded-xl border border-border/60 bg-white p-4">
-                {/* 1行目：名前と印、2行目：日付と業務内容、3行目：実働（スマホで変な所で折り返さないよう、まとまりごとに分ける） */}
-                <div className="flex items-start justify-between gap-2">
-                  <p className="min-w-0 font-semibold">
+              <li key={r.id} className="rounded-xl border border-border/60 bg-white p-3.5 sm:p-4" data-testid="report-card">
+                {/* 1行目：名前と結果、2行目：日付・勤務先・業務内容、3行目：時刻と実働。ボタンは下に小さくまとめる */}
+                <div className="flex items-center justify-between gap-2">
+                  <p className="min-w-0 truncate font-semibold">
                     {r.isUnscheduled ? <UnscheduledBadge /> : null}
                     {r.staffName}
                   </p>
-                  <span className="shrink-0 rounded-full bg-background px-2 py-0.5 text-[11px] text-muted">{r.outcome}</span>
+                  <span
+                    className={`shrink-0 rounded-full px-2 py-0.5 text-[11px] font-semibold ${
+                      worked ? "bg-emerald-50 text-emerald-800" : "bg-rose-50 text-rose-700"
+                    }`}
+                  >
+                    {r.outcome}
+                  </span>
                 </div>
-                <p className="mt-0.5 text-sm text-muted">
-                  {r.date}
-                  {r.workplaceName ? <span className="ml-2">{r.workplaceName}</span> : null}
-                  {r.taskName ? <span className="ml-2">{r.taskName}</span> : null}
+                <p className="mt-0.5 text-xs text-muted">
+                  <span className="whitespace-nowrap">{dateLabel(r.date)}</span>
+                  {r.workplaceName ? <span className="ml-2 inline-block max-w-full break-words">{r.workplaceName}</span> : null}
+                  {r.taskName ? <span className="ml-2 inline-block max-w-full break-words">{r.taskName}</span> : null}
                 </p>
                 {worked ? (
-                  <p className="mt-1 flex flex-wrap gap-x-3 text-sm">
-                    <span className="whitespace-nowrap font-medium">実働 {r.computedHours}時間</span>
-                    <span className="whitespace-nowrap text-muted">
+                  <div className="mt-2 flex flex-wrap items-baseline gap-x-2 gap-y-1 rounded-lg bg-background px-3 py-2">
+                    <span className="whitespace-nowrap text-base font-semibold tabular-nums">
                       {r.clockInTime ?? "--:--"}〜{r.clockOutTime ?? "--:--"}
                     </span>
-                    {r.clockSource ? (
-                      <span className="flex items-center">
-                        <ClockSourceBadge source={r.clockSource} />
-                      </span>
-                    ) : null}
-                    <span className="whitespace-nowrap text-muted">休憩 {r.breakMinutes}分</span>
-                  </p>
+                    <ClockSourceBadge source={r.clockSource} />
+                    <span className="whitespace-nowrap text-xs text-muted">
+                      実働 {r.computedHours}時間・休憩 {r.breakMinutes}分
+                    </span>
+                  </div>
                 ) : null}
-                {r.comment ? <p className="mt-1 text-sm text-muted">コメント: {r.comment}</p> : null}
+                {r.comment ? <p className="mt-2 text-xs text-muted">コメント：{r.comment}</p> : null}
                 {errors[r.id] ? <p className="mt-1 text-xs text-red-600">{errors[r.id]}</p> : null}
                 <div className="mt-3 flex flex-col gap-2">
                   <button
@@ -113,7 +123,7 @@ export function WorkReportsQueue({
                   >
                     承認する
                   </button>
-                  <div className={`grid gap-2 ${worked ? "sm:grid-cols-2" : ""}`}>
+                  <div className="grid grid-cols-2 gap-2">
                     <button
                       type="button"
                       disabled={pending}
@@ -121,18 +131,18 @@ export function WorkReportsQueue({
                         setRejectingId(r.id);
                         setRejectionReason("");
                       }}
-                      className="rounded-lg border border-border px-3 py-2 text-sm text-foreground/70 disabled:opacity-60"
+                      className="rounded-lg border border-border px-2 py-1.5 text-xs text-foreground/70 disabled:opacity-60"
                     >
                       スタッフに直してもらう
                     </button>
-                      <button
-                        type="button"
-                        disabled={pending}
-                        onClick={() => setCorrectingId(r.id)}
-                        className="rounded-lg border border-border px-3 py-2 text-sm text-foreground/70 disabled:opacity-60"
-                      >
-                        内容を直す
-                      </button>
+                    <button
+                      type="button"
+                      disabled={pending}
+                      onClick={() => setCorrectingId(r.id)}
+                      className="rounded-lg border border-border px-2 py-1.5 text-xs text-foreground/70 disabled:opacity-60"
+                    >
+                      内容を直す
+                    </button>
                   </div>
                 </div>
               </li>

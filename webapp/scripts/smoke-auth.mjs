@@ -41,6 +41,7 @@ try {
   // マジックリンク登録のみではパスワード未設定のため、再ログイン確認の
   // 前にアカウント設定からパスワードを設定しておく。
   await page.goto("http://localhost:3000/account");
+  await page.getByTestId("password-row-toggle").click();
   await page.fill("#newPassword", "password123");
   await page.getByRole("button", { name: "パスワードを設定する" }).click();
   await page.getByText("パスワードを設定しました。").waitFor({ timeout: 5000 });

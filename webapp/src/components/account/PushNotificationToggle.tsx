@@ -2,32 +2,9 @@
 
 import { useEffect, useState } from "react";
 import { pushSupported, subscribeToPush, unsubscribeFromPush, getExistingSubscription } from "@/lib/pushClient";
-import { useClickOutside } from "@/lib/useClickOutside";
+import { InfoPopupButton } from "@/components/InfoPopupButton";
 
 type Status = "checking" | "unsupported" | "unconfigured" | "off" | "on" | "working";
-
-export function InfoTooltip({ text }: { text: string }) {
-  const [open, setOpen] = useState(false);
-  const ref = useClickOutside<HTMLDivElement>(open, () => setOpen(false));
-
-  return (
-    <div ref={ref} className="relative inline-block">
-      <button
-        type="button"
-        aria-label="説明を表示"
-        onClick={() => setOpen((v) => !v)}
-        className="flex h-5 w-5 items-center justify-center rounded-full border border-muted text-xs text-muted hover:border-primary hover:text-primary"
-      >
-        i
-      </button>
-      {open ? (
-        <div className="absolute left-0 top-7 z-10 w-64 rounded-lg border border-border bg-white p-3 text-xs leading-relaxed text-foreground shadow-lg">
-          {text}
-        </div>
-      ) : null}
-    </div>
-  );
-}
 
 export function Switch({ on, disabled, onToggle }: { on: boolean; disabled: boolean; onToggle: () => void }) {
   return (
@@ -106,11 +83,13 @@ export function PushNotificationToggle() {
   if (status === "checking") return null;
 
   return (
-    <div className="flex flex-col gap-3">
+    <div className="flex flex-col gap-2">
       <div className="flex items-center justify-between gap-3">
         <div className="flex items-center gap-1.5">
-          <h2 className="font-serif-jp text-lg font-bold text-primary">プッシュ通知</h2>
-          <InfoTooltip text="業務報告の提出・シフト開始前・未確定のシフト希望など、タイミングが重要なお知らせをこのブラウザにプッシュ通知で届けます（届く内容は役割によって異なります）。" />
+          <p className="text-sm font-semibold">プッシュ通知</p>
+          <InfoPopupButton title="プッシュ通知">
+            業務報告の提出・シフト開始前・未確定のシフト希望など、タイミングが大事なお知らせを、この端末にプッシュ通知で届けます（届く内容は役割によって違います）。端末ごとの設定なので、スマホとパソコンなど使う端末それぞれでオンにしてください。
+          </InfoPopupButton>
         </div>
         {status === "unsupported" ? (
           <span className="text-xs text-muted">このブラウザでは利用できません</span>
