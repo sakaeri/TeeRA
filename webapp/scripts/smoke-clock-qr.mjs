@@ -62,7 +62,10 @@ try {
   const qr = page.getByTestId("clock-qr-image");
   const qrUrl = await qr.getAttribute("data-url");
   log("① 打刻用QRの中身が /staff/clock/<会社> になっている", Boolean(qrUrl?.endsWith(`/staff/clock/${companyA}`)));
-  log("① QRの画像が出ている", (await qr.locator("svg").count()) === 1);
+  log("① QRの画像が出ている（長押しで保存できる画像）", (await qr.evaluate((el) => el.tagName === "IMG" && el.naturalWidth > 0)) === true);
+  // 共有シートが無いブラウザ（PC）では「画像で保存」でPNGがダウンロードされる
+  const [download] = await Promise.all([page.waitForEvent("download"), page.getByTestId("clock-qr-save").click()]);
+  log("① 「画像で保存」でPNGが保存される", download.suggestedFilename().endsWith(".png"));
 
   // ② スタッフがQRを読み取る → 打刻画面が開き、Aの今日のシフトだけが一番上に出る
   await loginViaEmail(staffPage, staffEmail);
