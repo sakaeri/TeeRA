@@ -430,6 +430,7 @@ export async function cancelShiftAction(
     if (updated.status === "CANCELLED" && options.notifyStaff) {
       await notifyStaffShiftReleased({
         staffUserId: shift.staffUserId,
+        companyId: shift.companyId,
         date: shift.date,
         workplaceName: shift.companyRelationship?.clientCompany?.name ?? shift.companyRelationship?.proxyName ?? null,
       }).catch((err) => console.error("[notify] shift released failed", err));
@@ -552,6 +553,7 @@ export async function transferShiftAction(
     rel ? (rel.clientCompany?.name ?? rel.proxyName ?? "依頼主") : "社内";
   await notifyStaffWorkplaceChanged({
     staffUserId: shift.staffUserId,
+    companyId: shift.companyId,
     date: shift.date,
     fromName: nameOf(shift.companyRelationship),
     toName: nameOf(newRel),
@@ -796,7 +798,7 @@ export async function deleteShiftAction(shiftId: string): Promise<{ status: "ok"
   try {
     const deleted = await deleteShiftCompletely({ shiftId, companyId: membership.companyId, userId });
     if (deleted.date.toISOString().slice(0, 10) >= todayJst()) {
-      await notifyStaffShiftReleased({ staffUserId: deleted.staffUserId, date: deleted.date, workplaceName: deleted.workplaceName }).catch((err) =>
+      await notifyStaffShiftReleased({ staffUserId: deleted.staffUserId, companyId: membership.companyId, date: deleted.date, workplaceName: deleted.workplaceName }).catch((err) =>
         console.error("[notify] shift deleted failed", err),
       );
     }

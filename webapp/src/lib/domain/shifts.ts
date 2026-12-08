@@ -465,6 +465,46 @@ export async function listStaffShiftsForMonth(params: {
   });
 }
 
+// 会社がシフトを解除して休みになった日（スタッフのカレンダーで「休み（シフトなし）」と出す）。
+// 同じ日にほかのシフトがある日（別の勤務先に振り替えた等）は出さない。
+export async function listStaffReleasedShiftsForMonth(params: {
+  staffUserId: string;
+  companyIds: string[];
+  year: number;
+  month: number;
+}) {
+  const start = new Date(Date.UTC(params.year, params.month - 1, 1));
+  const end = new Date(Date.UTC(params.year, params.month, 1));
+  const [cancelled, active] = await Promise.all([
+    prisma.shift.findMany({
+      where: { staffUserId: params.staffUserId, companyId: { in: params.companyIds }, date: { gte: start, lt: end }, status: "CANCELLED" },
+      include: { company: true, companyRelationship: { include: { clientCompany: true } } },
+      orderBy: [{ date: "asc" }, { startTime: "asc" }],
+    }),
+    prisma.shift.findMany({
+      where: { staffUserId: params.staffUserId, date: { gte: start, lt: end }, status: { in: ["CONFIRMED", "ON_HOLD"] } },
+      select: { date: true },
+    }),
+  ]);
+  const busy = new Set(active.map((s) => s.date.toISOString().slice(0, 10)));
+  const seen = new Set<string>();
+  return cancelled
+    .map((s) => ({
+      id: s.id,
+      date: s.date.toISOString().slice(0, 10),
+      companyId: s.companyId,
+      workplaceName: s.companyRelationship?.clientCompany?.name ?? s.companyRelationship?.proxyName ?? s.company.name,
+    }))
+    .filter((s) => {
+      if (busy.has(s.date)) return false;
+      // 同じ日に同じ勤務先の解除が何件あっても1つだけ
+      const key = `${s.date}|${s.workplaceName}`;
+      if (seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    });
+}
+
 // 希望を出す (staff self-submitted availability). Treated as confirmed on
 // submission — the employer only decides how/whether to match it to a slot,
 // not whether to approve the request itself (chat9).

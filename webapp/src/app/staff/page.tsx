@@ -1,5 +1,5 @@
 import { requireCompanyStaffRole, listMyMemberships } from "@/lib/auth/session";
-import { listStaffShiftsForMonth, listOwnPendingShiftRequests } from "@/lib/domain/shifts";
+import { listStaffShiftsForMonth, listOwnPendingShiftRequests, listStaffReleasedShiftsForMonth } from "@/lib/domain/shifts";
 import { listOwnShiftsNeedingReport } from "@/lib/domain/workReports";
 import { listTaskNamesByWorkplace, listStaffWorkplacesByCompany } from "@/lib/domain/contracts";
 import { listAllStaffNotices } from "@/lib/domain/notices";
@@ -36,7 +36,7 @@ export default async function StaffHomePage({
   const myMemberships = await listMyMemberships(userId);
   const companyIds = myMemberships.map((m) => m.companyId);
 
-  const [shifts, pendingRequests, notices, shiftsNeedingReport, taskNamesByWorkplace, missingDocuments, workplacesByCompany] = await Promise.all([
+  const [shifts, pendingRequests, notices, shiftsNeedingReport, taskNamesByWorkplace, missingDocuments, workplacesByCompany, releasedShifts] = await Promise.all([
     listStaffShiftsForMonth({ staffUserId: userId, companyIds, year, month }),
     listOwnPendingShiftRequests({ staffUserId: userId, companyIds }),
     listAllStaffNotices(userId, { unreadOnly: true }),
@@ -45,6 +45,8 @@ export default async function StaffHomePage({
     listMyMissingDocuments(userId),
     // 業務報告のポップアップでも勤務先を選び直せるように（「内容が違う」から直す時など）
     listStaffWorkplacesByCompany(userId, companyIds),
+    // 会社がシフトを解除して休みになった日（黙って消えないようにカレンダーに残す）
+    listStaffReleasedShiftsForMonth({ staffUserId: userId, companyIds, year, month }),
   ]);
 
   // カレンダー画面の「本日の出退勤」カード用 — 今日の分でまだ対応が
@@ -124,6 +126,7 @@ export default async function StaffHomePage({
         year={year}
         month={month}
         companies={myMemberships.map((m) => ({ id: m.companyId, name: m.companyName, allowedRequestDesire: m.allowedRequestDesire }))}
+        releasedShifts={releasedShifts}
         shifts={shifts.map((s) => {
           const report = reportDisplay(s.workReport);
           return {
