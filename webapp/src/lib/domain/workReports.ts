@@ -110,9 +110,24 @@ export async function clockOut(params: { shiftId: string; staffUserId: string; v
   const rawMinutes = Math.round((clockOutAt.getTime() - report.clockIn.getTime()) / 60000);
   const computedMinutes = Math.max(rawMinutes - report.breakMinutes, 0);
 
-  return prisma.workReport.update({
+  const updated = await prisma.workReport.update({
     where: { shiftId: params.shiftId },
     data: { clockOut: clockOutAt, computedMinutes, clockOutPunchedAt: clockOutAt, clockOutVia: normalizeClockVia(params.via) },
+  });
+  await syncUnscheduledShiftTimes(params.shiftId, report.clockIn, clockOutAt);
+  return updated;
+}
+
+function jstHhmm(d: Date) {
+  return new Date(d.getTime() + JST_OFFSET_MS).toISOString().slice(11, 16);
+}
+
+// シフト外の勤務（シフトなしで勤務開始した分など）は、シフトの時刻を実際の出退勤に合わせる
+async function syncUnscheduledShiftTimes(shiftId: string, clockIn: Date | null, clockOut: Date | null) {
+  if (!clockIn) return;
+  await prisma.shift.updateMany({
+    where: { id: shiftId, createdVia: "STAFF_REPORT" },
+    data: { startTime: jstHhmm(clockIn), endTime: jstHhmm(clockOut ?? clockIn) },
   });
 }
 
@@ -389,6 +404,7 @@ export async function submitWorkReport(params: {
         ...(params.workplaceChangedFrom ? { workplaceChangedFrom: params.workplaceChangedFrom, workplaceChangedByStaff: true } : {}),
       },
     });
+    if (shift.createdVia === "STAFF_REPORT") await syncUnscheduledShiftTimes(params.shiftId, clockIn, clockOut);
     await noteResubmit(
       { outcome: "WORKED", clockIn, clockOut, breakMinutes, taskName: params.taskName ?? existing?.taskName ?? null },
       shift.taskName,
@@ -981,6 +997,149 @@ export async function submitUnscheduledWorkReport(params: {
     await prisma.workReport.deleteMany({ where: { shiftId: shift.id } });
     await prisma.shift.delete({ where: { id: shift.id } });
     throw error;
+  }
+}
+
+// ---- 打刻用QRを読み取った時の打刻 ----
+// QRを読み取るだけで打刻する（Timeeなどに慣れた人が、読み取っただけで終わったと思って押し忘れないように）。
+// ・勤務中のシフトがあれば勤務終了（勤務開始から間もない時は、読み間違いとみなして何もしない）
+// ・まだ始めていない今日のシフトが1つなら勤務開始
+// ・候補が複数なら本人に選んでもらう／今日のシフトが無ければ「シフトなしで勤務開始」を出す
+export type QrPunchResult =
+  | { kind: "clocked_in"; shiftId: string; time: string }
+  | { kind: "clocked_out"; shiftId: string; time: string }
+  | { kind: "already_working"; shiftId: string; since: string }
+  | { kind: "choose" }
+  // doneToday：今日のこの会社のシフトはもう勤務を終えている
+  | { kind: "no_shift"; doneToday: boolean };
+
+// 勤務開始からこの分数より前に読み取った時は、勤務終了にしない
+export const QR_MIN_WORK_MINUTES = 10;
+// 取り消せるのは、打刻からこの分数まで
+export const QR_UNDO_MINUTES = 15;
+// 夜をまたぐ勤務でも、勤務中とみなすのは勤務開始からこの時間まで（前日の押し忘れを今日の退勤にしない）
+const IN_PROGRESS_MAX_HOURS = 16;
+
+function inProgressReportWhere(now: Date) {
+  return {
+    clockIn: { not: null, gt: new Date(now.getTime() - IN_PROGRESS_MAX_HOURS * 3600e3) },
+    clockOut: null,
+    submittedAt: null,
+    outcome: "WORKED" as const,
+  };
+}
+
+export async function punchByQr(params: { staffUserId: string; companyId: string }): Promise<QrPunchResult> {
+  const now = new Date();
+  const today = new Date(`${todayJst()}T00:00:00.000Z`);
+  const yesterday = new Date(today.getTime() - 24 * 3600e3);
+
+  const working = await prisma.workReport.findMany({
+    where: {
+      ...inProgressReportWhere(now),
+      staffUserId: params.staffUserId,
+      shift: { companyId: params.companyId, staffUserId: params.staffUserId, status: "CONFIRMED", date: { gte: yesterday, lte: today } },
+    },
+  });
+  if (working.length > 1) return { kind: "choose" };
+  if (working.length === 1) {
+    const r = working[0];
+    if (now.getTime() - r.clockIn!.getTime() < QR_MIN_WORK_MINUTES * 60000) {
+      return { kind: "already_working", shiftId: r.shiftId, since: jstHhmm(r.clockIn!) };
+    }
+    const out = await clockOut({ shiftId: r.shiftId, staffUserId: params.staffUserId, via: "QR" });
+    return { kind: "clocked_out", shiftId: r.shiftId, time: jstHhmm(out.clockOut!) };
+  }
+
+  const notStarted = await prisma.shift.findMany({
+    where: {
+      staffUserId: params.staffUserId,
+      companyId: params.companyId,
+      status: "CONFIRMED",
+      date: today,
+      OR: [{ workReport: null }, { workReport: { clockIn: null, submittedAt: null } }],
+    },
+    select: { id: true },
+  });
+  if (notStarted.length > 1) return { kind: "choose" };
+  if (notStarted.length === 1) {
+    const r = await clockIn({ shiftId: notStarted[0].id, staffUserId: params.staffUserId, via: "QR" });
+    return { kind: "clocked_in", shiftId: r.shiftId, time: jstHhmm(r.clockIn!) };
+  }
+  const doneToday = await prisma.shift.count({
+    where: { staffUserId: params.staffUserId, companyId: params.companyId, status: "CONFIRMED", date: today, workReport: { clockIn: { not: null } } },
+  });
+  return { kind: "no_shift", doneToday: doneToday > 0 };
+}
+
+// シフトが無いまま来た時（急に入った・ダブルワークの人など）に、その場で勤務を始める。
+// シフト外の勤務（createdVia=STAFF_REPORT）としてシフトを作り、勤務開始を記録する。
+// 勤務終了・提出は普段のシフトと同じ。会社にはシフト外の勤務として確認待ちで届く。
+export async function startUnscheduledWork(params: { staffUserId: string; companyId: string; teamId?: string; via?: ClockVia }) {
+  const now = new Date();
+  const date = new Date(`${todayJst()}T00:00:00.000Z`);
+  const time = jstHhmm(now);
+  return prisma.$transaction(async (tx) => {
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${params.staffUserId} || ':' || ${date.toISOString()}))`;
+    // どこかで勤務中なら、先にそちらを終えてもらう（二重に勤務中にしない）
+    const working = await tx.workReport.findFirst({ where: { ...inProgressReportWhere(now), staffUserId: params.staffUserId } });
+    if (working) throw new Error("already_working");
+    const shift = await tx.shift.create({
+      data: {
+        companyId: params.companyId,
+        teamId: params.teamId,
+        staffUserId: params.staffUserId,
+        source: "INHOUSE",
+        date,
+        startTime: time,
+        endTime: time,
+        createdVia: "STAFF_REPORT",
+      },
+    });
+    await releaseHeldShiftsOnReassign(tx, params.staffUserId, date);
+    const via = normalizeClockVia(params.via);
+    await tx.workReport.create({
+      data: { shiftId: shift.id, staffUserId: params.staffUserId, outcome: "WORKED", clockIn: now, clockInPunchedAt: now, clockInVia: via },
+    });
+    return { shiftId: shift.id, time };
+  });
+}
+
+// QRで打刻した直後の「取り消す」。提出前・打刻から少しの間だけ。
+// シフトなしで始めた勤務の勤務開始を取り消した時は、作ったシフトごと消す。
+export async function undoQrPunch(params: { staffUserId: string; shiftId: string; kind: "clocked_in" | "clocked_out" }) {
+  const report = await prisma.workReport.findUnique({ where: { shiftId: params.shiftId }, include: { shift: true } });
+  if (!report || report.staffUserId !== params.staffUserId || report.submittedAt) throw new Error("cannot_undo");
+  const limit = Date.now() - QR_UNDO_MINUTES * 60000;
+
+  if (params.kind === "clocked_out") {
+    if (!report.clockOut || report.clockOutVia !== "QR" || !report.clockOutPunchedAt || report.clockOutPunchedAt.getTime() < limit) {
+      throw new Error("cannot_undo");
+    }
+    await prisma.workReport.update({
+      where: { id: report.id },
+      data: { clockOut: null, clockOutPunchedAt: null, clockOutVia: null, computedMinutes: 0 },
+    });
+    await syncUnscheduledShiftTimes(report.shiftId, report.clockIn, null);
+    return;
+  }
+
+  if (!report.clockIn || report.clockOut || report.clockInVia !== "QR" || !report.clockInPunchedAt || report.clockInPunchedAt.getTime() < limit) {
+    throw new Error("cannot_undo");
+  }
+  if (report.shift.createdVia === "STAFF_REPORT") {
+    await prisma.$transaction([
+      prisma.workReport.delete({ where: { id: report.id } }),
+      prisma.shift.delete({ where: { id: report.shiftId } }),
+    ]);
+    return;
+  }
+  // 勤務中に入れた内容が無ければ、打刻前の状態（報告なし）に戻す
+  const untouched = !report.taskName && !report.comment && report.breakMinutes === 0;
+  if (untouched) {
+    await prisma.workReport.delete({ where: { id: report.id } });
+  } else {
+    await prisma.workReport.update({ where: { id: report.id }, data: { clockIn: null, clockInPunchedAt: null, clockInVia: null } });
   }
 }
 

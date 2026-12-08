@@ -1,5 +1,6 @@
 "use client";
 
+import { timeRangeLabel } from "@/lib/timeRangeLabel";
 import { allowedDesires } from "@/lib/requestDesire";
 import { leadingBlankCount, orderedWeekdays, useMondayFirst } from "@/components/week/WeekStart";
 import { useMemo, useState, useTransition } from "react";
@@ -511,7 +512,7 @@ function DayDetailPanel({
           <ul className="mb-5 flex flex-col gap-2">
             {shifts.map((s) => {
               const state = reportState(s);
-              const scheduled = s.isAllDay ? "終日" : s.isUndecided ? "未定" : `${s.startTime}〜${s.endTime}`;
+              const scheduled = s.isAllDay ? "終日" : s.isUndecided ? "未定" : timeRangeLabel(s.startTime, s.endTime);
               // 報告済みなら予定ではなく報告した時間（実働・休憩つき）を出す
               const secondary = s.reportedTimeLabel
                 ? `${s.reportedTimeLabel}（実働${Math.round((s.workedMinutes / 60) * 10) / 10}時間／休憩${s.breakMinutes}分）`
@@ -1070,7 +1071,7 @@ function PlusMenu({
                   >
                     <span>
                       {dt.getUTCMonth() + 1}月{dt.getUTCDate()}日（{WEEKDAYS[dt.getUTCDay()]}）{s.label}
-                      {s.startTime ? <span className="ml-1 text-xs text-muted">{s.startTime}〜{s.endTime}</span> : null}
+                      {s.startTime ? <span className="ml-1 text-xs text-muted">{timeRangeLabel(s.startTime, s.endTime)}</span> : null}
                     </span>
                     <span className="shrink-0 whitespace-nowrap pl-2 text-xs font-semibold text-orange-800">報告する ›</span>
                   </Link>

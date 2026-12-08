@@ -20,6 +20,10 @@ import {
   confirmCorrectedWorkReport,
   disputeCorrectedWorkReport,
   moveShiftForStaffReport,
+  punchByQr,
+  startUnscheduledWork,
+  undoQrPunch,
+  type QrPunchResult,
 } from "@/lib/domain/workReports";
 import {
   notifyClientOfStaffTransfer,
@@ -111,6 +115,61 @@ export async function clockInAction(shiftId: string, via?: "APP" | "QR") {
   await clockIn({ shiftId, staffUserId: userId, via: normalizeClockVia(via) });
   revalidatePath("/staff/timecard");
   revalidatePath("/staff");
+}
+
+// 打刻用QRで働ける会社か（スタッフ、または本部メンバーでシフトに入れる人）
+async function qrPunchMembership(userId: string, companyId: string) {
+  const membership = await prisma.companyMembership.findFirst({ where: { userId, companyId }, select: { role: true, canWorkShifts: true } });
+  return Boolean(membership && (membership.role === "STAFF" || membership.canWorkShifts));
+}
+
+// QRを読み取ってから、この時間を過ぎて開いた画面（履歴から開き直した等）では打刻しない
+const QR_SCAN_VALID_MS = 5 * 60 * 1000;
+
+// 打刻用QRを読み取った時の打刻（画面が開いてから呼ぶ。URLを開いただけでは打刻しない）
+export async function qrPunchAction(companyId: string, scannedAt: number): Promise<QrPunchResult | { kind: "expired" } | { kind: "error" }> {
+  const { userId } = await requireCompanyStaffRole();
+  if (!Number.isFinite(scannedAt) || Math.abs(Date.now() - scannedAt) > QR_SCAN_VALID_MS) return { kind: "expired" };
+  if (!(await qrPunchMembership(userId, companyId))) return { kind: "error" };
+  const result = await punchByQr({ staffUserId: userId, companyId });
+  // 勤務終了は退勤だけ記録し、提出はしない（業務内容・休憩をこの後の画面で確かめて提出する）
+  revalidatePath("/staff/timecard");
+  revalidatePath("/staff");
+  return result;
+}
+
+// シフトが無いまま来た時の「シフトなしで勤務開始」（打刻用QRの画面から）
+export async function startUnscheduledWorkAction(companyId: string): Promise<{ status: "ok"; shiftId: string; time: string } | { status: "error"; reason: string }> {
+  const { userId } = await requireCompanyStaffRole();
+  if (!(await qrPunchMembership(userId, companyId))) return { status: "error", reason: "この会社では勤務を始められません" };
+  const teamMembership = await prisma.teamMembership.findFirst({ where: { userId, team: { companyId } }, select: { teamId: true } });
+  try {
+    const r = await startUnscheduledWork({ staffUserId: userId, companyId, teamId: teamMembership?.teamId, via: "QR" });
+    revalidatePath("/staff/timecard");
+    revalidatePath("/staff");
+    return { status: "ok", ...r };
+  } catch (error) {
+    if (error instanceof Error && error.message === "already_working") {
+      return { status: "error", reason: "勤務中のシフトがあります。先にそちらの勤務終了を押してください" };
+    }
+    throw error;
+  }
+}
+
+// QRで打刻した直後の「取り消す」
+export async function undoQrPunchAction(shiftId: string, kind: "clocked_in" | "clocked_out") {
+  const { userId } = await requireCompanyStaffRole();
+  try {
+    await undoQrPunch({ staffUserId: userId, shiftId, kind });
+  } catch (error) {
+    if (error instanceof Error && error.message === "cannot_undo") {
+      return { status: "error" as const, reason: "取り消せませんでした。時刻は業務報告の画面で直せます" };
+    }
+    throw error;
+  }
+  revalidatePath("/staff/timecard");
+  revalidatePath("/staff");
+  return { status: "ok" as const };
 }
 
 export async function clockOutAction(shiftId: string) {

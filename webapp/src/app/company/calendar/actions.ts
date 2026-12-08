@@ -1,5 +1,6 @@
 "use server";
 
+import { timeRangeLabel } from "@/lib/timeRangeLabel";
 import { revalidatePath } from "next/cache";
 import { setShiftAllowances, type ShiftAllowanceInput } from "@/lib/domain/allowances";
 import { requireCompanyAdminOrEditor } from "@/lib/auth/session";
@@ -618,7 +619,7 @@ async function applyShiftTimeChange(membership: Awaited<ReturnType<typeof requir
       status: "conflict" as const,
       conflicts: result.conflicts.map((c) => ({
         id: c.id,
-        label: c.isAllDay ? "終日" : c.isUndecided ? "時間未定" : `${c.startTime}〜${c.endTime}`,
+        label: c.isAllDay ? "終日" : c.isUndecided ? "時間未定" : timeRangeLabel(c.startTime, c.endTime),
       })),
     };
   }

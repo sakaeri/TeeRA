@@ -1,3 +1,4 @@
+import { timeRangeLabel } from "@/lib/timeRangeLabel";
 import "server-only";
 import { randomBytes, createHash } from "node:crypto";
 import { prisma } from "@/lib/prisma";
@@ -52,7 +53,7 @@ async function inboxUrl(companyId: string, email: string, path: string) {
 function shiftTimeLabel(shift: { isAllDay: boolean; isUndecided: boolean; startTime: string | null; endTime: string | null }) {
   if (shift.isUndecided) return "未定";
   if (shift.isAllDay) return "終日";
-  return `${shift.startTime ?? "--:--"}〜${shift.endTime ?? "--:--"}`;
+  return timeRangeLabel(shift.startTime, shift.endTime);
 }
 
 // 公開募集（オーダー/公開どちらも）経由のシフトのみ、応募条件/服装/持ち物/

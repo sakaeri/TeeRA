@@ -1,5 +1,6 @@
 "use client";
 
+import { timeRangeLabel } from "@/lib/timeRangeLabel";
 import { createContext, useContext, useState, useTransition } from "react";
 import {
   clockInAction,
@@ -15,6 +16,7 @@ import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { todayJst } from "@/lib/date";
 import { WorkReportThread } from "@/components/WorkReportThread";
 import { UnscheduledReportButton, type UnscheduledCompanyOption } from "@/components/staff/UnscheduledReportForm";
+import { QrPunchPanel } from "@/components/staff/QrPunchPanel";
 import { showToast } from "@/components/Toast";
 import { taskNamesForWorkplace } from "@/lib/workplaceTaskNames";
 
@@ -57,6 +59,7 @@ export function StaffTimecardView({
   focusToday = false,
   focusCompanyId = null,
   clockVia = "APP",
+  qrScannedAt = null,
 }: {
   shifts: ShiftRow[];
   knownTaskNamesByCompany: Record<string, string[]>;
@@ -71,6 +74,8 @@ export function StaffTimecardView({
   focusCompanyId?: string | null;
   // 打刻用QRから開いた時は "QR"
   clockVia?: "APP" | "QR";
+  // 打刻用QRを読み取った時刻（画面が開いたら、読み取っただけで打刻する）
+  qrScannedAt?: number | null;
 }) {
   const actionable = shifts.filter((s) => !isDone(s));
   const done = shifts.filter(isDone);
@@ -87,6 +92,8 @@ export function StaffTimecardView({
     ? shifts.filter((s) => s.date === today && (!focusCompanyId || s.companyId === focusCompanyId) && (!isDone(s) || isTodaySubmitted(s)))
     : [];
   const upcomingToday = allUpcomingToday.filter((s) => !focused.includes(s));
+  // 打刻用QRで、読み取った会社で働ける人が開いた時（読み取っただけで打刻する欄を出す）
+  const qrMode = focusToday && clockVia === "QR" && Boolean(focusCompanyId);
   const focusCompanyName = focusCompanyId ? unscheduledCompanies.find((c) => c.companyId === focusCompanyId)?.companyName ?? null : null;
   const pastDone = done.filter((s) => !isTodaySubmitted(s));
   // まとめて報告できるもの：前日以前で、まだ一度も出していない報告（差し戻しは理由を見て1件ずつ直す）
@@ -112,13 +119,14 @@ export function StaffTimecardView({
           <h2 className="mb-2 text-sm font-bold text-primary">
             今日のシフト{focusCompanyName && unscheduledCompanies.length > 1 ? `（${focusCompanyName}）` : ""}
           </h2>
+          {qrMode ? <QrPunchPanel companyId={focusCompanyId!} scannedAt={qrScannedAt} noShiftsToday={focused.length === 0} /> : null}
           {focused.length > 0 ? (
             <ul className="flex flex-col gap-4">
               {focused.map((s) => (
                 <ShiftCard key={s.id} shift={s} taskNamesByWorkplace={taskNamesByWorkplace} workplaces={unscheduledCompanies.find((c) => c.companyId === s.companyId)?.workplaces ?? []} />
               ))}
             </ul>
-          ) : (
+          ) : qrMode ? null : (
             <p className="rounded-2xl bg-white/70 p-4 text-sm text-muted shadow-sm ring-1 ring-black/5" data-testid="today-focus-empty">
               今日のシフトはありません。
             </p>
@@ -507,7 +515,8 @@ export function ShiftCard({
           <p className="mb-1 text-sm text-muted">{shift.companyName}</p>
           {submitted ? null : (
             <p className="mb-2 text-sm text-muted">
-              {shift.startTime ? `${shift.startTime}〜${shift.endTime}` : "終日/未定"}
+              {/* シフトなしで始めた勤務は、勤務終了するまで終わりの時刻が無い */}
+              {shift.startTime ? timeRangeLabel(shift.startTime, shift.endTime) : "終日/未定"}
             </p>
           )}
           {shift.workplaceName ? <p className="mb-2 text-sm text-muted">勤務先：{shift.workplaceName}</p> : null}
