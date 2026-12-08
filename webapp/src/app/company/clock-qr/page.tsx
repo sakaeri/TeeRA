@@ -5,7 +5,7 @@ import { requireCompanyAdminOrEditor } from "@/lib/auth/session";
 import { ClockQrPrintButtons } from "@/components/company/ClockQrPrintButtons";
 
 // 会社に1つの「打刻用QR」。印刷して職場に貼っておくと、スタッフがスマホのカメラで読み取るだけで
-// 今日のシフトの打刻画面（/staff/clock/<会社> → タイムカードの今日のシフト）が開く。
+// 打刻できる（/staff/clock/<会社> → タイムカードの今日のシフト。画面が開いたら勤務開始・勤務終了を記録する）。
 async function appOrigin() {
   if (process.env.NEXTAUTH_URL) return process.env.NEXTAUTH_URL.replace(/\/$/, "");
   const h = await headers();
@@ -37,9 +37,9 @@ export default async function ClockQrPage() {
           data-url={url}
         />
         <p className="text-sm leading-relaxed print:text-xl">
-          スマホのカメラで読み取ると、
+          出勤した時・帰る時に、
           <br />
-          今日のシフトの打刻画面が開きます。
+          スマホのカメラで読み取ってください。
         </p>
         <p className="text-xs text-muted print:text-base">TeeRA にログインしたことがあるスマホで読み取ってください。</p>
       </div>

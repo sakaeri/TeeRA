@@ -10,6 +10,9 @@ import { extractMagicLinkFromLog } from "./_lib/magicLinkAuth.mjs";
 // ・スタッフの「シフト前のお知らせ」オン／オフ：オフにした人にはリマインドが送られない
 // ・打刻の印：QRから開いた画面で押すと「QR」、ふつうに押すと「打刻」、あとで時刻を直すと「手入力（打刻 …）」。
 //   読み取った会社以外のシフトはQRの画面で押しても「打刻」。元の打刻時刻は直しても残る
+// ・QRは読み取っただけで打刻する：勤務前なら勤務開始、勤務中なら勤務終了（提出は画面で確かめてから）。
+//   勤務開始のすぐ後に読んでも終了にしない。「取り消す」で戻せる。
+//   今日のシフトが無い人は「シフトなしで勤務開始」で始められる（シフト外の勤務になる）
 
 function log(label, ok) {
   console.log(`${ok ? "OK  " : "FAIL"} ${label}`);
@@ -79,7 +82,18 @@ try {
   log("② 今日のシフトが一番上（未提出の報告より上）に出る", firstSection === "today-focus");
   log("② 読み取った会社（Aゴルフ場）のシフトが出る", (await focus.getByText("Aゴルフ場").count()) > 0);
   log("② ほかの会社（Bホテル）のシフトは上に出ない", (await focus.getByText("Bホテル").count()) === 0);
-  log("② すぐ「勤務開始」を押せる", (await focus.getByRole("button", { name: /勤務開始/ }).count()) === 1);
+  const punch = staffPage.getByTestId("qr-punch");
+  await staffPage.locator('[data-testid="qr-punch"]:not([data-kind="pending"])').waitFor();
+  log("② 読み取っただけでAのシフトが勤務開始になる", (await punch.getAttribute("data-kind")) === "clocked_in" && psql(`select "clockInVia" from "WorkReport" where "shiftId"='${shA}';`) === "QR");
+  log("② 読み取った会社以外（B）のシフトは勤務開始にならない", psql(`select count(*) from "WorkReport" where "shiftId"='${shB}';`) === "0");
+  await staffPage.waitForURL((url) => !url.searchParams.has("scan"));
+  log("② 打刻の後はURLから読み取りの印が消える（再読み込みで二重に打刻しない）", true);
+  await punch.getByRole("button", { name: "取り消す" }).click();
+  await staffPage.locator('[data-testid="qr-punch"][data-kind="undone"]').waitFor();
+  log("② 「取り消す」で打刻前に戻る", psql(`select count(*) from "WorkReport" where "shiftId"='${shA}';`) === "0");
+  await staffPage.reload();
+  await focus.waitFor();
+  log("② 取り消した後は「勤務開始」を押せる（再読み込みしても打刻しない）", (await focus.getByRole("button", { name: /勤務開始/ }).count()) === 1 && psql(`select count(*) from "WorkReport" where "shiftId"='${shA}';`) === "0");
 
   // ③ シフト前のお知らせから来た時（会社の指定なし）は、今日のシフトが全部上に出る
   await staffPage.goto("http://localhost:3000/staff/timecard?focus=today");
@@ -122,19 +136,30 @@ try {
   // ⑧ 打刻の印
   psql(`update "Shift" set "taskName"='キャディ' where id in ('${shA}', '${shB}');`);
   await staffPage.goto(`http://localhost:3000/staff/clock/${companyA}`);
-  await staffPage.getByTestId("today-focus").getByRole("button", { name: "勤務開始" }).click();
-  await staffPage.waitForTimeout(1500);
-  log("⑧ QRの画面で押した勤務開始は「QR」で記録される", psql(`select "clockInVia" || ',' || ("clockInPunchedAt" is not null)::text from "WorkReport" where "shiftId"='${shA}';`) === "QR,true");
+  await staffPage.locator('[data-testid="qr-punch"][data-kind="clocked_in"]').waitFor();
+  log("⑧ QRで読み取った勤務開始は「QR」で記録される", psql(`select "clockInVia" || ',' || ("clockInPunchedAt" is not null)::text from "WorkReport" where "shiftId"='${shA}';`) === "QR,true");
   // 同じQRの画面の「ほかの今日のシフト」（別の会社）は「打刻」
+  // 勤務開始のすぐ後にもう一度読み取っても、勤務終了にはしない
+  await staffPage.goto(`http://localhost:3000/staff/clock/${companyA}`);
+  await staffPage.locator('[data-testid="qr-punch"]:not([data-kind="pending"])').waitFor();
+  log("⑧ 勤務開始のすぐ後に読み取っても終了にしない（勤務中です）", (await punch.getAttribute("data-kind")) === "already_working" && psql(`select count(*) from "WorkReport" where "shiftId"='${shA}' and "clockOut" is not null;`) === "0");
   await staffPage.getByRole("button", { name: "勤務開始" }).first().click();
   await staffPage.waitForTimeout(1500);
   log("⑧ 読み取った会社以外のシフトは「打刻」で記録される", psql(`select "clockInVia" from "WorkReport" where "shiftId"='${shB}';`) === "APP");
   // 勤務時間が0分だと終了できないので、勤務開始を（打刻時刻ごと）1時間前にずらしてから終了する
   psql(`update "WorkReport" set "clockIn"="clockIn" - interval '1 hour', "clockInPunchedAt"="clockInPunchedAt" - interval '1 hour' where "shiftId"='${shA}';`);
-  await staffPage.reload();
-  await staffPage.getByTestId("today-focus").getByRole("button", { name: /勤務終了/ }).click();
+  // 勤務中に読み取ると勤務終了（提出はまだ）。取り消せる
+  await staffPage.goto(`http://localhost:3000/staff/clock/${companyA}`);
+  await staffPage.locator('[data-testid="qr-punch"]:not([data-kind="pending"])').waitFor();
+  log("⑧ 勤務中に読み取ると勤務終了になる（「QR」、提出はまだ）", (await punch.getAttribute("data-kind")) === "clocked_out" && psql(`select "clockOutVia" || ',' || ("submittedAt" is not null)::text from "WorkReport" where "shiftId"='${shA}';`) === "QR,false");
+  await punch.getByRole("button", { name: "取り消す" }).click();
+  await staffPage.locator('[data-testid="qr-punch"][data-kind="undone"]').waitFor();
+  log("⑧ 勤務終了も取り消せる", psql(`select count(*) from "WorkReport" where "shiftId"='${shA}' and "clockOut" is null and "clockIn" is not null;`) === "1");
+  await staffPage.goto(`http://localhost:3000/staff/clock/${companyA}`);
+  await staffPage.locator('[data-testid="qr-punch"][data-kind="clocked_out"]').waitFor();
+  await staffPage.getByTestId("today-focus").getByRole("button", { name: "業務報告を提出する" }).click();
   await staffPage.waitForTimeout(2000);
-  log("⑧ QRの画面で押した勤務終了も「QR」で記録される", psql(`select "clockOutVia" || ',' || ("submittedAt" is not null)::text from "WorkReport" where "shiftId"='${shA}';`) === "QR,true");
+  log("⑧ QRで読み取った勤務終了も「QR」で記録され、画面から提出できる", psql(`select "clockOutVia" || ',' || ("submittedAt" is not null)::text from "WorkReport" where "shiftId"='${shA}';`) === "QR,true");
 
   // Bの報告は時刻を直して出したことにする（元の打刻時刻は残る）
   psql(`update "WorkReport" set "clockOut"=now(), "clockOutPunchedAt"=now(), "clockOutVia"='APP', "clockIn"="clockInPunchedAt" - interval '2 hours', "submittedAt"=now() where "shiftId"='${shB}';`);
@@ -150,6 +175,37 @@ try {
   await page.waitForTimeout(1500);
   const manualBadge = page.locator('[data-testid="clock-source"][data-kind="MANUAL"]');
   log("⑧ 時刻を直した報告は「手入力（打刻 出勤…）」になり、元の打刻時刻が出る", (await manualBadge.count()) === 1 && (await manualBadge.textContent()) === `手入力（打刻 出勤${punchedB}）`);
+
+  // ⑨ 今日のシフトが無い人（急に来た人など）：「シフトなしで勤務開始」→ 取り消し → もう一度 → 読み取りで勤務終了 → 提出
+  const s3Email = `cqr-staff3-${s}@example.com`;
+  const staff3 = psql(`insert into "User" (id, email, name, "updatedAt") values (gen_random_uuid()::text, '${s3Email}', '鈴木', now()) returning id;`);
+  psql(`insert into "CompanyMembership" (id, "userId", "companyId", role) values (gen_random_uuid()::text, '${staff3}', '${companyA}', 'STAFF');`);
+  const p3 = await (await browser.newContext({ viewport: { width: 390, height: 844 } })).newPage();
+  await loginViaEmail(p3, s3Email);
+  await p3.goto(`http://localhost:3000/staff/clock/${companyA}`);
+  const punch3 = p3.getByTestId("qr-punch");
+  await p3.locator('[data-testid="qr-punch"][data-kind="no_shift"]').waitFor();
+  log("⑨ 今日のシフトが無い時は「シフトなしで勤務開始」が出る（勝手には始めない）", psql(`select count(*) from "Shift" where "staffUserId"='${staff3}';`) === "0");
+  await p3.getByTestId("qr-start-unscheduled").click();
+  await p3.locator('[data-testid="qr-punch"][data-kind="clocked_in"]').waitFor();
+  log("⑨ 押すとシフト外の勤務として勤務開始になる（QR）", psql(`select s."createdVia" || ',' || w."clockInVia" from "Shift" s join "WorkReport" w on w."shiftId"=s.id where s."staffUserId"='${staff3}';`) === "STAFF_REPORT,QR");
+  await punch3.getByRole("button", { name: "取り消す" }).click();
+  await p3.locator('[data-testid="qr-punch"][data-kind="undone"]').waitFor();
+  log("⑨ 取り消すと作ったシフトごと消える", psql(`select count(*) from "Shift" where "staffUserId"='${staff3}';`) === "0");
+  await p3.goto(`http://localhost:3000/staff/clock/${companyA}`);
+  await p3.getByTestId("qr-start-unscheduled").click();
+  await p3.locator('[data-testid="qr-punch"][data-kind="clocked_in"]').waitFor();
+  const sh3 = psql(`select id from "Shift" where "staffUserId"='${staff3}';`);
+  await p3.waitForTimeout(800);
+  log("⑨ 始めた勤務のカードが今日のシフトに出る", (await p3.getByTestId("today-focus").locator(`#shift-${sh3}`).count()) === 1);
+  psql(`update "WorkReport" set "clockIn"="clockIn" - interval '2 hours', "clockInPunchedAt"="clockInPunchedAt" - interval '2 hours' where "shiftId"='${sh3}';`);
+  await p3.goto(`http://localhost:3000/staff/clock/${companyA}`);
+  await p3.locator('[data-testid="qr-punch"][data-kind="clocked_out"]').waitFor();
+  const nowHm = psql(`select to_char(now() at time zone 'Asia/Tokyo', 'HH24:MI');`);
+  log("⑨ 読み取ると勤務終了になり、シフトの終わりの時刻も入る", psql(`select "endTime" from "Shift" where id='${sh3}';`) === nowHm);
+  await p3.getByTestId("today-focus").getByRole("button", { name: "業務報告を提出する" }).click();
+  await p3.waitForTimeout(2000);
+  log("⑨ 提出すると会社に確認待ちで届く", psql(`select ("submittedAt" is not null)::text || ',' || "approvalStatus" from "WorkReport" where "shiftId"='${sh3}';`) === "true,PENDING");
 } catch (e) {
   console.error(e);
   process.exitCode = 1;
