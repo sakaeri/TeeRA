@@ -160,8 +160,8 @@ try {
   await admin.waitForTimeout(500);
 
   // issue this month's invoice so bank info on the PDF can be checked
-  await admin.fill('input[type="date"]', `${thisMonth}-28`);
-  await admin.locator('input[type="date"]').blur();
+  await admin.fill('[data-testid="invoice-due-date"]', `${thisMonth}-28`);
+  await admin.locator('[data-testid="invoice-due-date"]').blur();
   await admin.waitForTimeout(400);
   await admin.getByRole("button", { name: "PDFで請求書を発行する", exact: true }).click();
   await admin.waitForTimeout(300);

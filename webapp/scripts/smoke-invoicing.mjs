@@ -184,8 +184,8 @@ try {
   log("宛名は依頼主ごとに保存される（翌月以降にも使う）", psql(`select "invoiceRecipientName" from "CompanyRelationship" where id='${companyRelationshipId}';`) === "請求用ホールディングス");
 
   // set due date (auto-saves onBlur, no separate 保存 button anymore)
-  await admin.fill('input[type="date"]', "2026-09-30");
-  await admin.locator('input[type="date"]').blur();
+  await admin.fill('[data-testid="invoice-due-date"]', "2026-09-30");
+  await admin.locator('[data-testid="invoice-due-date"]').blur();
   await admin.waitForTimeout(500);
 
   // 「確定する」という中間状態は廃止され、下書きからそのまま

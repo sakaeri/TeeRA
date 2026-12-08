@@ -1570,6 +1570,8 @@ model Invoice {
   periodLabel                       String // e.g. "2026-08"
   invoiceRegistrationNumberSnapshot String?
   dueDate                           DateTime?     @db.Date // required before confirm/issue
+  // PDFの発行日（"YYYY-MM-DD"）。空なら発行した日
+  issueDate                         String?
   note                              String?
   // 振込先は依頼主ごとに異なりうるため、Company.bankName等とは別に請求書
   // ごとに持つ（インボイス登録番号と違い双方向同期しない）。新規作成時に

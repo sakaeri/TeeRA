@@ -24,7 +24,7 @@ export function draftInvoicePdfData(invoice: DraftInvoiceForPdf, period: { range
     periodStart: period.start.toISOString().slice(0, 10),
     dueDate: invoice.dueDate?.toISOString().slice(0, 10) ?? null,
     note: invoice.note,
-    issuedAt: todayJst(),
+    issuedAt: invoice.issueDate && /^\d{4}-\d{2}-\d{2}$/.test(invoice.issueDate) ? invoice.issueDate : todayJst(),
     registered,
     invoiceRegistrationNumber: invoice.invoiceRegistrationNumberSnapshot,
     bankName: invoice.bankName,

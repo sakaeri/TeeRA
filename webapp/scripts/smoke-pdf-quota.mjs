@@ -154,8 +154,8 @@ try {
   log("請求書ページに無料発行枠「残り0/30件」が表示される", bodyText.includes("残り0/30件"));
 
   // --- 31件目（請求書）: 無料枠が無いため1Tee課金される ---
-  await admin.fill('input[type="date"]', `${thisMonth}-28`);
-  await admin.locator('input[type="date"]').blur();
+  await admin.fill('[data-testid="invoice-due-date"]', `${thisMonth}-28`);
+  await admin.locator('[data-testid="invoice-due-date"]').blur();
   await admin.waitForTimeout(400);
   await admin.getByRole("button", { name: "PDFで請求書を発行する", exact: true }).click();
   bodyText = await admin.textContent("body");
@@ -196,8 +196,8 @@ try {
     `先月分の請求書の画面では「${Number(prevMonth.slice(5))}月分」の枠（残り30/30件）が出る`,
     bodyText.includes(`${Number(prevMonth.slice(5))}月分の無料発行枠`) && bodyText.includes("残り30/30件"),
   );
-  await admin.fill('input[type="date"]', `${thisMonth}-28`);
-  await admin.locator('input[type="date"]').blur();
+  await admin.fill('[data-testid="invoice-due-date"]', `${thisMonth}-28`);
+  await admin.locator('[data-testid="invoice-due-date"]').blur();
   await admin.waitForTimeout(400);
   await admin.getByRole("button", { name: "PDFで請求書を発行する", exact: true }).click();
   await admin.waitForTimeout(1000);

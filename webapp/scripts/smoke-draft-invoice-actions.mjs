@@ -5,6 +5,7 @@ import { extractMagicLinkFromLog } from "./_lib/magicLinkAuth.mjs";
 // 依頼主への請求書の「作成中」の行の右端（給料明細と同じ）：
 // ・下書きは✕で削除できる（依頼主はまた「新しく作成」に出る）
 // ・発行後に「内容を修正する」で下書きに戻したものは「修正をやめる」で前に発行した内容に戻せる
+// ・発行日を手で決められる（空なら発行した日）。PDF・発行履歴に出て、修正をやめると前の発行日に戻る
 // ・修正中のものも✕で請求書ごと削除でき、発行の記録は無料枠の数え方のために残る
 
 function log(label, ok, detail) {
@@ -76,23 +77,42 @@ try {
   // --- 発行 → 内容を修正する → 修正をやめる ---
   await admin.goto(editorUrl);
   await addLine("発行した行", 5000);
-  await admin.fill('input[type="date"]', `${thisMonth}-28`);
-  await admin.locator('input[type="date"]').blur();
+  await admin.fill('[data-testid="invoice-due-date"]', `${thisMonth}-28`);
+  await admin.locator('[data-testid="invoice-due-date"]').blur();
   await admin.waitForTimeout(400);
+  // 発行日を手で決める
+  await admin.getByTestId("invoice-issue-date").fill(`${thisMonth}-05`);
+  await admin.waitForTimeout(600);
+  log("発行日を手で入れられる", psql(`select "issueDate" from "Invoice" where "companyRelationshipId"='${relId}';`) === `${thisMonth}-05`);
+  await admin.getByRole("button", { name: "発行日を空にする" }).click();
+  await admin.waitForTimeout(600);
+  log("✕で発行日を空に戻せる", psql(`select coalesce("issueDate", 'null') from "Invoice" where "companyRelationshipId"='${relId}';`) === "null");
+  await admin.getByTestId("invoice-issue-date").fill(`${thisMonth}-05`);
+  await admin.waitForTimeout(600);
   await admin.getByRole("button", { name: "PDFで請求書を発行する", exact: true }).click();
   await admin.getByRole("button", { name: "発行する", exact: true }).click();
   await admin.waitForTimeout(1000);
   const invoiceId = psql(`select id from "Invoice" where "companyRelationshipId"='${relId}';`);
   log("発行できる", psql(`select status from "Invoice" where id='${invoiceId}';`) === "ISSUED");
+  log("発行したPDFの発行日は手で入れた日になる", psql(`select snapshot->>'issuedAt' from "InvoiceIssue" where "invoiceId"='${invoiceId}';`) === `${thisMonth}-05`);
+  {
+    const m = Number(thisMonth.slice(5, 7));
+    log("発行履歴にも手で入れた発行日が出る", (await admin.getByTestId("slip-issue-history").innerText()).includes(`PDF（${m}/5発行）`));
+  }
+  log("発行済みのあいだは発行日を変えられない", await admin.getByTestId("invoice-issue-date").isDisabled());
   log("発行の記録に会社と対象月が入る", psql(`select ("issuingCompanyId"='${companyId}' and "periodLabel"='${thisMonth}')::text from "InvoiceIssue" where "invoiceId"='${invoiceId}';`) === "true");
 
   await admin.getByRole("button", { name: "内容を修正する" }).click();
   await admin.waitForTimeout(600);
   await addLine("修正中に足した行", 777);
+  await admin.getByTestId("invoice-issue-date").fill(`${thisMonth}-10`);
+  await admin.waitForTimeout(600);
+  log("修正中は発行日を変えられる", psql(`select "issueDate" from "Invoice" where id='${invoiceId}';`) === `${thisMonth}-10`);
   await admin.goto(listUrl);
   const revisingRow = admin.getByTestId("draft-invoice-row").filter({ hasText: "削除確認取引先" });
   await revisingRow.getByTestId("cancel-invoice-revision").click();
   await revisingRow.waitFor({ state: "detached" });
+  log("「修正をやめる」で発行日も前に発行した日に戻る", psql(`select "issueDate" from "Invoice" where id='${invoiceId}';`) === `${thisMonth}-05`);
   log("「修正をやめる」で発行済みに戻る", psql(`select status from "Invoice" where id='${invoiceId}';`) === "ISSUED");
   log(
     "修正中に足した行は消え、前に発行した行に戻る",

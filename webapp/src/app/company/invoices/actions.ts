@@ -11,6 +11,7 @@ import {
   updateLine,
   deleteLine,
   setDueDate,
+  setInvoiceIssueDate,
   setNote,
   setPdfLayout,
   setBankInfo,
@@ -64,6 +65,12 @@ export async function deleteLineAction(lineId: string) {
   const line = await prisma.invoiceLine.findUniqueOrThrow({ where: { id: lineId } });
   await assertAccess(line.invoiceId);
   await deleteLine(lineId);
+  revalidatePath("/company/invoices");
+}
+
+export async function setInvoiceIssueDateAction(invoiceId: string, issueDate: string) {
+  await assertAccess(invoiceId);
+  await setInvoiceIssueDate(invoiceId, issueDate);
   revalidatePath("/company/invoices");
 }
 
