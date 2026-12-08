@@ -17,10 +17,7 @@ async function appOrigin() {
 export default async function ClockQrPage() {
   const { membership } = await requireCompanyAdminOrEditor();
   const url = `${await appOrigin()}/staff/clock/${membership.companyId}`;
-  const [svg, png] = await Promise.all([
-    QRCode.toString(url, { type: "svg", margin: 1, errorCorrectionLevel: "M" }),
-    QRCode.toDataURL(url, { margin: 2, width: 1024, errorCorrectionLevel: "M" }),
-  ]);
+  const png = await QRCode.toDataURL(url, { margin: 2, width: 1024, errorCorrectionLevel: "M" });
 
   return (
     <main className="mx-auto w-full max-w-xl px-4 py-8 sm:px-8 print:max-w-none print:p-0">
@@ -30,12 +27,14 @@ export default async function ClockQrPage() {
       <div className="flex flex-col items-center gap-5 rounded-2xl border border-border bg-white p-8 text-center print:border-0 print:p-0 print:pt-16">
         <p className="font-serif-jp text-2xl font-bold text-primary print:text-4xl">{membership.companyName}</p>
         <p className="text-lg font-bold print:text-3xl">打刻用QR</p>
-        <div
+        {/* SVGではなく画像にしておくと、スマホで長押しして保存できる */}
+        {/* eslint-disable-next-line @next/next/no-img-element -- その場で作ったQRのdata URL */}
+        <img
+          src={png}
+          alt="打刻用QR"
           className="w-64 max-w-full sm:w-80 print:w-[120mm]"
           data-testid="clock-qr-image"
           data-url={url}
-          // qrcodeライブラリが作るSVG（入力は自社のURLだけ）
-          dangerouslySetInnerHTML={{ __html: svg }}
         />
         <p className="text-sm leading-relaxed print:text-xl">
           スマホのカメラで読み取ると、
@@ -44,7 +43,7 @@ export default async function ClockQrPage() {
         </p>
         <p className="text-xs text-muted print:text-base">TeeRA にログインしたことがあるスマホで読み取ってください。</p>
       </div>
-      <ClockQrPrintButtons pngDataUrl={png} fileName={`打刻用QR_${membership.companyName}.png`} />
+      <ClockQrPrintButtons pngDataUrl={png} fileName="TeeRA-clock-qr.png" />
     </main>
   );
 }
