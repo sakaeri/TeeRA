@@ -31,6 +31,7 @@ try {
   await page.waitForURL("http://localhost:3000/company");
 
   const section = page.getByRole("region", { name: "よく使う操作" });
+  await section.waitFor();
   const visible = (await section.locator("a:visible, button:visible").allInnerTexts()).map((l) => l.trim());
   log(
     "スマホでは見出しの「一覧で見る →」と先頭の3つ（シフト・募集・やることリスト）だけが並ぶ",

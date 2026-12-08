@@ -193,7 +193,7 @@ export function SettingsView({
       </div>
 
       {tab === "basic" && !isCompanyAdmin ? (
-        <div className="flex flex-col gap-10">
+        <div className="flex flex-col gap-4 sm:gap-6">
           <CompanyInfoReadOnly companyName={companyName} address={address} phoneNumber={phoneNumber} />
           <ClockQrSection />
           <TeamsSection
@@ -208,7 +208,7 @@ export function SettingsView({
       ) : null}
 
       {tab === "basic" && isCompanyAdmin ? (
-        <div className="flex flex-col gap-10">
+        <div className="flex flex-col gap-4 sm:gap-6">
           <CompanyInfoSection
             companyName={companyName}
             invoiceRegistrationNumber={invoiceRegistrationNumber}
@@ -927,15 +927,16 @@ function ClockQrSection() {
           </InfoPopupButton>
         </span>
       }
-    >
-      <a
-        href="/company/clock-qr"
-        className="inline-block rounded-lg bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground"
-        data-testid="clock-qr-open"
-      >
-        QRを表示・印刷する
-      </a>
-    </SectionCard>
+      headerAction={
+        <a
+          href="/company/clock-qr"
+          className="shrink-0 rounded-lg bg-primary px-3 py-1.5 text-xs font-semibold text-primary-foreground"
+          data-testid="clock-qr-open"
+        >
+          表示・印刷
+        </a>
+      }
+    />
   );
 }
 
@@ -952,15 +953,15 @@ function SectionCard({
   headerAction?: React.ReactNode;
   printPageBreak?: boolean;
   className?: string;
-  children: React.ReactNode;
+  children?: React.ReactNode;
 }) {
   return (
     <section
       id={id}
-      className={`print-avoid-break rounded-2xl border border-border bg-white/60 p-6 scroll-mt-20 print:mb-3 print:rounded-lg print:p-3 print:last:mb-0 ${id?.startsWith("howto-") ? "print:min-h-[80mm]" : ""} ${printPageBreak ? "print-page-break" : ""} ${className ?? ""}`}
+      className={`print-avoid-break rounded-2xl border border-border bg-white/60 p-4 sm:p-6 scroll-mt-20 print:mb-3 print:rounded-lg print:p-3 print:last:mb-0 ${id?.startsWith("howto-") ? "print:min-h-[80mm]" : ""} ${printPageBreak ? "print-page-break" : ""} ${className ?? ""}`}
     >
-      <div className="mb-4 flex items-center justify-between print:mb-1.5">
-        <h2 className="font-serif-jp text-lg font-bold text-primary print:text-base">{title}</h2>
+      <div className={`flex items-center justify-between gap-3 ${children ? "mb-3 sm:mb-4 print:mb-1.5" : ""}`}>
+        <h2 className="font-serif-jp text-base font-bold text-primary sm:text-lg print:text-base">{title}</h2>
         {headerAction}
       </div>
       {children}
@@ -1081,13 +1082,19 @@ function SealSection({
   }
 
   return (
-    <SectionCard title="電子印（請求書）">
-      <p className="mb-3 text-xs text-muted">
-        印鑑の画像をアップロードすると、請求書の発行元（会社名・住所など）の後ろに薄く表示されます。白い背景は自動で透明になります。発行済みの請求書は、発行したときの印のままです。
-      </p>
+    <SectionCard
+      title={
+        <span className="flex items-center gap-1.5">
+          電子印（請求書）
+          <InfoPopupButton title="電子印（請求書）">
+            印鑑の画像をアップロードすると、請求書の発行元（会社名・住所など）の後ろに薄く表示されます。白い背景は自動で透明になります。発行済みの請求書は、発行したときの印のままです。
+          </InfoPopupButton>
+        </span>
+      }
+    >
       <div className="flex flex-wrap items-center gap-4">
         {/* 請求書での見え方のプレビュー（発行元の文字の後ろに薄く敷く） */}
-        <div className="rounded-lg border border-border bg-white px-6 py-5 text-right">
+        <div className="rounded-lg border border-border bg-white px-5 py-4 text-right">
           <div className="relative inline-block">
             {shown ? (
               // eslint-disable-next-line @next/next/no-img-element -- data URLのプレビュー
@@ -1189,13 +1196,19 @@ function CompanyInfoReadOnly({
 }) {
   return (
     <SectionCard title="会社情報">
-      <dl className="grid grid-cols-[90px_1fr] gap-y-2 text-sm">
-        <dt className="text-muted">会社名</dt>
-        <dd>{companyName}</dd>
-        <dt className="text-muted">住所</dt>
-        <dd>{address || "—"}</dd>
-        <dt className="text-muted">電話番号</dt>
-        <dd>{phoneNumber || "—"}</dd>
+      <dl className="divide-y divide-border/70">
+        {(
+          [
+            ["会社名", companyName],
+            ["住所", address || "—"],
+            ["電話番号", phoneNumber || "—"],
+          ] as const
+        ).map(([label, value]) => (
+          <div key={label} className="flex items-baseline justify-between gap-4 py-2.5">
+            <dt className="shrink-0 text-xs text-muted">{label}</dt>
+            <dd className="min-w-0 break-words text-right text-sm font-medium">{value}</dd>
+          </div>
+        ))}
       </dl>
     </SectionCard>
   );
@@ -1233,51 +1246,45 @@ function CompanyInfoSection({
   const [pending, startTransition] = useTransition();
 
   if (!editing) {
+    const row = (label: string, value: React.ReactNode, testId?: string) => (
+      <div className="flex items-baseline justify-between gap-4 py-2.5">
+        <dt className="shrink-0 text-xs text-muted">{label}</dt>
+        <dd className="min-w-0 break-words text-right text-sm font-medium" data-testid={testId}>
+          {value}
+        </dd>
+      </div>
+    );
     return (
-      <SectionCard title="会社情報">
-        <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-          <div className="grid grid-cols-1 gap-3 text-sm sm:grid-cols-2 sm:gap-x-10">
-            <div>
-              <p className="text-xs text-muted">会社名</p>
-              <p className="font-medium">{name}</p>
-            </div>
-            <div>
-              <p className="text-xs text-muted">住所</p>
-              <p className="font-medium">{addressValue || "未登録"}</p>
-            </div>
-            <div>
-              <p className="text-xs text-muted">電話番号</p>
-              <p className="font-medium">{phoneValue || "未登録"}</p>
-            </div>
-            <div>
-              <p className="text-xs text-muted">登録番号（インボイス番号）</p>
-              <p className="font-medium">{regNumber || "未登録"}</p>
-            </div>
-            <div>
-              <p className="text-xs text-muted">通知メールアドレス</p>
-              <p className="font-medium">{notificationEmailValue || "未設定（通知メールは送信されません）"}</p>
-            </div>
-            <div>
-              <p className="text-xs text-muted">業務報告のまとめメール</p>
-              <p className="font-medium">毎日 {digestHourValue}:00</p>
-            </div>
-            <div>
-              <p className="text-xs text-muted">給料の締め日（給料明細・業務委託スタッフの請求書）</p>
-              <p className="font-medium">{closingDayLabel(closingDayValue ? Number(closingDayValue) : null)}</p>
-            </div>
-            <div>
-              <p className="text-xs text-muted">時給の時間の丸め（1日の実働）</p>
-              <p className="font-medium" data-testid="hourly-rounding-label">{roundingLabel({ minutes: roundingUnit, mode: roundingMode })}</p>
-            </div>
-          </div>
+      <SectionCard
+        title="会社情報"
+        headerAction={
           <button
             type="button"
             onClick={() => setEditing(true)}
-            className="shrink-0 rounded-lg border border-accent bg-accent/20 px-4 py-2 text-sm font-semibold text-primary"
+            className="shrink-0 rounded-lg border border-border bg-white px-3 py-1.5 text-xs font-semibold text-primary"
           >
             <span className="inline-block scale-x-[-1]">✎</span> 変更
           </button>
-        </div>
+        }
+      >
+        <dl className="divide-y divide-border/70">
+          {row("会社名", name)}
+          {row("住所", addressValue || <span className="text-muted">未登録</span>)}
+          {row("電話番号", phoneValue || <span className="text-muted">未登録</span>)}
+          {row("登録番号（インボイス）", regNumber || <span className="text-muted">未登録</span>)}
+        </dl>
+        <p className="mb-0.5 mt-4 flex items-center gap-1.5 text-xs font-bold text-muted">
+          通知・計算
+          <InfoPopupButton title="通知・計算">
+            通知メールアドレスには、業務報告のまとめなど会社あてのメールが届きます（未設定なら送りません）。給料の締め日は給料明細・業務委託スタッフの請求書に、時給の丸めは1日の実働の計算に使います。
+          </InfoPopupButton>
+        </p>
+        <dl className="divide-y divide-border/70">
+          {row("通知メール", notificationEmailValue || <span className="text-muted">未設定</span>)}
+          {row("業務報告のまとめ", `毎日 ${digestHourValue}:00`)}
+          {row("給料の締め日", closingDayLabel(closingDayValue ? Number(closingDayValue) : null))}
+          {row("時給の丸め", roundingLabel({ minutes: roundingUnit, mode: roundingMode }), "hourly-rounding-label")}
+        </dl>
       </SectionCard>
     );
   }
@@ -1478,7 +1485,7 @@ function AdminsSection({ admins, staff }: { admins: Admin[]; staff: StaffOption[
 
   return (
     <SectionCard title="本部メンバー権限">
-      <ul className="mb-4 divide-y divide-border/60 rounded-lg border border-border sm:hidden">
+      <ul className="mb-3 divide-y divide-border/60 rounded-lg border border-border sm:hidden">
         {admins.map((a) => (
           <li key={a.userId}>
             <button
@@ -1575,7 +1582,7 @@ function AdminsSection({ admins, staff }: { admins: Admin[]; staff: StaffOption[
         <button
           type="button"
           onClick={() => setInviteMode("new")}
-          className="rounded-lg border border-primary px-4 py-2 text-sm text-primary"
+          className="rounded-lg border border-primary px-3 py-1.5 text-xs font-semibold text-primary"
         >
           ＋招待
         </button>
@@ -1813,7 +1820,7 @@ function TeamsSection({
             type="button"
             disabled={!canAffordNextTeam}
             onClick={() => setShowCreateModal(true)}
-            className="rounded-lg bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground disabled:opacity-60"
+            className="shrink-0 rounded-lg bg-primary px-3 py-1.5 text-xs font-semibold text-primary-foreground disabled:opacity-60"
           >
             ＋チームを作成
           </button>
@@ -2204,19 +2211,23 @@ function DeleteOwnCompanySection({ companyName }: { companyName: string }) {
   const [error, setError] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
   return (
-    <section className="rounded-2xl border border-red-200 bg-white p-5" data-testid="delete-own-company">
-      <h2 className="font-serif-jp text-base font-bold text-red-700">この会社を削除</h2>
-      <p className="mt-1 text-xs text-muted">
-        間違えて会社を作ってしまった時に使います。スタッフとして働く方は、この会社を削除すると、所属先の会社のスタッフの画面が開くようになります。
-      </p>
+    <section className="rounded-2xl border border-red-200 bg-white px-4 py-3 sm:px-5" data-testid="delete-own-company">
+      <div className="flex items-center justify-between gap-3">
+        <h2 className="flex items-center gap-1.5 text-sm font-bold text-red-700">
+          この会社を削除
+          <InfoPopupButton title="この会社を削除">
+            間違えて会社を作ってしまった時に使います。スタッフとして働く方は、この会社を削除すると、所属先の会社のスタッフの画面が開くようになります。
+          </InfoPopupButton>
+        </h2>
+        <button
+          type="button"
+          onClick={() => setConfirming(true)}
+          className="shrink-0 rounded-lg border border-red-300 px-3 py-1.5 text-xs font-semibold text-red-700 hover:bg-red-50"
+        >
+          この会社を削除する
+        </button>
+      </div>
       {error ? <p className="mt-2 text-xs text-red-600">{error}</p> : null}
-      <button
-        type="button"
-        onClick={() => setConfirming(true)}
-        className="mt-3 rounded-lg border border-red-300 px-3 py-1.5 text-sm font-semibold text-red-700 hover:bg-red-50"
-      >
-        この会社を削除する
-      </button>
       {confirming ? (
         <ConfirmDialog
           message={`「${companyName}」を削除します。元に戻せません。よろしいですか？`}
