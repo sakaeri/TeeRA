@@ -936,9 +936,7 @@ function ClockQrSection() {
           表示・印刷
         </a>
       }
-    >
-      <p className="text-xs text-muted">職場に貼っておくと、スタッフが読み取るだけで打刻画面が開きます。</p>
-    </SectionCard>
+    />
   );
 }
 
@@ -955,14 +953,14 @@ function SectionCard({
   headerAction?: React.ReactNode;
   printPageBreak?: boolean;
   className?: string;
-  children: React.ReactNode;
+  children?: React.ReactNode;
 }) {
   return (
     <section
       id={id}
       className={`print-avoid-break rounded-2xl border border-border bg-white/60 p-4 sm:p-6 scroll-mt-20 print:mb-3 print:rounded-lg print:p-3 print:last:mb-0 ${id?.startsWith("howto-") ? "print:min-h-[80mm]" : ""} ${printPageBreak ? "print-page-break" : ""} ${className ?? ""}`}
     >
-      <div className="mb-3 flex items-center justify-between gap-3 sm:mb-4 print:mb-1.5">
+      <div className={`flex items-center justify-between gap-3 ${children ? "mb-3 sm:mb-4 print:mb-1.5" : ""}`}>
         <h2 className="font-serif-jp text-base font-bold text-primary sm:text-lg print:text-base">{title}</h2>
         {headerAction}
       </div>
