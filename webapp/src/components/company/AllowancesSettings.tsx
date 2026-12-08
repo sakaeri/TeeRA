@@ -2,6 +2,7 @@
 
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
+import { InfoPopupButton } from "@/components/InfoPopupButton";
 import { createAllowanceAction, setAllowanceArchivedAction, updateAllowanceAction } from "@/app/company/allowanceActions";
 
 export type AllowanceRow = {
@@ -165,12 +166,12 @@ export function AllowancesSettings({ allowances, targets }: { allowances: Allowa
   return (
     <section className="flex flex-col gap-3" data-testid="allowances-settings">
       <div className="flex items-center justify-between gap-2">
-        <div>
-          <h2 className="font-serif-jp text-lg font-bold text-primary">手当・給料から引くもの</h2>
-          <p className="text-xs text-muted">
+        <h2 className="flex items-center gap-1.5 font-serif-jp text-base font-bold text-primary sm:text-lg">
+          手当・給料から引くもの
+          <InfoPopupButton title="手当・給料から引くもの">
             帯同手当・チップなど勤務に上乗せするもの（給料明細・スタッフの請求書に入ります）と、従業員食堂の利用など給料から引くもの（給料明細の控除に「回数×金額」で入ります）。どちらも勤務ごとに付けます。
-          </p>
-        </div>
+          </InfoPopupButton>
+        </h2>
         <button
           type="button"
           onClick={() => open(null)}
