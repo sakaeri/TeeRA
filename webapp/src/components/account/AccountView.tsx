@@ -12,6 +12,7 @@ import {
 } from "@/app/actions/account";
 import type { FormState } from "@/app/actions/auth";
 import { PushNotificationToggle } from "@/components/account/PushNotificationToggle";
+import { ShiftReminderToggle } from "@/components/account/ShiftReminderToggle";
 
 function ChangePasswordForm({ onRemoved }: { onRemoved: () => void }) {
   const [changeState, changeAction, changePending] = useActionState<FormState, FormData>(
@@ -294,6 +295,7 @@ export function AccountView({
   emailChangeNotice,
   pendingPasswordEffectiveAt,
   weekStartsMonday = false,
+  shiftReminderEnabled,
 }: {
   userName: string;
   userEmail: string;
@@ -302,6 +304,8 @@ export function AccountView({
   // 「パスワードを忘れた」から申し込み中の再設定が有効になる日時（表示用）
   pendingPasswordEffectiveAt?: string;
   weekStartsMonday?: boolean;
+  // シフトに入る人だけ：シフト前のお知らせを受け取るか（undefinedなら設定を出さない）
+  shiftReminderEnabled?: boolean;
 }) {
   const [hasPasswordState, setHasPasswordState] = useState(hasPassword);
   // パスワードの設定/削除は、成功直後にこのセクションのフォーム自体が
@@ -350,6 +354,12 @@ export function AccountView({
       <section className="rounded-2xl border border-border bg-white/60 p-6">
         <PushNotificationToggle />
       </section>
+
+      {shiftReminderEnabled !== undefined ? (
+        <section className="rounded-2xl border border-border bg-white/60 p-6">
+          <ShiftReminderToggle initialEnabled={shiftReminderEnabled} />
+        </section>
+      ) : null}
 
       <section className="rounded-2xl border border-border bg-white/60 p-6">
         <WeekStartSetting initialMondayFirst={weekStartsMonday} />

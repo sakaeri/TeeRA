@@ -41,6 +41,15 @@ self.addEventListener("notificationclick", (event) => {
       for (const client of windowClients) {
         if (client.url.includes(url) && "focus" in client) return client.focus();
       }
+      // アプリがすでに開いている時は、その画面を通知の行き先（打刻画面など）に切り替えて前に出す
+      for (const client of windowClients) {
+        if ("navigate" in client && "focus" in client) {
+          return client
+            .navigate(url)
+            .then((c) => (c || client).focus())
+            .catch(() => (clients.openWindow ? clients.openWindow(url) : undefined));
+        }
+      }
       if (clients.openWindow) return clients.openWindow(url);
     }),
   );

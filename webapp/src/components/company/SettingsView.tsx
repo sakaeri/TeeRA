@@ -195,6 +195,7 @@ export function SettingsView({
       {tab === "basic" && !isCompanyAdmin ? (
         <div className="flex flex-col gap-10">
           <CompanyInfoReadOnly companyName={companyName} address={address} phoneNumber={phoneNumber} />
+          <ClockQrSection />
           <TeamsSection
             teams={teams}
             staff={staff}
@@ -219,6 +220,7 @@ export function SettingsView({
             hourlyRounding={hourlyRounding}
           />
           <SealSection companyName={companyName} sealImageDataUrl={sealImageDataUrl} sealOpacity={sealOpacity} />
+          <ClockQrSection />
           <div id="admins" className="scroll-mt-24">
             <AdminsSection admins={admins} staff={staff} />
           </div>
@@ -909,6 +911,31 @@ function HomeScreenSteps() {
       </div>
       <p className="text-muted">ホーム画面に追加すると、アプリのように起動でき、通知にもすぐ気づきやすくなります。</p>
     </div>
+  );
+}
+
+// 会社に1つの「打刻用QR」。印刷して職場に貼っておくと、スタッフがスマホのカメラで
+// 読み取るだけで今日のシフトの打刻画面が開く
+function ClockQrSection() {
+  return (
+    <SectionCard
+      title={
+        <span className="flex items-center gap-1.5">
+          打刻用QR
+          <InfoPopupButton title="打刻用QR">
+            印刷して職場や事務所に貼っておくと、スタッフがスマホのカメラで読み取るだけで、今日のシフトの打刻画面（勤務開始・勤務終了）が開きます。アプリを探す手間がなくなります。QRは会社に1つで、どの勤務先でも同じものを使えます。打刻の時刻は今まで通りボタンを押した時刻です。
+          </InfoPopupButton>
+        </span>
+      }
+    >
+      <a
+        href="/company/clock-qr"
+        className="inline-block rounded-lg bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground"
+        data-testid="clock-qr-open"
+      >
+        QRを表示・印刷する
+      </a>
+    </SectionCard>
   );
 }
 

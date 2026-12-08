@@ -109,7 +109,7 @@ try {
   log("リマインドメールに宛名（○○様）が入る", reminderLog.includes("Cronリマインド太郎様"));
   log("リマインドメールに勤務先が入る", reminderLog.includes("勤務先：") && reminderLog.includes(reminderCompanyName));
   log("リマインドメールに業務内容が入る", reminderLog.includes("業務内容：") && reminderLog.includes("リマインド確認業務"));
-  log("リマインドメールのボタンが「タイムカードを開く」になっている", reminderLog.includes("タイムカードを開く"));
+  log("リマインドメールのボタンが「打刻画面を開く」になっている", reminderLog.includes("打刻画面を開く"));
   log("リマインドメールがアプリの配色（濃い緑・金）を使っている", reminderLog.includes("#0b3d2e") && reminderLog.includes("#c9a24b"));
 
   const remindedAt = psql(`select "reminderSentAt" is not null from "Shift" where id='${reminderShiftId}';`);

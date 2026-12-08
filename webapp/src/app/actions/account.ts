@@ -158,3 +158,11 @@ export async function setWeekStartAction(mondayFirst: boolean) {
   await prisma.user.update({ where: { id: userId }, data: { weekStartsMonday: mondayFirst === true } });
   revalidatePath("/", "layout");
 }
+
+// スタッフ本人が「シフト前のお知らせ（1時間前・当日の朝）」を受け取るかどうか。
+// 止めても、時間の変更・シフトの取り消しなど大事なお知らせは今まで通り届く
+export async function setShiftReminderAction(enabled: boolean) {
+  const { userId } = await verifySession();
+  await prisma.user.update({ where: { id: userId }, data: { shiftReminderOptOut: enabled !== true } });
+  revalidatePath("/account");
+}

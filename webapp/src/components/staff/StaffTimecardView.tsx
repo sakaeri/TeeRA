@@ -51,6 +51,8 @@ export function StaffTimecardView({
   unscheduledCompanies,
   openUnscheduled = false,
   openBulk = false,
+  focusToday = false,
+  focusCompanyId = null,
 }: {
   shifts: ShiftRow[];
   knownTaskNamesByCompany: Record<string, string[]>;
@@ -59,6 +61,10 @@ export function StaffTimecardView({
   unscheduledCompanies: UnscheduledCompanyOption[];
   openUnscheduled?: boolean;
   openBulk?: boolean;
+  // シフト前のお知らせ・打刻用QRから来た時：今日のシフトを一番上に出し、すぐ「勤務開始」を押せるようにする
+  focusToday?: boolean;
+  // 打刻用QRを読み取った会社（その会社の今日のシフトだけを上に出す）
+  focusCompanyId?: string | null;
 }) {
   const actionable = shifts.filter((s) => !isDone(s));
   const done = shifts.filter(isDone);
@@ -70,7 +76,12 @@ export function StaffTimecardView({
   // 「修正する」から直せることが見えるように。閉じた「過去の報告」に入ると見えなくなる）
   const today = todayJst();
   const isTodaySubmitted = (s: ShiftRow) => s.date === today && s.approvalStatus === "PENDING" && isDone(s);
-  const upcomingToday = [...actionable.filter((s) => !needsReportNow(s)), ...done.filter(isTodaySubmitted)];
+  const allUpcomingToday = [...actionable.filter((s) => !needsReportNow(s)), ...done.filter(isTodaySubmitted)];
+  const focused = focusToday
+    ? shifts.filter((s) => s.date === today && (!focusCompanyId || s.companyId === focusCompanyId) && (!isDone(s) || isTodaySubmitted(s)))
+    : [];
+  const upcomingToday = allUpcomingToday.filter((s) => !focused.includes(s));
+  const focusCompanyName = focusCompanyId ? unscheduledCompanies.find((c) => c.companyId === focusCompanyId)?.companyName ?? null : null;
   const pastDone = done.filter((s) => !isTodaySubmitted(s));
   // まとめて報告できるもの：前日以前で、まだ一度も出していない報告（差し戻しは理由を見て1件ずつ直す）
   const bulkTargets = unsubmitted.filter((s) => s.date < today && !s.submittedAt && !s.rejectionReason);
@@ -89,11 +100,29 @@ export function StaffTimecardView({
         </button>
       ) : null}
       {showBulk ? <BulkReportModal shifts={bulkTargets} onClose={() => setShowBulk(false)} /> : null}
-      {unsubmitted.length > 0 ? (
+      {focusToday ? (
+        <section data-testid="today-focus">
+          <h2 className="mb-2 text-sm font-bold text-primary">
+            今日のシフト{focusCompanyName && unscheduledCompanies.length > 1 ? `（${focusCompanyName}）` : ""}
+          </h2>
+          {focused.length > 0 ? (
+            <ul className="flex flex-col gap-4">
+              {focused.map((s) => (
+                <ShiftCard key={s.id} shift={s} taskNamesByWorkplace={taskNamesByWorkplace} workplaces={unscheduledCompanies.find((c) => c.companyId === s.companyId)?.workplaces ?? []} />
+              ))}
+            </ul>
+          ) : (
+            <p className="rounded-2xl bg-white/70 p-4 text-sm text-muted shadow-sm ring-1 ring-black/5" data-testid="today-focus-empty">
+              今日のシフトはありません。
+            </p>
+          )}
+        </section>
+      ) : null}
+      {unsubmitted.filter((s) => !focused.includes(s)).length > 0 ? (
         <section>
-          <h2 className="mb-2 text-sm font-bold text-red-700">未提出の業務報告（{unsubmitted.length}件）</h2>
+          <h2 className="mb-2 text-sm font-bold text-red-700">未提出の業務報告（{unsubmitted.filter((s) => !focused.includes(s)).length}件）</h2>
           <ul className="flex flex-col gap-4">
-            {unsubmitted.map((s) => (
+            {unsubmitted.filter((s) => !focused.includes(s)).map((s) => (
               <ShiftCard key={s.id} shift={s} taskNamesByWorkplace={taskNamesByWorkplace} workplaces={unscheduledCompanies.find((c) => c.companyId === s.companyId)?.workplaces ?? []} />
             ))}
           </ul>
@@ -102,7 +131,7 @@ export function StaffTimecardView({
 
       {upcomingToday.length > 0 ? (
         <section>
-          <h2 className="mb-2 text-sm font-bold text-muted">今日のシフト</h2>
+          <h2 className="mb-2 text-sm font-bold text-muted">{focusToday ? "ほかの今日のシフト" : "今日のシフト"}</h2>
           <ul className="flex flex-col gap-4">
             {upcomingToday.map((s) => (
               <ShiftCard key={s.id} shift={s} taskNamesByWorkplace={taskNamesByWorkplace} workplaces={unscheduledCompanies.find((c) => c.companyId === s.companyId)?.workplaces ?? []} />
