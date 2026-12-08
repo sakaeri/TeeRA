@@ -14,6 +14,10 @@ async function appOrigin() {
   return `${proto}://${host}`;
 }
 
+// 画面と、保存・印刷する画像の両方に入れる読み取り方
+const READ_LINES = ["出勤した時・帰る時に、", "スマホのカメラで読み取ってください。"];
+const READ_NOTE = "TeeRA にログインしたことがあるスマホで読み取ってください。";
+
 export default async function ClockQrPage() {
   const { membership } = await requireCompanyAdminOrEditor();
   const url = `${await appOrigin()}/staff/clock/${membership.companyId}`;
@@ -37,13 +41,19 @@ export default async function ClockQrPage() {
           data-url={url}
         />
         <p className="text-sm leading-relaxed print:text-xl">
-          出勤した時・帰る時に、
+          {READ_LINES[0]}
           <br />
-          スマホのカメラで読み取ってください。
+          {READ_LINES[1]}
         </p>
-        <p className="text-xs text-muted print:text-base">TeeRA にログインしたことがあるスマホで読み取ってください。</p>
+        <p className="text-xs text-muted print:text-base">{READ_NOTE}</p>
       </div>
-      <ClockQrPrintButtons pngDataUrl={png} fileName="TeeRA-clock-qr.png" />
+      <ClockQrPrintButtons
+        pngDataUrl={png}
+        fileName="TeeRA-clock-qr.png"
+        companyName={membership.companyName}
+        lines={READ_LINES}
+        note={READ_NOTE}
+      />
     </main>
   );
 }

@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 
 // 打刻用QRの「印刷する」「画像で保存」。
 // ホーム画面に追加したアプリ（とくにiPhone）では window.print() も <a download> も効かないので、
@@ -21,10 +21,93 @@ function dataUrlToFile(dataUrl: string, fileName: string) {
   return new File([bytes], fileName, { type: mime });
 }
 
-export function ClockQrPrintButtons({ pngDataUrl, fileName }: { pngDataUrl: string; fileName: string }) {
-  // 共有シートは押した瞬間に呼ばないと（iPhoneでは）開かないので、ファイルは先に作っておく
-  const file = useMemo(() => dataUrlToFile(pngDataUrl, fileName), [pngDataUrl, fileName]);
+// 保存・印刷する画像は、画面と同じ「会社名・打刻用QR・QR・読み取り方」をまとめた1枚にする（A4縦の比率）
+const POSTER_W = 1240;
+const POSTER_H = 1754;
+const FONT = '"Hiragino Sans", "Hiragino Kaku Gothic ProN", "Noto Sans JP", "Yu Gothic", Meiryo, sans-serif';
+const SERIF = '"Hiragino Mincho ProN", "Noto Serif JP", "Yu Mincho", serif';
+
+function fitFont(ctx: CanvasRenderingContext2D, text: string, family: string, weight: string, size: number, maxWidth: number) {
+  let px = size;
+  ctx.font = `${weight} ${px}px ${family}`;
+  while (px > 28 && ctx.measureText(text).width > maxWidth) {
+    px -= 4;
+    ctx.font = `${weight} ${px}px ${family}`;
+  }
+}
+
+function drawPoster(qr: HTMLImageElement, companyName: string, lines: string[], note: string) {
+  const canvas = document.createElement("canvas");
+  canvas.width = POSTER_W;
+  canvas.height = POSTER_H;
+  const ctx = canvas.getContext("2d");
+  if (!ctx) return null;
+  ctx.fillStyle = "#ffffff";
+  ctx.fillRect(0, 0, POSTER_W, POSTER_H);
+  ctx.textAlign = "center";
+  ctx.textBaseline = "alphabetic";
+  const cx = POSTER_W / 2;
+  const maxW = POSTER_W - 160;
+
+  ctx.fillStyle = "#0b3d2e";
+  fitFont(ctx, companyName, SERIF, "bold", 84, maxW);
+  ctx.fillText(companyName, cx, 250);
+
+  ctx.fillStyle = "#1f2a24";
+  ctx.font = `bold 64px ${FONT}`;
+  ctx.fillText("打刻用QR", cx, 370);
+
+  const size = 860;
+  ctx.imageSmoothingEnabled = false;
+  ctx.drawImage(qr, cx - size / 2, 430, size, size);
+
+  ctx.fillStyle = "#1f2a24";
+  lines.forEach((line, i) => {
+    fitFont(ctx, line, FONT, "normal", 52, maxW);
+    ctx.fillText(line, cx, 1400 + i * 76);
+  });
+  ctx.fillStyle = "#8b968e";
+  fitFont(ctx, note, FONT, "normal", 34, maxW);
+  ctx.fillText(note, cx, 1400 + lines.length * 76 + 50);
+  return canvas;
+}
+
+export function ClockQrPrintButtons({
+  pngDataUrl,
+  fileName,
+  companyName,
+  lines,
+  note,
+}: {
+  pngDataUrl: string;
+  fileName: string;
+  companyName: string;
+  // QRの下の読み取り方（1行ずつ）
+  lines: string[];
+  note: string;
+}) {
+  // 共有シートは押した瞬間に呼ばないと（iPhoneでは）開かないので、ファイルは先に作っておく。
+  // 会社名などを入れた1枚ができるまでは、QRだけの画像を使う
+  const qrOnly = useMemo(() => dataUrlToFile(pngDataUrl, fileName), [pngDataUrl, fileName]);
+  const [poster, setPoster] = useState<File | null>(null);
+  const file = poster ?? qrOnly;
   const [message, setMessage] = useState<string | null>(null);
+  const linesKey = lines.join("\n");
+
+  useEffect(() => {
+    let cancelled = false;
+    const img = new Image();
+    img.onload = () => {
+      const canvas = drawPoster(img, companyName, linesKey.split("\n"), note);
+      canvas?.toBlob((blob) => {
+        if (!cancelled && blob) setPoster(new File([blob], fileName, { type: "image/png" }));
+      }, "image/png");
+    };
+    img.src = pngDataUrl;
+    return () => {
+      cancelled = true;
+    };
+  }, [pngDataUrl, fileName, companyName, linesKey, note]);
 
   function canShareFile() {
     return typeof navigator.canShare === "function" && navigator.canShare({ files: [file] });
