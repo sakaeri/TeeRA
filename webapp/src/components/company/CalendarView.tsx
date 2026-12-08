@@ -911,7 +911,8 @@ export function CalendarView({
         <DayDetailModal
           dateStr={selectedDate}
           shifts={selectedShifts}
-          history={shiftHistory.filter((h) => h.date === selectedDate)}
+          history={allShiftHistory.filter((h) => h.date === selectedDate)}
+          showCancelled={showCancelled}
           recruitments={recruitments.filter((r) => r.date === selectedDate && r.status === "PUBLISHED")}
           clientOrders={clientRecruitments.filter((r) => r.date === selectedDate)}
           deletedOrders={deletedOrders.filter((r) => r.date === selectedDate)}
@@ -1080,6 +1081,7 @@ function DayDetailModal({
   dateStr,
   shifts,
   history,
+  showCancelled,
   recruitments,
   clientOrders,
   deletedOrders,
@@ -1096,6 +1098,7 @@ function DayDetailModal({
   dateStr: string;
   shifts: ShiftRow[];
   history: ShiftHistoryRow[];
+  showCancelled: boolean;
   recruitments: RecruitmentRow[];
   clientOrders: ClientRecruitmentRow[];
   deletedOrders: DeletedOrderRow[];
@@ -1124,7 +1127,9 @@ function DayDetailModal({
     (selectedTab === "recruit" && !showRecruitTab) || (selectedTab === "client" && !showClientTab) ? "shifts" : selectedTab;
   const [editingRecruitmentId, setEditingRecruitmentId] = useState<string | null>(null);
   const isPastDay = dateStr < todayJst();
-  const leftOffShifts = clientCancelledLeftOff(history, shifts);
+  // 変更履歴は「キャンセル済みも表示」に関係なくいつも出す（取り消した事が分かるように）。
+  // 取り消されて休みになった人の行は、キャンセル済みを出している時だけ
+  const leftOffShifts = showCancelled ? clientCancelledLeftOff(history, shifts) : [];
   const [reportDetailShiftId, setReportDetailShiftId] = useState<string | null>(null);
   const [bulkTimeOpen, setBulkTimeOpen] = useState(false);
   const remaining = ownRecruitments.reduce((sum, r) => sum + Math.max(r.maxEntries - r.filled, 0), 0);
