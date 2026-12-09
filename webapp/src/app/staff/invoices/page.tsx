@@ -52,8 +52,7 @@ export default async function StaffInvoicesPage({ searchParams }: PageProps<"/st
     const latestSeq = monthInvoices[monthInvoices.length - 1]?.sequence;
     const sequence =
       Number.isInteger(seqParam) && seqParam >= 1 ? seqParam : (draftSeq ?? (newFor ? nextSeq : (latestSeq ?? 1)));
-    const until = typeof sp.until === "string" ? sp.until : null;
-    const invoice = await getStaffInvoiceForStaff(userId, companyId, targetMonth, sequence, until);
+    const invoice = await getStaffInvoiceForStaff(userId, companyId, targetMonth, sequence);
     const companyName = companies.find((c) => c.id === companyId)!.name;
     const messages = invoice.id ? await listStaffInvoiceMessages(invoice.id, "STAFF", companyName) : [];
     const [y, m] = targetMonth.split("-").map(Number);
@@ -70,7 +69,7 @@ export default async function StaffInvoicesPage({ searchParams }: PageProps<"/st
           </p>
         </div>
         <StaffInvoiceEditor
-          key={`${companyId}-${targetMonth}-${sequence}-${until ?? ""}`}
+          key={`${companyId}-${targetMonth}-${sequence}`}
           companyId={companyId}
           companyName={companyName}
           targetMonth={targetMonth}
