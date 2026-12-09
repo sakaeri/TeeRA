@@ -130,8 +130,8 @@ async function computeStaffInvoiceWorkLines(params: {
 }) {
   const period = await payrollPeriod(params.companyId, params.targetMonth);
   const lastDay = new Date(period.end.getTime() - DAY_MS);
-  const until = params.periodEnd && params.periodEnd < lastDay ? params.periodEnd : null;
-  const end = until ? new Date(until.getTime() + DAY_MS) : period.end;
+  // 「◯日まで」の欄は無くした（✅で選ぶ）。前に保存した日付があっても、勤務は締め日まで全部出す
+  const end = period.end;
   const start = new Date(end.getTime() - UNBILLED_LOOKBACK_DAYS * DAY_MS);
   const used = await usedShiftIds(params.companyId, params.staffUserId, params.excludeInvoiceId);
   const { lines: allLines } = await computeApprovedWorkLines({
@@ -145,7 +145,12 @@ async function computeStaffInvoiceWorkLines(params: {
   const lines = allLines.filter((l) => !params.uncheckedShiftIds?.has(l.shiftId));
   const firstDate = lines.length > 0 ? new Date(`${lines[0].description.slice(0, 10)}T00:00:00.000Z`) : null;
   const includesEarlier = Boolean(firstDate && firstDate < period.start);
-  // 対象期間の表示：前の月以前の分が入っている・「◯日まで」にした時は、実際の期間を出す
+  // ✅を外した勤務がある時は、対象期間を「✅を付けた最後の勤務の日まで」にする（全部✅なら締め日まで）
+  const checkedDates = lines.map((l) => l.description.slice(0, 10)).filter((d) => /^\d{4}-\d{2}-\d{2}$/.test(d));
+  const lastChecked = checkedDates.length ? new Date(`${checkedDates.reduce((a, b) => (a > b ? a : b))}T00:00:00.000Z`) : null;
+  const until =
+    lines.length < allLines.length && lastChecked && lastChecked >= period.start && lastChecked < lastDay ? lastChecked : null;
+  // 対象期間の表示：前の月以前の分が入っている・✅を外して途中までにした時は、実際の期間を出す
   const rangeLabel =
     includesEarlier || until
       ? `${mdLabel(includesEarlier ? firstDate! : period.start)}〜${mdLabel(until ?? lastDay)}${includesEarlier ? "（前月以前の分を含む）" : ""}`

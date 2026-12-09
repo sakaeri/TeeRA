@@ -4,7 +4,7 @@ import { extractMagicLinkFromLog } from "./_lib/magicLinkAuth.mjs";
 
 // スタッフの請求書は「請求に使ったかどうか」で判断する：
 // ・前の月に請求し忘れた承認済みの勤務も、次の請求書に自動で入る（「前月以前の分を含む」）
-// ・「この日までの分だけにする」で途中の日までにして出し、残りは「次の請求書を作る」で2枚目に（週払い）
+// ・✅を外して途中の日までにして出し（対象期間は✅を付けた最後の日まで）、残りは「次の請求書を作る」で2枚目に（週払い）
 // ・一度請求に使った勤務は、ほかの請求書（前の月の分を後から作っても）に入らない
 // ・同じ人・同じ月の請求書は、何枚届いても開くのは1回分
 
@@ -106,21 +106,21 @@ try {
   const editor = staff.getByTestId("staff-invoice-editor");
   await editor.waitFor();
   log("前の月に請求し忘れた勤務も入る（4件・前月以前の案内）", (await editor.locator("li").count()) >= 4 && (await editor.getByTestId("staff-invoice-earlier").count()) === 1);
-  await staff.goto(`http://localhost:3000/staff/invoices?month=${month}&company=${companyId}&seq=1&until=${month}-12`);
-  await editor.waitFor();
-  const firstText = await editor.innerText();
-  log("「この日までの分だけにする」で12日までの分だけになる（20日は入らない）", firstText.includes("12") && !firstText.includes(`${mm}/20`));
-  // 前の月の分の✅を外して、この請求書には入れない（未請求のまま残る）
+  log("「この日までの分だけにする」の欄は無い", (await staff.getByTestId("staff-invoice-until").count()) === 0);
   const checks = editor.getByTestId("staff-invoice-line-check");
-  log("勤務の行には最初から全部✅が付いている", (await checks.count()) === 3 && (await checks.first().isChecked()));
-  // 行（日付・業務のあたり）を押しても✅が外れる
+  log("勤務の行には最初から全部✅が付いている", (await checks.count()) === 4 && (await checks.first().isChecked()));
+  // 前の月の分は行（日付・業務のあたり）を押して✅を外す、20日は✅を押して外す（未請求のまま残る）
   await editor.getByTestId("staff-invoice-line-row").first().click({ position: { x: 120, y: 10 } });
   log("勤務の行を押すと✅が外れる", !(await checks.first().isChecked()));
+  await checks.last().click();
+  log("20日の✅を外せる", !(await checks.last().isChecked()));
   staff.on("dialog", (d) => d.accept());
   await editor.getByRole("button", { name: /提出/ }).last().click();
   await staff.getByText("請求書を提出しました").waitFor();
   const first = psql(`select "workLines"::text||'|'||jsonb_array_length("workLines") from "StaffInvoice" where "staffUserId"='${staffId}' and sequence=1;`).split("|");
-  log("✅を外した前の月の分は入らず、2件で提出される", first[1] === "2" && !first[0].includes(forgotten));
+  log("✅を外した前の月の分と20日は入らず、2件で提出される", first[1] === "2" && !first[0].includes(forgotten) && !first[0].includes(late));
+  const firstRange = psql(`select "periodRangeLabel" from "StaffInvoice" where "staffUserId"='${staffId}' and sequence=1;`);
+  log("対象期間は✅を付けた最後の勤務の日（12日）まで", firstRange.endsWith(`〜${mm}/12`));
 
   // --- 2枚目：残りの勤務だけ ---
   await staff.goto(`http://localhost:3000/staff/invoices?month=${month}&company=${companyId}&seq=1`);

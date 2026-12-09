@@ -122,7 +122,10 @@ export function StaffInvoiceEditor({
       });
       if (result.ok) {
         setMessage({ ok: true, text: submit ? "請求書を提出しました ✓ 会社が確認すると、お知らせが届きます。" : "下書きを保存しました ✓" });
-        router.refresh();
+        // 「＋新しく作成」から開いた時（newFor）に出し直すと、まだ残っている勤務で次の1枚が開いてしまうので、
+        // 今の1枚（何枚目か）のURLにしてから出し直す
+        const params = new URLSearchParams({ month: targetMonth, company: companyId, seq: String(invoice.sequence) });
+        router.replace(`/staff/invoices?${params.toString()}`, { scroll: false });
       } else {
         setMessage({ ok: false, text: result.message });
       }
@@ -194,23 +197,6 @@ export function StaffInvoiceEditor({
         </p>
       ) : null}
 
-      {editable ? (
-        // 週払いなど、途中の日までの分だけで出す時
-        <label className="flex flex-wrap items-center gap-2 rounded-2xl bg-white px-4 py-3 text-sm shadow-sm ring-1 ring-black/5">
-          <span className="text-muted">この日までの分だけにする（任意）</span>
-          <input
-            type="date"
-            value={invoice.periodEnd ?? ""}
-            onChange={(e) => {
-              const params = new URLSearchParams({ month: targetMonth, company: companyId, seq: String(invoice.sequence), until: e.target.value });
-              router.push(`/staff/invoices?${params.toString()}`);
-            }}
-            className="rounded-lg border border-border px-2 py-1 text-sm"
-            data-testid="staff-invoice-until"
-          />
-          {invoice.periodEnd ? <span className="text-xs text-muted">（残りは次の請求書に入れられます）</span> : null}
-        </label>
-      ) : null}
 
       {editable && invoice.pendingReportCount > 0 ? (
         <p className="rounded-2xl bg-background px-4 py-3 text-xs text-muted">
