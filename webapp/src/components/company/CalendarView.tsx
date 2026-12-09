@@ -2218,8 +2218,8 @@ function ShiftHistorySection({ history }: { history: ShiftHistoryRow[] }) {
                 </span>
                 {h.reasonLabel ? <span>{h.reasonLabel}</span> : null}
                 {h.cancellationNote !== null && h.cancellationNote !== undefined ? (
-                  <span className="mt-1 w-56 text-left">
-                    <CancellationNote shiftId={h.id} initial={h.cancellationNote} compact />
+                  <span className="mt-0.5 w-56 max-w-full text-right">
+                    <CancellationNote shiftId={h.id} initial={h.cancellationNote} inline />
                   </span>
                 ) : null}
               </span>

@@ -30,7 +30,8 @@ try {
   const staffId = psql(`insert into "User" (id, email, name, "isProxy", "createdAt", "updatedAt") values (gen_random_uuid()::text, 'ch-staff-${suffix}@example.com', '履歴スタッフ', true, now(), now()) returning id;`);
   psql(`insert into "CompanyMembership" (id, "userId", "companyId", role, "createdAt") values (gen_random_uuid()::text, '${staffId}', '${companyId}', 'STAFF', now());`);
   const date = psql(`select ((now() at time zone 'Asia/Tokyo')::date + 3)::text;`);
-  psql(`insert into "Shift" (id, "companyId", "staffUserId", source, date, "startTime", "endTime", "taskName", status, "createdVia", "updatedAt") values (gen_random_uuid()::text, '${companyId}', '${staffId}', 'INHOUSE', '${date}', '07:00', '13:00', 'キャディ', 'CANCELLED', 'ASSIGN', now());`);
+  const shiftId = psql(`insert into "Shift" (id, "companyId", "staffUserId", source, date, "startTime", "endTime", "taskName", status, "createdVia", "updatedAt") values (gen_random_uuid()::text, '${companyId}', '${staffId}', 'INHOUSE', '${date}', '07:00', '13:00', 'キャディ', 'CANCELLED', 'ASSIGN', now()) returning id;`);
+  psql(`insert into "ShiftCancellation" (id, "shiftId", "cancelledByCompanyId", source, "feeAmount", note, "createdAt") values (gen_random_uuid()::text, '${shiftId}', '${companyId}', 'CLIENT_REPORTED', 0, '', now());`);
 
   await page.goto(`http://localhost:3000/company/calendar?month=${date.slice(0, 7)}&date=${date}&staff=${staffId}`);
   await page.getByText("この日のシフトはありません").waitFor({ timeout: 30000 });
@@ -38,6 +39,18 @@ try {
   log("キャンセル済みを隠していても変更履歴が出る", await hist.isVisible());
   await hist.click();
   log("開くと取り消したシフトが分かる", await page.getByText("履歴スタッフ").first().isVisible());
+  // キャンセルのメモは小さい「＋メモ」だけ。押すと書けて、外れると保存されてメモの文字になる
+  const note = page.getByTestId("cancellation-note");
+  log("メモはふだん「＋メモ」だけ", (await note.innerText()).trim() === "＋メモ");
+  await page.screenshot({ path: "/tmp/claude-0/-home-user-TeeRA/080a6f73-edd8-511c-aeae-9c93d46ffc7b/scratchpad/cal-note-closed.png" });
+  await note.click();
+  await page.locator("[data-testid=cancellation-note] textarea").fill("前日に電話で取消");
+  await page.screenshot({ path: "/tmp/claude-0/-home-user-TeeRA/080a6f73-edd8-511c-aeae-9c93d46ffc7b/scratchpad/cal-note-editing.png" });
+  await page.getByText("この日のシフトはありません").click();
+  await page.waitForTimeout(1500);
+  const savedNote = psql(`select note from "ShiftCancellation" where "shiftId"='${shiftId}';`);
+  log("メモが保存される", savedNote === "前日に電話で取消");
+  log("保存後はメモの文字だけ小さく出る", (await note.innerText()).trim() === "メモ：前日に電話で取消");
   await page.screenshot({ path: "/tmp/claude-0/-home-user-TeeRA/080a6f73-edd8-511c-aeae-9c93d46ffc7b/scratchpad/cal-history.png" });
 } finally {
   await browser.close();
