@@ -2188,6 +2188,13 @@ function DeletedOrdersSection({ orders }: { orders: DeletedOrderRow[] }) {
 function ShiftHistorySection({ history }: { history: ShiftHistoryRow[] }) {
   const [expanded, setExpanded] = useState(false);
   if (history.length === 0) return null;
+  // 同じ人の履歴は1枚にまとめる（薄い背景で「この人の話」と分かるように）。並びは最初に出てきた順
+  const groups: { staffUserId: string; staffName: string; rows: ShiftHistoryRow[] }[] = [];
+  for (const h of history) {
+    const g = groups.find((x) => x.staffUserId === h.staffUserId);
+    if (g) g.rows.push(h);
+    else groups.push({ staffUserId: h.staffUserId, staffName: h.staffName, rows: [h] });
+  }
 
   return (
     <div className="mt-2 border-t border-border/50 pt-2">
@@ -2202,27 +2209,40 @@ function ShiftHistorySection({ history }: { history: ShiftHistoryRow[] }) {
         変更履歴（{history.length}件）
       </button>
       {expanded ? (
-        <ul className="mt-1 flex flex-col gap-0.5">
-          {history.map((h) => (
-            <li key={h.id} className="flex justify-between gap-2 text-[11px] text-muted/70">
-              <span className="shrink-0">{h.staffName}</span>
-              <span className="flex flex-col items-end text-right">
-                <span>
-                  {h.workplaceLabel}
-                  {h.taskName ? `・${h.taskName}` : ""}
-                  {h.timeLabel ? ` ${h.timeLabel}` : ""}
-                  {" → "}
-                  <span className={h.status === "ON_HOLD" ? "text-red-600/80" : undefined}>
-                    {SHIFT_HISTORY_LABEL[h.status] ?? h.status}
-                  </span>
-                </span>
-                {h.reasonLabel ? <span>{h.reasonLabel}</span> : null}
-                {h.cancellationNote !== null && h.cancellationNote !== undefined ? (
-                  <span className="mt-0.5 w-56 max-w-full text-right">
-                    <CancellationNote shiftId={h.id} initial={h.cancellationNote} inline />
-                  </span>
-                ) : null}
-              </span>
+        <ul className="mt-1.5 flex flex-col gap-1.5">
+          {groups.map((g) => (
+            <li key={g.staffUserId} className="rounded-lg bg-gray-50 px-2.5 py-2 text-[11px] text-muted">
+              <p className="mb-1 text-xs font-semibold text-foreground/70">{g.staffName}</p>
+              <ul className="flex flex-col divide-y divide-gray-200/80">
+                {g.rows.map((h) => (
+                  <li key={h.id} className="flex flex-col gap-0.5 py-1 first:pt-0 last:pb-0">
+                    <span className="flex items-start justify-between gap-2">
+                      <span className="min-w-0">
+                        {h.workplaceLabel}
+                        {h.taskName ? `・${h.taskName}` : ""}
+                        {h.timeLabel ? <span className="whitespace-nowrap">{` ${h.timeLabel}`}</span> : null}
+                      </span>
+                      <span
+                        className={`shrink-0 rounded-full px-1.5 py-0.5 text-[10px] font-semibold ${
+                          h.status === "ON_HOLD" ? "bg-red-50 text-red-600" : "bg-white text-gray-600 ring-1 ring-gray-200"
+                        }`}
+                      >
+                        {SHIFT_HISTORY_LABEL[h.status] ?? h.status}
+                      </span>
+                    </span>
+                    {h.reasonLabel || (h.cancellationNote !== null && h.cancellationNote !== undefined) ? (
+                      <span className="flex items-start justify-between gap-2">
+                        <span>{h.reasonLabel ?? ""}</span>
+                        {h.cancellationNote !== null && h.cancellationNote !== undefined ? (
+                          <span className="w-48 max-w-[60%] text-right">
+                            <CancellationNote shiftId={h.id} initial={h.cancellationNote} inline />
+                          </span>
+                        ) : null}
+                      </span>
+                    ) : null}
+                  </li>
+                ))}
+              </ul>
             </li>
           ))}
         </ul>

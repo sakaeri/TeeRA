@@ -82,7 +82,8 @@ try {
   await admin.getByRole("dialog").first().waitFor().catch(() => {});
   await admin.waitForTimeout(800);
   const bodyHidden = await admin.locator("body").innerText();
-  log("ふだんはキャンセル済みの変更履歴を出さない", !bodyHidden.includes("変更履歴（"));
+  // 変更履歴は取り消した事が分かるように、切り替えに関係なくいつも出す
+  log("変更履歴はキャンセル済みを隠していても出る", bodyHidden.includes("変更履歴（"));
   await admin.keyboard.press("Escape");
   await admin.goto(`http://localhost:3000/company/calendar?y=${y}&m=${m}&date=${pastDay}`);
   await admin.waitForTimeout(800);
@@ -114,7 +115,7 @@ try {
   await admin.waitForTimeout(800);
   await admin.getByText(/変更履歴（2件）/).click();
   const histText = await admin.locator("body").innerText();
-  log("変更履歴に「削除」と、消した人が出る", histText.includes("→ 削除") && histText.includes("削除：削除確認本部"));
+  log("変更履歴に「削除」と、消した人が出る", /\n削除\n/.test(histText) && histText.includes("削除：削除確認本部"));
 
   // --- 発行済みの給料明細に入っている勤務は消せない ---
   await admin.goto(`http://localhost:3000/company/calendar?y=${y}&m=${m}&date=${pastDay}`);
