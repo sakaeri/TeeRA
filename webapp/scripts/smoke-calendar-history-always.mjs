@@ -29,13 +29,24 @@ try {
   const companyId = psql(`select id from "Company" where name='履歴株式会社${suffix}';`);
   const staffId = psql(`insert into "User" (id, email, name, "isProxy", "createdAt", "updatedAt") values (gen_random_uuid()::text, 'ch-staff-${suffix}@example.com', '履歴スタッフ', true, now(), now()) returning id;`);
   psql(`insert into "CompanyMembership" (id, "userId", "companyId", role, "createdAt") values (gen_random_uuid()::text, '${staffId}', '${companyId}', 'STAFF', now());`);
+  const staff2 = psql(`insert into "User" (id, email, name, "isProxy", "createdAt", "updatedAt") values (gen_random_uuid()::text, 'ch-staff2-${suffix}@example.com', '別のスタッフ', true, now(), now()) returning id;`);
+  psql(`insert into "CompanyMembership" (id, "userId", "companyId", role, "createdAt") values (gen_random_uuid()::text, '${staff2}', '${companyId}', 'STAFF', now());`);
   const date = psql(`select ((now() at time zone 'Asia/Tokyo')::date + 3)::text;`);
   const shiftId = psql(`insert into "Shift" (id, "companyId", "staffUserId", source, date, "startTime", "endTime", "taskName", status, "createdVia", "updatedAt") values (gen_random_uuid()::text, '${companyId}', '${staffId}', 'INHOUSE', '${date}', '07:00', '13:00', 'キャディ', 'CANCELLED', 'ASSIGN', now()) returning id;`);
   psql(`insert into "ShiftCancellation" (id, "shiftId", "cancelledByCompanyId", source, "feeAmount", note, "createdAt") values (gen_random_uuid()::text, '${shiftId}', '${companyId}', 'CLIENT_REPORTED', 0, '', now());`);
 
+  for (const [who, st, en] of [[staffId, "14:00", "18:00"], [staff2, "07:00", "13:00"]]) {
+    psql(`insert into "Shift" (id, "companyId", "staffUserId", source, date, "startTime", "endTime", "taskName", status, "createdVia", "updatedAt") values (gen_random_uuid()::text, '${companyId}', '${who}', 'INHOUSE', '${date}', '${st}', '${en}', 'キャディ', 'SUPERSEDED', 'ASSIGN', now());`);
+  }
+  // 絞り込みなし：同じ人の履歴は1枚のカードにまとまる
+  await page.goto(`http://localhost:3000/company/calendar?month=${date.slice(0, 7)}&date=${date}`);
+  await page.getByText(/変更履歴（3件）/).click({ timeout: 30000 });
+  await page.screenshot({ path: "/tmp/claude-0/-home-user-TeeRA/080a6f73-edd8-511c-aeae-9c93d46ffc7b/scratchpad/cal-history-cards.png" });
+  const cards = page.locator("li.bg-gray-50");
+  log("同じ人の履歴は1枚にまとまる（2人で2枚）", (await cards.count()) === 2);
   await page.goto(`http://localhost:3000/company/calendar?month=${date.slice(0, 7)}&date=${date}&staff=${staffId}`);
   await page.getByText("この日のシフトはありません").waitFor({ timeout: 30000 });
-  const hist = page.getByText(/変更履歴（1件）/);
+  const hist = page.getByText(/変更履歴（2件）/);
   log("キャンセル済みを隠していても変更履歴が出る", await hist.isVisible());
   await hist.click();
   log("開くと取り消したシフトが分かる", await page.getByText("履歴スタッフ").first().isVisible());

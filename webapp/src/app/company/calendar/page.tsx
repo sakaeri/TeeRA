@@ -181,7 +181,7 @@ export default async function CompanyCalendarPage({
           // 時間は「別の枠に変更」の時だけ出す — 何が変わったかを見るのに要る。
           // 取り消しでは勤務先・理由の方が大事で、時間は行を長くするだけ。
           timeLabel:
-            s.status === "SUPERSEDED" ? (s.isUndecided ? "未定" : s.isAllDay ? "終日" : `${s.startTime}〜${s.endTime}`) : null,
+            s.status === "SUPERSEDED" ? (s.isUndecided ? "時間未定" : s.isAllDay ? "終日" : `${s.startTime}〜${s.endTime}`) : null,
           reasonLabel: historyReasonLabel(s.cancellation),
           // キャンセルのメモ（変更履歴から書ける。請求書・給料明細の「この月のキャンセル」に出る）
           cancellationNote: s.cancellation ? (s.cancellation.note ?? "") : null,
