@@ -5,7 +5,8 @@ import { extractMagicLinkFromLog } from "./_lib/magicLinkAuth.mjs";
 
 // 作成済みシフトの出勤時間を後から入力・変更できることを検証する：
 // ・日別詳細の時間（「未定」など）をタップして、出勤時間を入力できる
-// ・保存するとスタッフにプッシュ通知を送る（プッシュを受け取れない人にはメール）
+// ・保存するとスタッフにプッシュ通知を送る（プッシュを受け取れない人・1台にも届かなかった人にはメール）
+// ・プッシュの宛先を出すので、VAPID鍵を設定したサーバーで動かす
 // ・同じ日の別のシフトと時間が近い・重なる時は確認してから変更する
 // ・時間を入れたら、開始前のリマインドを送り直せるようになる
 // ・業務報告が提出済みのシフトは変更できない（時間の横に編集ボタンが出ない）
@@ -114,7 +115,8 @@ try {
   log("時間を入れたら開始前のリマインドを送り直せるようになる", row1.endsWith("|true"));
   let out = logSince(offset);
   log("プッシュを受け取れるスタッフにはプッシュ通知を送る", out.includes(pushEndpoint));
-  log("プッシュを送った人にはメールは送らない", !out.includes(`宛先=time-push-${suffix}@example.com`));
+  // テストの宛先（push.invalid）には届かないので、届かなかった時と同じくメールでも知らせる
+  log("プッシュが1台にも届かなかった時はメールで知らせる", out.includes(`宛先=time-push-${suffix}@example.com`));
   panel = admin.locator("div.fixed.inset-0.z-20").last();
   log("日別詳細の表示が新しい時間になる", (await editButton(panel, "プッシュ花子").innerText()).includes("07:30〜15:00"));
 

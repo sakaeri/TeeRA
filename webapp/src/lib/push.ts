@@ -21,12 +21,14 @@ export type PushPayload = {
   url?: string;
 };
 
+// 届いた（プッシュのサーバーが受け付けた）ら true
 async function sendToSubscription(sub: { id: string; endpoint: string; p256dh: string; auth: string }, payload: PushPayload) {
   try {
     await webpush.sendNotification(
       { endpoint: sub.endpoint, keys: { p256dh: sub.p256dh, auth: sub.auth } },
       JSON.stringify(payload),
     );
+    return true;
   } catch (err) {
     const statusCode = (err as { statusCode?: number }).statusCode;
     if (statusCode === 404 || statusCode === 410) {
@@ -36,19 +38,24 @@ async function sendToSubscription(sub: { id: string; endpoint: string; p256dh: s
     } else {
       console.error(`[push:error] endpoint=${sub.endpoint}`, err);
     }
+    return false;
   }
 }
 
+// 届いた端末の数を返す（1台にも届かなかった時は0）。
+// 鍵が未設定（ローカル開発など）の時は送ったことにして、登録されている端末の数を返す
 export async function sendPushToUsers(userIds: string[], payload: PushPayload) {
-  if (userIds.length === 0) return;
+  if (userIds.length === 0) return 0;
+  const subs = await prisma.pushSubscription.findMany({ where: { userId: { in: userIds } } });
   if (!configured) {
     console.log(`[push:fallback] VAPID鍵未設定のため送信をスキップしました。宛先userId=${userIds.join(",")} 件名=${payload.title}`);
-    return;
+    return subs.length;
   }
-  const subs = await prisma.pushSubscription.findMany({ where: { userId: { in: userIds } } });
-  await Promise.all(subs.map((sub) => sendToSubscription(sub, payload)));
+  const results = await Promise.all(subs.map((sub) => sendToSubscription(sub, payload)));
+  return results.filter(Boolean).length;
 }
 
+// 届いた端末の数を返す。プッシュが1台にも届かなかった時はメールで知らせる、のように使う
 export async function sendPushToUser(userId: string, payload: PushPayload) {
-  await sendPushToUsers([userId], payload);
+  return sendPushToUsers([userId], payload);
 }

@@ -679,11 +679,9 @@ async function noticeStaffAboutShift(params: { staffUserId: string; companyId: s
   const staff = await prisma.user.findUnique({ where: { id: params.staffUserId } });
   if (!staff || staff.isProxy) return;
   await prisma.staffNotice.create({ data: { companyId: params.companyId, staffUserId: params.staffUserId, message: params.message } });
-  const pushDevices = await prisma.pushSubscription.count({ where: { userId: params.staffUserId } });
-  if (pushDevices > 0) {
-    await sendPushToUser(params.staffUserId, { title: params.title, body: params.message, url: "/staff" });
-    return;
-  }
+  // プッシュが1台にでも届けばメールは送らない（二重にしない）。機種変更などで1台にも届かなかった時はメールで知らせる
+  const delivered = await sendPushToUser(params.staffUserId, { title: params.title, body: params.message, url: "/staff" });
+  if (delivered > 0) return;
   if (staff.email) {
     await sendStaffShiftNoticeEmail(staff.email, {
       staffName: staff.name,
@@ -745,11 +743,9 @@ export async function notifyStaffShiftTimeChanged(params: {
     ? `${dateLabel}の${workplace}の出勤時間は ${newLabel} です。`
     : `${dateLabel}の${workplace}の出勤時間が ${previousLabel} から ${newLabel} に変わりました。`;
 
-  const pushDevices = await prisma.pushSubscription.count({ where: { userId: shift.staffUserId } });
-  if (pushDevices > 0) {
-    await sendPushToUser(shift.staffUserId, { title, body, url: "/staff" });
-    return;
-  }
+  // プッシュが1台にでも届けばメールは送らない。1台にも届かなかった時はメールで知らせる
+  const delivered = await sendPushToUser(shift.staffUserId, { title, body, url: "/staff" });
+  if (delivered > 0) return;
   await sendShiftTimeChangedEmail(shift.staff.email, {
     staffName: shift.staff.name,
     title,
