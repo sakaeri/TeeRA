@@ -94,7 +94,7 @@ try {
   await dialog.waitFor({ state: "detached" });
   await settings.getByRole("button", { name: "＋追加" }).click();
   await dialog.getByLabel("手当の名前", { exact: true }).fill("チップ");
-  await dialog.getByRole("button", { name: "毎回入れる" }).click();
+  await dialog.getByRole("radio", { name: "毎回入れる" }).click();
   await dialog.getByText("依頼主にも請求する").click();
   await dialog.getByRole("button", { name: "保存" }).click();
   await dialog.waitFor({ state: "detached" });

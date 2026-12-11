@@ -113,6 +113,8 @@ try {
   await settings.getByRole("button", { name: "＋追加" }).click();
   await dialog.getByRole("radio", { name: "スタッフの請求書で選ぶ" }).click();
   log("請求書で選ぶものには「依頼主にも請求する」「スタッフも業務報告で選べる」が出ない", (await dialog.getByText("依頼主にも請求する").count()) === 0 && (await dialog.getByText("スタッフも業務報告で選べる").count()) === 0);
+  await dialog.getByLabel("1回の金額").fill("5000");
+  await admin.waitForTimeout(400);
   await admin.screenshot({ path: "/tmp/claude-0/-home-user-TeeRA/080a6f73-edd8-511c-aeae-9c93d46ffc7b/scratchpad/sinv-items-settings-form.png" });
   await dialog.getByRole("button", { name: "閉じる" }).click();
   await addOption("SNS投稿", "5000", false);
@@ -137,6 +139,8 @@ try {
   log("選ぶと単価は変えられない", (await form.getByLabel("単価（円）").getAttribute("readonly")) !== null && (await form.getByLabel("単価（円）").inputValue()) === "5000");
   await form.getByLabel("数量").fill("5");
   log("数量×単価で25,000円", (await form.innerText()).includes("25,000円"));
+  await staff.mouse.move(0, 0);
+  await staff.waitForTimeout(400);
   await staff.screenshot({ path: "/tmp/claude-0/-home-user-TeeRA/080a6f73-edd8-511c-aeae-9c93d46ffc7b/scratchpad/sinv-items-form.png" });
   await form.getByRole("button", { name: "追加する" }).click();
   await staff.getByRole("button", { name: "＋その他の項目を足す" }).click();

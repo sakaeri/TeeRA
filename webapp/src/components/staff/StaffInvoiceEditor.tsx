@@ -164,7 +164,8 @@ export function StaffInvoiceEditor({
   }
 
   const card = "rounded-2xl bg-white p-4 shadow-sm ring-1 ring-black/5";
-  const input = "w-full rounded-lg border border-border bg-white px-3 py-2 text-sm disabled:bg-background disabled:text-muted";
+  // ラベル（薄い色）の中に置くので、入力した文字の色はここで決める
+  const input = "w-full rounded-lg border border-border bg-white px-3 py-2 text-sm text-foreground read-only:bg-background disabled:bg-background disabled:text-muted";
 
   return (
     <div className="flex flex-col gap-4" data-testid="staff-invoice-editor">
@@ -551,7 +552,7 @@ export function StaffInvoiceEditor({
                 <label className="text-xs text-muted">
                   {itemForm.minus && !itemForm.allowanceId ? "引く金額（円）" : "単価（円）"}
                   <input
-                    className={`${input} text-right ${itemForm.fixedPrice ? "bg-background text-muted" : ""}`}
+                    className={`${input} text-right`}
                     inputMode="numeric"
                     readOnly={itemForm.fixedPrice}
                     value={itemForm.unitPrice}
