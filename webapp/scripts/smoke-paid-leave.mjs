@@ -149,7 +149,10 @@ try {
   // 正の日数しか受け付けないため、これが唯一の減算・訂正手段）
   await admin.getByRole("button", { name: "残日数を訂正する" }).click();
   const correctModal = admin.locator("div.fixed.inset-0.z-30").last();
-  await correctModal.locator('input[type=number]').fill("-1");
+  log("訂正は最初から「減らす」が選ばれている", (await correctModal.getByRole("radio", { name: "減らす" }).getAttribute("aria-checked")) === "true");
+  await correctModal.locator('input[type=number]').fill("1");
+  log("訂正後の残日数が先に見える（7日→6日）", (await correctModal.getByTestId("adjust-preview").textContent()).includes("7日 → 6日"));
+  await admin.screenshot({ path: "/tmp/claude-0/-home-user-TeeRA/080a6f73-edd8-511c-aeae-9c93d46ffc7b/scratchpad/paid-leave-adjust.png" });
   await correctModal.locator('input[type=text]').fill("テスト訂正");
   await admin.getByRole("button", { name: "訂正する", exact: true }).click();
   await admin.waitForTimeout(500);

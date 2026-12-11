@@ -289,6 +289,9 @@ export function StaffDetailPanel({
   const [grantNextDateInput, setGrantNextDateInput] = useState("");
   const [showAdjustForm, setShowAdjustForm] = useState(false);
   const [adjustDeltaInput, setAdjustDeltaInput] = useState("");
+  // 訂正の向き。iPhoneの数字キーボードにはマイナスが無いので、
+  // 符号は入力させずに「減らす／増やす」で選ぶ（初期値は減らす）。
+  const [adjustDirection, setAdjustDirection] = useState<"minus" | "plus">("minus");
   const [adjustNoteInput, setAdjustNoteInput] = useState("");
   const [deleteNoteConfirmTarget, setDeleteNoteConfirmTarget] = useState<StaffNote | null>(null);
   const [editingAddressPhone, setEditingAddressPhone] = useState(false);
@@ -541,12 +544,14 @@ export function StaffDetailPanel({
   // 訂正はできない）。こちらは正負どちらのdeltaも受け付ける訂正専用の
   // フォーム — 履歴には「訂正」として記録される（PAID_LEAVE_EVENT_LABEL）。
   function submitAdjust(membershipId: string) {
-    const delta = Number(adjustDeltaInput);
-    if (!delta) return;
+    const days = Math.abs(Number(adjustDeltaInput));
+    if (!days) return;
+    const delta = adjustDirection === "minus" ? -days : days;
     startTransition(async () => {
       await adjustStaffPaidLeaveBalanceAction(membershipId, delta, adjustNoteInput || undefined);
       setAdjustDeltaInput("");
       setAdjustNoteInput("");
+      setAdjustDirection("minus");
       setShowAdjustForm(false);
       await refresh();
     });
@@ -1500,20 +1505,45 @@ export function StaffDetailPanel({
                 ✕
               </button>
             </div>
-            <p className="mb-3 text-xs text-muted">
-              付与・使用の間違いを訂正する場合に使います。増やす場合は正の数、減らす場合は負の数（例: -1）を入力してください。
-            </p>
             <div className="flex flex-col gap-3">
+              <div role="radiogroup" aria-label="訂正の向き" className="grid grid-cols-2 gap-1 rounded-lg bg-background p-1">
+                {(
+                  [
+                    ["minus", "減らす"],
+                    ["plus", "増やす"],
+                  ] as const
+                ).map(([value, label]) => (
+                  <button
+                    key={value}
+                    type="button"
+                    role="radio"
+                    aria-checked={adjustDirection === value}
+                    onClick={() => setAdjustDirection(value)}
+                    className={`rounded-md px-3 py-1.5 text-sm ${
+                      adjustDirection === value ? "bg-white font-semibold text-primary shadow-sm" : "text-muted"
+                    }`}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
               <label className="flex flex-col gap-1 text-xs">
-                増減日数
+                日数
                 <input
                   type="number"
+                  inputMode="decimal"
+                  min={0}
                   value={adjustDeltaInput}
-                  onChange={(e) => setAdjustDeltaInput(e.target.value)}
-                  placeholder="例: -1 または 2"
+                  onChange={(e) => setAdjustDeltaInput(e.target.value.replace("-", ""))}
+                  placeholder="例: 1"
                   className="rounded-lg border border-border px-3 py-2 text-sm"
                 />
               </label>
+              {Number(adjustDeltaInput) > 0 ? (
+                <p className="text-xs text-muted" data-testid="adjust-preview">
+                  残 {data.paidLeave.balance}日 → {data.paidLeave.balance + (adjustDirection === "minus" ? -1 : 1) * Math.abs(Number(adjustDeltaInput))}日
+                </p>
+              ) : null}
               <label className="flex flex-col gap-1 text-xs">
                 メモ（任意）
                 <input
@@ -1527,7 +1557,7 @@ export function StaffDetailPanel({
             </div>
             <button
               type="button"
-              disabled={pending || !adjustDeltaInput || Number(adjustDeltaInput) === 0}
+              disabled={pending || !(Math.abs(Number(adjustDeltaInput)) > 0)}
               onClick={() => submitAdjust(data.membershipId)}
               className="mt-3 w-full rounded-lg bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground disabled:opacity-60"
             >
