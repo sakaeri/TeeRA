@@ -283,6 +283,7 @@ export function StaffDetailPanel({
   const [newNoteAttachments, setNewNoteAttachments] = useState<NoteAttachmentInput[]>([]);
   const [noteUploading, setNoteUploading] = useState(false);
   const [hireDateInput, setHireDateInput] = useState("");
+  const [editingHireDate, setEditingHireDate] = useState(false);
   const [showGrantForm, setShowGrantForm] = useState(false);
   const [grantDaysInput, setGrantDaysInput] = useState("");
   const [grantNextDateInput, setGrantNextDateInput] = useState("");
@@ -513,11 +514,13 @@ export function StaffDetailPanel({
   if ((data?.paidLeave.hireDate ?? null) !== syncedHireDate) {
     setSyncedHireDate(data?.paidLeave.hireDate ?? null);
     setHireDateInput(data?.paidLeave.hireDate ?? "");
+    setEditingHireDate(false);
   }
 
   function submitHireDate(membershipId: string) {
     startTransition(async () => {
       await setStaffHireDateAction(membershipId, hireDateInput || null);
+      setEditingHireDate(false);
       await refresh();
     });
   }
@@ -1044,26 +1047,56 @@ export function StaffDetailPanel({
                       </button>
                       {open ? (
                         <>
-                  <div className="mt-3 flex items-end gap-3">
-                    <label className="flex flex-col gap-1 text-xs">
-                      入社日
-                      <input
-                        type="date"
-                        value={hireDateInput}
-                        onChange={(e) => setHireDateInput(e.target.value)}
-                        className="w-40 rounded-lg border border-border bg-white px-2 py-1.5 text-sm"
-                        aria-label="入社日"
-                      />
-                    </label>
-                    <button
-                      type="button"
-                      disabled={pending}
-                      onClick={() => submitHireDate(data.membershipId)}
-                      className="rounded-lg border border-primary px-3 py-1.5 text-xs text-primary disabled:opacity-60"
-                    >
-                      保存
-                    </button>
-                  </div>
+                  {data.paidLeave.hireDate && !editingHireDate ? (
+                    <div className="mt-3 flex items-center gap-2 text-sm">
+                      <span className="text-xs text-muted">入社日</span>
+                      <span data-testid="hire-date-display">{data.paidLeave.hireDate}</span>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setHireDateInput(data.paidLeave.hireDate ?? "");
+                          setEditingHireDate(true);
+                        }}
+                        aria-label="入社日を変更"
+                        className="text-xs text-primary underline-offset-2 hover:underline"
+                      >
+                        変更
+                      </button>
+                    </div>
+                  ) : (
+                    <div className="mt-3 flex items-end gap-3">
+                      <label className="flex flex-col gap-1 text-xs">
+                        入社日
+                        <input
+                          type="date"
+                          value={hireDateInput}
+                          onChange={(e) => setHireDateInput(e.target.value)}
+                          className="w-40 rounded-lg border border-border bg-white px-2 py-1.5 text-sm"
+                          aria-label="入社日"
+                        />
+                      </label>
+                      <button
+                        type="button"
+                        disabled={pending}
+                        onClick={() => submitHireDate(data.membershipId)}
+                        className="rounded-lg border border-primary px-3 py-1.5 text-xs text-primary disabled:opacity-60"
+                      >
+                        保存
+                      </button>
+                      {data.paidLeave.hireDate ? (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setHireDateInput(data.paidLeave.hireDate ?? "");
+                            setEditingHireDate(false);
+                          }}
+                          className="px-1 py-1.5 text-xs text-muted hover:text-primary"
+                        >
+                          キャンセル
+                        </button>
+                      ) : null}
+                    </div>
+                  )}
 
                   <div className="mt-3 flex items-center justify-between">
                     <div>
@@ -1416,6 +1449,11 @@ export function StaffDetailPanel({
               </button>
             </div>
             <div className="flex flex-col gap-3">
+              {data.paidLeave.nextGrantDate ? (
+                <p className="rounded-lg bg-background px-3 py-2 text-xs" data-testid="grant-current-scheduled">
+                  今回の付与（予定日 {data.paidLeave.nextGrantDate}）
+                </p>
+              ) : null}
               <label className="flex flex-col gap-1 text-xs">
                 付与日数
                 <input
@@ -1426,7 +1464,7 @@ export function StaffDetailPanel({
                 />
               </label>
               <label className="flex flex-col gap-1 text-xs">
-                次回付与予定日（自動提案・変更可）
+                {data.paidLeave.nextGrantDate ? "その次の付与予定日（1年後を自動で提案・変更可）" : "次回付与予定日（変更可）"}
                 <input
                   type="date"
                   value={grantNextDateInput}
