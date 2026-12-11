@@ -95,6 +95,12 @@ try {
   addShift("20", 300, false); // 未承認は入らない
 
 
+  // 名前で探すのを確かめるため、スタッフを7人足す
+  for (const [i, n] of ["山田 花子", "佐藤 一郎", "鈴木 次郎", "高橋 三郎", "田中 四郎", "伊藤 五郎", "渡辺 六郎"].entries()) {
+    const uid = psql(`insert into "User" (id, email, name, "updatedAt") values (gen_random_uuid()::text, 'sinv-more-${i}-${suffix}@example.com', '${n}', now()) returning id;`);
+    psql(`insert into "CompanyMembership" (id, "userId", "companyId", role) values (gen_random_uuid()::text, '${uid}', '${companyId}', 'STAFF');`);
+  }
+
   // --- 会社：設定で請求書の項目を作る ---
   await admin.goto("http://localhost:3000/company/settings?tab=allowances");
   const settings = admin.getByTestId("allowances-settings");
@@ -114,6 +120,20 @@ try {
   await dialog.getByRole("radio", { name: "スタッフの請求書で選ぶ" }).click();
   log("請求書で選ぶものには「依頼主にも請求する」「スタッフも業務報告で選べる」が出ない", (await dialog.getByText("依頼主にも請求する").count()) === 0 && (await dialog.getByText("スタッフも業務報告で選べる").count()) === 0);
   await dialog.getByLabel("1回の金額").fill("5000");
+  // 対象のスタッフ：見出しは上の行・切り替えは横いっぱい。人数が多い時は名前で探せる
+  await dialog.getByTestId("allowance-staff").getByRole("radio", { name: "選んだ人だけ" }).click();
+  const staffSearch = dialog.getByLabel("対象のスタッフを探す");
+  log("スタッフが多いと名前で探せる", await staffSearch.isVisible());
+  await staffSearch.fill("山田花");
+  log("空白を除いて名前で絞れる", (await dialog.getByTestId("allowance-staff").getByRole("checkbox").count()) === 1);
+  await staffSearch.fill("");
+  await dialog.getByTestId("allowance-staff").getByRole("checkbox").first().check();
+  await admin.setViewportSize({ width: 390, height: 844 });
+  await dialog.getByTestId("allowance-staff").scrollIntoViewIfNeeded();
+  await admin.mouse.move(0, 0);
+  await admin.waitForTimeout(400);
+  await admin.screenshot({ path: "/tmp/claude-0/-home-user-TeeRA/080a6f73-edd8-511c-aeae-9c93d46ffc7b/scratchpad/sinv-items-scope-mobile.png" });
+  await admin.setViewportSize({ width: 1280, height: 720 });
   await admin.waitForTimeout(400);
   await admin.screenshot({ path: "/tmp/claude-0/-home-user-TeeRA/080a6f73-edd8-511c-aeae-9c93d46ffc7b/scratchpad/sinv-items-settings-form.png" });
   await dialog.getByRole("button", { name: "閉じる" }).click();
