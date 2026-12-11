@@ -351,6 +351,9 @@ export async function saveStaffInvoice(params: {
     withholding: membership.contractorWithholding,
     taxExclusive: membership.contractorTaxExclusive,
   });
+  if (params.submit && totals.total < 0) {
+    throw new StaffInvoiceError("請求金額がマイナスになっています。引く項目の金額を確かめてください。");
+  }
 
   const data = {
     workLines,

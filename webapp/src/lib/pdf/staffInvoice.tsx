@@ -134,7 +134,7 @@ export function StaffInvoiceDocument({ data }: { data: StaffInvoicePdfData }) {
               <Text style={styles.sumValue}>−{yen(data.withholdingAmount)}</Text>
             </View>
           ) : null}
-          {data.expensesTotal > 0 ? (
+          {data.expensesTotal !== 0 ? (
             <View style={styles.sumRow}>
               <Text style={styles.sumLabel}>その他の項目</Text>
               <Text style={styles.sumValue}>{yen(data.expensesTotal)}</Text>

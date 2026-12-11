@@ -72,7 +72,8 @@ export function StaffInvoiceEditor({
   const [pending, startTransition] = useTransition();
   const [expenses, setExpenses] = useState<StaffInvoiceExpense[]>(invoice.expenses);
   // 「その他の項目」の入力ポップアップ（index=null は新しく足す）
-  const [itemForm, setItemForm] = useState<{ index: number | null; label: string; quantity: string; unitPrice: string } | null>(null);
+  // minus：請求から引くもの（家賃控除など）。単価はマイナスで持つ
+  const [itemForm, setItemForm] = useState<{ index: number | null; label: string; quantity: string; unitPrice: string; minus: boolean } | null>(null);
   const [note, setNote] = useState(invoice.note);
   const [issuerName, setIssuerName] = useState(invoice.issuerName);
   const [issuerAddress, setIssuerAddress] = useState(invoice.issuerAddress);
@@ -276,16 +277,18 @@ export function StaffInvoiceEditor({
               <button
                 type="button"
                 disabled={!editable}
-                onClick={() => setItemForm({ index: i, label: e.label, quantity: String(e.quantity), unitPrice: String(e.unitPrice) })}
+                onClick={() =>
+                  setItemForm({ index: i, label: e.label, quantity: String(e.quantity), unitPrice: String(Math.abs(e.unitPrice)), minus: e.unitPrice < 0 })
+                }
                 className="flex w-full items-center justify-between gap-3 py-2 text-left disabled:cursor-default"
               >
                 <span className="min-w-0">
                   {e.label}
                   <span className="ml-2 text-xs text-muted">
-                    {e.quantity} × {yen(e.unitPrice)}
+                    {e.unitPrice < 0 ? "請求から引く" : `${e.quantity} × ${yen(e.unitPrice)}`}
                   </span>
                 </span>
-                <span className="shrink-0 font-medium">{yen(e.amount)}</span>
+                <span className={`shrink-0 font-medium ${e.amount < 0 ? "text-red-700" : ""}`}>{yen(e.amount)}</span>
               </button>
             </li>
           ))}
@@ -293,14 +296,14 @@ export function StaffInvoiceEditor({
         {editable && expenses.length < 20 ? (
           <button
             type="button"
-            onClick={() => setItemForm({ index: null, label: "", quantity: "1", unitPrice: "" })}
+            onClick={() => setItemForm({ index: null, label: "", quantity: "1", unitPrice: "", minus: false })}
             className="mt-2 rounded-lg border border-dashed border-primary/50 px-3 py-1.5 text-xs font-semibold text-primary"
           >
             ＋その他の項目を足す
           </button>
         ) : null}
         <p className="mt-2 text-xs text-muted">
-          交通費などの実費の精算として、消費税・源泉徴収はかけずに計算します。手当など報酬にあたるものは、会社に相談してください。
+          交通費などの実費の精算や、家賃控除など請求から引くものは、消費税・源泉徴収はかけずに計算します。手当など報酬にあたるものは、会社に相談してください。
         </p>
       </section>
 
@@ -322,7 +325,7 @@ export function StaffInvoiceEditor({
               <dd>−{yen(totals.withholdingAmount)}</dd>
             </div>
           ) : null}
-          {totals.expensesTotal > 0 ? (
+          {totals.expensesTotal !== 0 ? (
             <div className="flex justify-between">
               <dt className="text-muted">その他の項目</dt>
               <dd>{yen(totals.expensesTotal)}</dd>
@@ -419,17 +422,34 @@ export function StaffInvoiceEditor({
               </button>
             </div>
             <div className="flex flex-col gap-2">
+              <div className="grid grid-cols-2 gap-1 rounded-lg bg-background p-1 text-sm" role="radiogroup" aria-label="足すか引くか">
+                {[
+                  { minus: false, label: "請求に足す" },
+                  { minus: true, label: "請求から引く" },
+                ].map((o) => (
+                  <button
+                    key={o.label}
+                    type="button"
+                    role="radio"
+                    aria-checked={itemForm.minus === o.minus}
+                    onClick={() => setItemForm({ ...itemForm, minus: o.minus, quantity: o.minus ? "1" : itemForm.quantity })}
+                    className={`rounded-md px-2 py-1.5 font-semibold ${itemForm.minus === o.minus ? "bg-white text-primary shadow-sm" : "text-muted"}`}
+                  >
+                    {o.label}
+                  </button>
+                ))}
+              </div>
               <label className="text-xs text-muted">
                 項目名
                 <input
                   className={input}
-                  placeholder="例：交通費（10/5 電車）・備品代など"
+                  placeholder={itemForm.minus ? "例：家賃控除（12月分）" : "例：交通費（10/5 電車）・備品代など"}
                   value={itemForm.label}
                   onChange={(e) => setItemForm({ ...itemForm, label: e.target.value })}
                 />
               </label>
-              <div className="grid grid-cols-2 gap-2">
-                <label className="text-xs text-muted">
+              <div className={itemForm.minus ? "" : "grid grid-cols-2 gap-2"}>
+                <label className={`text-xs text-muted ${itemForm.minus ? "hidden" : ""}`}>
                   数量
                   <input
                     className={`${input} text-right`}
@@ -439,7 +459,7 @@ export function StaffInvoiceEditor({
                   />
                 </label>
                 <label className="text-xs text-muted">
-                  単価（円）
+                  {itemForm.minus ? "引く金額（円）" : "単価（円）"}
                   <input
                     className={`${input} text-right`}
                     inputMode="numeric"
@@ -449,7 +469,10 @@ export function StaffInvoiceEditor({
                 </label>
               </div>
               <p className="text-right text-sm">
-                金額 <span className="font-semibold text-primary">{yen(Math.round((Number(itemForm.quantity) || 0) * (Number(itemForm.unitPrice) || 0)))}</span>
+                金額{" "}
+                <span className={`font-semibold ${itemForm.minus ? "text-red-700" : "text-primary"}`}>
+                  {yen((itemForm.minus ? -1 : 1) * Math.round((Number(itemForm.quantity) || 0) * (Number(itemForm.unitPrice) || 0)))}
+                </span>
               </p>
             </div>
             <div className="mt-4 flex items-center justify-between gap-2">
@@ -469,9 +492,9 @@ export function StaffInvoiceEditor({
               )}
               <button
                 type="button"
-                disabled={sanitizeExpenses([{ label: itemForm.label, quantity: Number(itemForm.quantity), unitPrice: Number(itemForm.unitPrice) }]).length === 0}
+                disabled={sanitizeExpenses([{ label: itemForm.label, quantity: Number(itemForm.quantity), unitPrice: (itemForm.minus ? -1 : 1) * Number(itemForm.unitPrice) }]).length === 0}
                 onClick={() => {
-                  const [item] = sanitizeExpenses([{ label: itemForm.label, quantity: Number(itemForm.quantity), unitPrice: Number(itemForm.unitPrice) }]);
+                  const [item] = sanitizeExpenses([{ label: itemForm.label, quantity: Number(itemForm.quantity), unitPrice: (itemForm.minus ? -1 : 1) * Number(itemForm.unitPrice) }]);
                   if (!item) return;
                   setExpenses(itemForm.index === null ? [...expenses, item] : expenses.map((x, j) => (j === itemForm.index ? item : x)));
                   setItemForm(null);

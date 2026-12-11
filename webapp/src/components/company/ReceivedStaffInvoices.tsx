@@ -341,10 +341,10 @@ export function ReceivedStaffInvoiceView({ invoice }: { invoice: ReceivedInvoice
               <span>
                 {e.label}
                 <span className="ml-2 text-xs text-muted">
-                  {e.quantity} × {yen(e.unitPrice)}（その他の項目）
+                  {e.unitPrice < 0 ? "（請求から引く）" : `${e.quantity} × ${yen(e.unitPrice)}（その他の項目）`}
                 </span>
               </span>
-              <span className="shrink-0">{yen(e.amount)}</span>
+              <span className={`shrink-0 ${e.amount < 0 ? "text-red-700" : ""}`}>{yen(e.amount)}</span>
             </li>
           ))}
         </ul>
@@ -365,7 +365,7 @@ export function ReceivedStaffInvoiceView({ invoice }: { invoice: ReceivedInvoice
               <dd>−{yen(invoice.withholdingAmount)}</dd>
             </div>
           ) : null}
-          {invoice.expensesTotal > 0 ? (
+          {invoice.expensesTotal !== 0 ? (
             <div className="flex justify-between">
               <dt className="text-muted">その他の項目</dt>
               <dd>{yen(invoice.expensesTotal)}</dd>

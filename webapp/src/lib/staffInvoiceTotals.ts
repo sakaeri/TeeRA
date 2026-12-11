@@ -1,6 +1,7 @@
 // 業務委託のスタッフの請求書の金額計算（画面でもサーバーでも同じ計算にするため、server-onlyにしない）
 
-// 「その他の項目」1行（項目名・数量・単価。金額＝数量×単価）。数量・単価の無い古い行は「1×金額」として読む
+// 「その他の項目」1行（項目名・数量・単価。金額＝数量×単価）。数量・単価の無い古い行は「1×金額」として読む。
+// 単価がマイナスの行は「請求から引くもの」（家賃控除など）
 export type StaffInvoiceExpense = { label: string; quantity: number; unitPrice: number; amount: number };
 
 const MAX_EXPENSES = 20;
@@ -54,8 +55,8 @@ export function sanitizeExpenses(raw: unknown): StaffInvoiceExpense[] {
         Number.isFinite(e.unitPrice) &&
         e.quantity > 0 &&
         e.quantity <= 10_000 &&
-        e.unitPrice > 0 &&
-        e.amount <= 10_000_000,
+        e.unitPrice !== 0 &&
+        Math.abs(e.amount) <= 10_000_000,
     )
     .slice(0, MAX_EXPENSES);
 }
