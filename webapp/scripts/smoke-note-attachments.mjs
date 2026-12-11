@@ -158,6 +158,10 @@ try {
   psql(`update "NoteAttachment" set url='${PDF_DATA_URL}' where "staffNoteId"='${noteId}' and "contentType"='application/pdf';`);
   const imageId = psql(`select id from "NoteAttachment" where "staffNoteId"='${noteId}' and "contentType"='image/png';`);
   const pdfId = psql(`select id from "NoteAttachment" where "staffNoteId"='${noteId}' and "contentType"='application/pdf';`);
+  // 同じメモに画像をもう1枚（横にスライドして見られるか確かめる。確かめたら消す）
+  const image2Id = psql(
+    `insert into "NoteAttachment" (id, "staffNoteId", url, "fileName", "contentType", size, "createdAt") values (gen_random_uuid()::text, '${noteId}', '${PNG_DATA_URL}', '現場の写真2.png', 'image/png', 100, now() + interval '1 second') returning id;`,
+  );
   await admin.goto("http://localhost:3000/company/roster");
   await admin.locator("tbody tr", { hasText: "添付スタッフ" }).click();
   const panel2 = admin.locator("div.fixed.inset-0.z-30").first();
@@ -168,7 +172,18 @@ try {
   log("メモに画像が小さく表示される", true);
   await panel2.getByRole("button", { name: "現場の写真.pngを大きく表示" }).click();
   log("タップで大きく表示できる", await admin.getByRole("button", { name: "閉じる" }).last().isVisible());
+  const caption = admin.getByTestId("note-image-viewer-caption");
+  log("同じメモの画像は「1 / 2」と出る", (await caption.innerText()).startsWith("1 / 2"));
+  // 横にスライド（指で動かすのと同じく、横スクロールで次の画像へ）
+  await admin.getByTestId("note-image-viewer").locator("div.snap-x").evaluate((el) => el.scrollTo({ left: el.clientWidth }));
+  await admin.waitForTimeout(500);
+  log("横にスライドすると次の画像（2 / 2 現場の写真2.png）", (await caption.innerText()) === "2 / 2　現場の写真2.png");
+  await admin.screenshot({ path: "/tmp/claude-0/-home-user-TeeRA/080a6f73-edd8-511c-aeae-9c93d46ffc7b/scratchpad/note-image-viewer.png" });
+  await admin.getByRole("button", { name: "前の画像" }).click();
+  await admin.waitForTimeout(700);
+  log("‹で前の画像に戻れる（PC）", (await caption.innerText()).startsWith("1 / 2"));
   await admin.getByRole("button", { name: "閉じる" }).last().click();
+  psql(`delete from "NoteAttachment" where id='${image2Id}';`);
   const pdfLink = panel2.locator(`a[href="/api/note-attachments/${pdfId}"]`);
   log("PDFは名前のリンクで出る", (await pdfLink.innerText()).includes("免許証の写し.pdf"));
 

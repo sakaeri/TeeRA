@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { upload } from "@vercel/blob/client";
 import { PdfLink } from "@/components/PdfLink";
 import {
@@ -114,9 +114,10 @@ export function NoteAttachmentPicker({
   );
 }
 
-// メモに付いている画像・PDF。画像は小さく並べ、タップで大きく表示。PDFはアプリ内の表示画面で開く。
+// メモに付いている画像・PDF。画像は小さく並べ、タップで大きく表示（同じメモの画像は横にスライドして見られる）。
+// PDFはアプリ内の表示画面で開く。
 export function NoteAttachmentList({ attachments }: { attachments: NoteAttachmentView[] }) {
-  const [openImage, setOpenImage] = useState<NoteAttachmentView | null>(null);
+  const [openIndex, setOpenIndex] = useState<number | null>(null);
   if (attachments.length === 0) return null;
   const images = attachments.filter((a) => !a.isPdf);
   const pdfs = attachments.filter((a) => a.isPdf);
@@ -125,13 +126,13 @@ export function NoteAttachmentList({ attachments }: { attachments: NoteAttachmen
     <div className="mt-2 flex flex-col gap-1.5">
       {images.length > 0 ? (
         <div className="flex flex-wrap gap-1.5">
-          {images.map((a) => (
+          {images.map((a, i) => (
             <button
               key={a.id}
               type="button"
               onClick={(e) => {
                 e.stopPropagation();
-                setOpenImage(a);
+                setOpenIndex(i);
               }}
               aria-label={`${a.fileName}を大きく表示`}
               className="h-16 w-16 overflow-hidden rounded-lg border border-border bg-background"
@@ -149,35 +150,117 @@ export function NoteAttachmentList({ attachments }: { attachments: NoteAttachmen
         </PdfLink>
       ))}
 
-      {openImage ? (
-        <div
-          className="fixed inset-0 z-50 flex flex-col items-center justify-center bg-black/80 p-4"
-          onClick={(e) => {
-            e.stopPropagation();
-            setOpenImage(null);
-          }}
-        >
+      {openIndex !== null ? <ImageViewer images={images} startIndex={openIndex} onClose={() => setOpenIndex(null)} /> : null}
+    </div>
+  );
+}
+
+// 画像を大きく表示する。横にスワイプ（PCは‹ ›・矢印キー）で同じメモの次の画像へ。背景か✕で閉じる
+function ImageViewer({ images, startIndex, onClose }: { images: NoteAttachmentView[]; startIndex: number; onClose: () => void }) {
+  const trackRef = useRef<HTMLDivElement>(null);
+  const [index, setIndex] = useState(startIndex);
+  const many = images.length > 1;
+
+  // 開いた時は、押した画像の位置から見せる
+  useEffect(() => {
+    const el = trackRef.current;
+    if (el) el.scrollLeft = startIndex * el.clientWidth;
+  }, [startIndex]);
+
+  const go = useCallback(
+    (next: number) => {
+      const el = trackRef.current;
+      if (!el) return;
+      const i = Math.max(0, Math.min(images.length - 1, next));
+      el.scrollTo({ left: i * el.clientWidth, behavior: "smooth" });
+    },
+    [images.length],
+  );
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") onClose();
+      else if (e.key === "ArrowRight") go(index + 1);
+      else if (e.key === "ArrowLeft") go(index - 1);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [go, index, onClose]);
+
+  const current = images[index] ?? images[0];
+  const close = (e: React.MouseEvent) => {
+    e.stopPropagation();
+    onClose();
+  };
+
+  return (
+    <div className="fixed inset-0 z-50 flex flex-col justify-center bg-black/80 py-4" onClick={close} data-testid="note-image-viewer">
+      <button
+        type="button"
+        aria-label="閉じる"
+        onClick={close}
+        className="absolute right-4 top-[calc(1rem+env(safe-area-inset-top)*1.5)] z-10 flex h-10 w-10 items-center justify-center rounded-full bg-white/90 text-lg text-primary"
+      >
+        ✕
+      </button>
+      {/* 1枚ずつ止まる横スクロール（スマホは指で横にスライド） */}
+      <div
+        ref={trackRef}
+        className="flex w-full snap-x snap-mandatory overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+        onScroll={(e) => {
+          const el = e.currentTarget;
+          const i = Math.round(el.scrollLeft / Math.max(el.clientWidth, 1));
+          if (i !== index) setIndex(i);
+        }}
+      >
+        {images.map((a) => (
+          <div key={a.id} className="flex w-full shrink-0 snap-center items-center justify-center px-4">
+            {/* eslint-disable-next-line @next/next/no-img-element -- 権限を確かめて返すAPIの画像なのでnext/imageの最適化は使わない */}
+            <img src={a.href} alt={a.fileName} className="max-h-[80vh] max-w-full rounded-lg object-contain" onClick={(e) => e.stopPropagation()} />
+          </div>
+        ))}
+      </div>
+      {many ? (
+        <>
           <button
             type="button"
-            aria-label="閉じる"
+            aria-label="前の画像"
+            disabled={index === 0}
             onClick={(e) => {
               e.stopPropagation();
-              setOpenImage(null);
+              go(index - 1);
             }}
-            className="absolute right-4 top-[calc(1rem+env(safe-area-inset-top)*1.5)] flex h-10 w-10 items-center justify-center rounded-full bg-white/90 text-lg text-primary"
+            className="absolute left-2 top-1/2 hidden h-10 w-10 -translate-y-1/2 items-center justify-center rounded-full bg-white/80 text-xl text-primary disabled:opacity-30 sm:flex"
           >
-            ✕
+            ‹
           </button>
-          {/* eslint-disable-next-line @next/next/no-img-element -- 同上 */}
-          <img
-            src={openImage.href}
-            alt={openImage.fileName}
-            className="max-h-[85vh] max-w-full rounded-lg object-contain"
-            onClick={(e) => e.stopPropagation()}
-          />
-          <p className="mt-2 max-w-full truncate text-xs text-white/80">{openImage.fileName}</p>
-        </div>
+          <button
+            type="button"
+            aria-label="次の画像"
+            disabled={index === images.length - 1}
+            onClick={(e) => {
+              e.stopPropagation();
+              go(index + 1);
+            }}
+            className="absolute right-2 top-1/2 hidden h-10 w-10 -translate-y-1/2 items-center justify-center rounded-full bg-white/80 text-xl text-primary disabled:opacity-30 sm:flex"
+          >
+            ›
+          </button>
+        </>
       ) : null}
+      <div className="mt-2 flex flex-col items-center gap-1.5 px-4">
+        {many ? (
+          <div className="flex gap-1.5" aria-hidden>
+            {images.map((a, i) => (
+              <span key={a.id} className={`h-1.5 w-1.5 rounded-full ${i === index ? "bg-white" : "bg-white/40"}`} />
+            ))}
+          </div>
+        ) : null}
+        <p className="max-w-full truncate text-xs text-white/80" data-testid="note-image-viewer-caption">
+          {many ? `${index + 1} / ${images.length}　` : ""}
+          {current.fileName}
+        </p>
+      </div>
     </div>
   );
 }
