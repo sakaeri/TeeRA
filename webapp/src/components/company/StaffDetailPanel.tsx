@@ -139,6 +139,7 @@ type StaffMonthDetail = {
     hireDate: string | null;
     balance: number;
     nextGrantDate: string | null;
+    grantSoon?: boolean;
     events: {
       id: string;
       type: "GRANT" | "USE" | "ADJUST" | "SKIP";
@@ -167,6 +168,8 @@ type StaffMonthDetail = {
     wageAmount: number;
     wageLabel: string;
     employmentTypeLabel: string;
+    // 業務委託の契約（有給休暇の対象外）
+    isContractor?: boolean;
     jobDescription: string;
     workplaceName: string;
     contractStartDate: string;
@@ -306,6 +309,8 @@ export function StaffDetailPanel({
   const [showUploadGuidance, setShowUploadGuidance] = useState(false);
   const [showContractHistory, setShowContractHistory] = useState(false);
   const [showPaidLeaveHistory, setShowPaidLeaveHistory] = useState(false);
+  // 有給休暇の欄を開いているか（スタッフごと。選んでいなければ、付与日が近い時だけ開く）
+  const [paidLeaveOpenBy, setPaidLeaveOpenBy] = useState<Record<string, boolean>>({});
   const [showIdDocumentHistory, setShowIdDocumentHistory] = useState(false);
   const [editingTeams, setEditingTeams] = useState(false);
   const [teamSelection, setTeamSelection] = useState<Set<string>>(new Set());
@@ -1011,16 +1016,43 @@ export function StaffDetailPanel({
                   initial={normalizeAllowedRequestDesire(data.allowedRequestDesire)}
                 />
 
-                <div className="rounded-lg border border-border p-3 text-sm">
-                  <p className="mb-2 font-semibold">有給休暇</p>
-                  <div className="flex items-end gap-3">
+                {(() => {
+                  // 有給休暇は雇用の契約の人のもの。業務委託の契約だけの人には出さない（記録が残っている人は見られるように残す）
+                  const pl = data.paidLeave;
+                  const hasRecord = pl.balance !== 0 || pl.events.length > 0 || Boolean(pl.hireDate) || Boolean(pl.nextGrantDate);
+                  const contractorOnly = data.contracts.length > 0 && data.contracts.every((c) => c.isContractor);
+                  if (contractorOnly && !hasRecord) return null;
+                  // ふだんは1行にたたむ。次の付与日が30日以内（過ぎている時も）なら開いておく
+                  const open = paidLeaveOpenBy[data.membershipId] ?? Boolean(pl.grantSoon);
+                  return (
+                    <div className="rounded-lg border border-border p-3 text-sm" data-testid="paid-leave-card">
+                      <button
+                        type="button"
+                        aria-expanded={open}
+                        onClick={() => setPaidLeaveOpenBy((m) => ({ ...m, [data.membershipId]: !open }))}
+                        className="flex w-full items-center justify-between gap-2 text-left"
+                      >
+                        <span className="min-w-0">
+                          <span className="font-semibold">有給休暇</span>
+                          <span className="ml-2 text-xs text-muted">
+                            残{pl.balance}日・次回付与 {pl.nextGrantDate ?? "未設定"}
+                          </span>
+                        </span>
+                        <span aria-hidden className={`shrink-0 text-muted transition-transform ${open ? "rotate-90" : ""}`}>
+                          ›
+                        </span>
+                      </button>
+                      {open ? (
+                        <>
+                  <div className="mt-3 flex items-end gap-3">
                     <label className="flex flex-col gap-1 text-xs">
                       入社日
                       <input
                         type="date"
                         value={hireDateInput}
                         onChange={(e) => setHireDateInput(e.target.value)}
-                        className="rounded-lg border border-border px-2 py-1.5 text-sm"
+                        className="w-40 rounded-lg border border-border bg-white px-2 py-1.5 text-sm"
+                        aria-label="入社日"
                       />
                     </label>
                     <button
@@ -1095,7 +1127,11 @@ export function StaffDetailPanel({
                       ) : null}
                     </div>
                   ) : null}
-                </div>
+                        </>
+                      ) : null}
+                    </div>
+                  );
+                })()}
 
                 <div className="rounded-lg border border-border p-3 text-sm">
                   <div className="flex items-center justify-between">

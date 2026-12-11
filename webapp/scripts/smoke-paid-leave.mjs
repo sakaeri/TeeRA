@@ -60,10 +60,26 @@ try {
 
   const staffUserId = psql(`select id from "User" where email='${staffEmail}';`);
 
+  // 有給休暇の欄は、ふだんは1行にたたんでいる（次の付与日が近い時は開いている）。閉じていたら開く
+  const card = () => admin.getByTestId("paid-leave-card");
+  const openPaidLeave = async () => {
+    const head = card().getByRole("button", { name: /有給休暇/ }).first();
+    if ((await head.getAttribute("aria-expanded")) === "false") await head.click();
+    await admin.waitForTimeout(200);
+  };
+
   // 有給休暇の管理UIは独立タブではなく「契約書管理」タブの中に統合されている
   await admin.goto(`http://localhost:3000/company/roster?staff=${staffUserId}`);
   await admin.click("text=契約書管理");
   await admin.waitForTimeout(300);
+  log(
+    "契約が無い人は有給休暇の欄が1行にたたまれて出る（残0日・次回付与 未設定）",
+    (await card().getByRole("button", { name: /有給休暇/ }).first().getAttribute("aria-expanded")) === "false" &&
+      (await card().innerText()).includes("残0日・次回付与 未設定") &&
+      (await admin.locator("input[type=date]").count()) === 0,
+  );
+  await card().screenshot({ path: "/tmp/claude-0/-home-user-TeeRA/080a6f73-edd8-511c-aeae-9c93d46ffc7b/scratchpad/paid-leave-collapsed.png" });
+  await openPaidLeave();
 
   // 入社日を設定すると、次回付与予定日が「入社から6ヶ月後」に自動セットされる
   // （まだ一度も付与していないため）
@@ -73,8 +89,10 @@ try {
   await admin.reload();
   await admin.click("text=契約書管理");
   await admin.waitForTimeout(300);
+  await openPaidLeave();
   const hireDateAfterReload = await admin.locator('input[type=date]').first().inputValue();
   log("入社日が保存される", hireDateAfterReload === "2020-04-01");
+  await card().screenshot({ path: "/tmp/claude-0/-home-user-TeeRA/080a6f73-edd8-511c-aeae-9c93d46ffc7b/scratchpad/paid-leave-open.png" });
   let body = await admin.textContent("body");
   log("次回付与予定日が入社から6ヶ月後に自動セットされる", body.includes("次回付与予定日: 2020-10-01"));
 
@@ -117,6 +135,7 @@ try {
   await admin.goto(`http://localhost:3000/company/roster?staff=${staffUserId}`);
   await admin.click("text=契約書管理");
   await admin.waitForTimeout(300);
+  await openPaidLeave();
   body = await admin.textContent("body");
   log("スタッフ詳細でも残日数7日に反映される", body.includes("残日数: 7日"));
   await admin.getByRole("button", { name: /付与・使用履歴/ }).click();
@@ -170,13 +189,31 @@ try {
   await admin.goto(`http://localhost:3000/company/roster?staff=${staffUserId}`);
   await admin.click("text=契約書管理");
   await admin.waitForTimeout(300);
+  await openPaidLeave();
   body = await admin.textContent("body");
   log("見送り後は次回予定日がクリアされる（未設定）", body.includes("次回付与予定日: 未設定"));
   await admin.getByRole("button", { name: /付与・使用履歴/ }).click();
   body = await admin.textContent("body");
   log("見送り履歴が記録される", /見送り/.test(body));
 
-  console.log("PAID LEAVE SMOKE TEST PASSED");
+  // 業務委託の契約だけで、有給の記録が無い人には有給休暇の欄を出さない
+  const companyId = psql(`select "companyId" from "CompanyMembership" where "userId"='${staffUserId}';`);
+  const cUser = psql(`insert into "User" (id, email, name, "updatedAt") values (gen_random_uuid()::text, 'pl-contractor-${Date.now()}@example.com', '委託のみ', now()) returning id;`).split("\n")[0];
+  psql(`insert into "CompanyMembership" (id, "userId", "companyId", role) values (gen_random_uuid()::text, '${cUser}', '${companyId}', 'STAFF');`);
+  const tpl = psql(
+    `insert into "ContractTemplate" (id, "companyId", title, "employmentType", "workplaceType", "jobDescription", "scheduleType", "wageType", "wageAmount", "contractPeriodType", "contractStartDate", status, "updatedAt") values (gen_random_uuid()::text, '${companyId}', '業務委託契約', 'CONTRACTOR', 'INHOUSE', 'キャディ', 'SHIFT', 'DAILY', 11000, 'INDEFINITE', '2026-01-01', 'LOCKED', now()) returning id;`,
+  ).split("\n")[0];
+  const cContract = psql(
+    `insert into "StaffContract" (id, "templateId", "staffUserId", "wageAmountSnapshot", "contractStartDate", status, "consentedAt", "updatedAt") values (gen_random_uuid()::text, '${tpl}', '${cUser}', 11000, '2026-01-01', 'ACTIVE', now(), now()) returning id;`,
+  ).split("\n")[0];
+  psql(`insert into "StaffContractWageVersion" (id, "staffContractId", "wageAmount", "effectiveFrom") values (gen_random_uuid()::text, '${cContract}', 11000, '2026-01-01');`);
+  await admin.goto(`http://localhost:3000/company/roster?staff=${cUser}`);
+  await admin.click("text=契約書管理");
+  await admin.getByText("業務委託").first().waitFor();
+  log("業務委託の契約だけの人には有給休暇の欄が出ない", (await card().count()) === 0);
+  await admin.screenshot({ path: "/tmp/claude-0/-home-user-TeeRA/080a6f73-edd8-511c-aeae-9c93d46ffc7b/scratchpad/paid-leave-contractor.png", fullPage: true });
+
+  console.log(process.exitCode ? "PAID LEAVE SMOKE TEST FAILED" : "PAID LEAVE SMOKE TEST PASSED");
 } catch (err) {
   console.error("PAID LEAVE SMOKE TEST FAILED", err);
   process.exitCode = 1;

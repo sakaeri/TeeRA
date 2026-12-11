@@ -415,6 +415,8 @@ export async function getStaffMonthDetail(params: {
       hireDate: paidLeave.hireDate?.toISOString().slice(0, 10) ?? null,
       balance: paidLeave.balance,
       nextGrantDate: paidLeave.nextGrantDate?.toISOString().slice(0, 10) ?? null,
+      // 次の付与日が30日以内（過ぎている時も）。スタッフ詳細の有給休暇の欄を開いておく
+      grantSoon: paidLeave.nextGrantDate ? paidLeave.nextGrantDate.getTime() - today.getTime() < 30 * 86400_000 : false,
       events: paidLeave.events.map((e) => ({
         id: e.id,
         type: e.type,
@@ -453,6 +455,7 @@ export async function getStaffMonthDetail(params: {
         wageAmount: currentWage.wageAmount,
         wageLabel: `${WAGE_TYPE_LABEL[c.template.wageType]}${currentWage.wageAmount}円`,
         employmentTypeLabel: EMPLOYMENT_TYPE_LABEL[c.template.employmentType] ?? c.template.employmentType,
+        isContractor: c.template.employmentType === "CONTRACTOR",
         jobDescription: c.template.jobDescription,
         workplaceName:
           c.template.workplaceType === "CLIENT"
