@@ -169,7 +169,7 @@ export type ReceivedInvoiceDetail = {
   periodRangeLabel: string | null;
   lines: { shiftId: string; label: string; isDaily: boolean; isAllowance?: boolean; hours: number; rate: number; amount: number }[];
   showWorkplace: boolean;
-  expenses: { label: string; quantity: number; unitPrice: number; amount: number }[];
+  expenses: { label: string; quantity: number; unitPrice: number; amount: number; allowanceId?: string }[];
   note: string | null;
   issuerName: string | null;
   issuerAddress: string | null;
@@ -341,8 +341,13 @@ export function ReceivedStaffInvoiceView({ invoice }: { invoice: ReceivedInvoice
               <span>
                 {e.label}
                 <span className="ml-2 text-xs text-muted">
-                  {e.unitPrice < 0 ? "（請求から引く）" : `${e.quantity} × ${yen(e.unitPrice)}（その他の項目）`}
+                  {e.unitPrice < 0
+                    ? e.quantity !== 1
+                      ? `${e.quantity} × ${yen(-e.unitPrice)}（請求から引く）`
+                      : "（請求から引く）"
+                    : `${e.quantity} × ${yen(e.unitPrice)}（その他の項目）`}
                 </span>
+                {e.allowanceId ? <span className="ml-1 rounded bg-sky-50 px-1 text-[10px] text-sky-700">設定の項目</span> : null}
               </span>
               <span className={`shrink-0 ${e.amount < 0 ? "text-red-700" : ""}`}>{yen(e.amount)}</span>
             </li>

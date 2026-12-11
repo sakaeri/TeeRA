@@ -75,7 +75,7 @@ export default async function SettingsPage({ searchParams }: PageProps<"/company
       <SettingsView
         initialTab={initialTab}
         canDeleteCompany={isCompanyAdmin ? await ownCompanyDeletable(membership.companyId, userId) : false}
-        allowances={isCompanyAdmin ? await listAllowances(membership.companyId, { includeArchived: true }) : []}
+        allowances={isCompanyAdmin ? await listAllowances(membership.companyId, { includeArchived: true, allUsages: true }) : []}
         allowanceTargets={{
           workplaces: clients.map((c) => ({ key: c.id, name: c.clientCompany?.name ?? c.proxyName ?? "(名称未設定)" })),
           staff: staff.map((st) => ({ userId: st.userId, name: st.name ?? "(名前未設定)" })),

@@ -8,6 +8,8 @@ import { createAllowanceAction, setAllowanceArchivedAction, updateAllowanceActio
 export type AllowanceRow = {
   id: string;
   name: string;
+  // SHIFT＝勤務に付ける／INVOICE＝業務委託スタッフが請求書で選ぶ
+  usage?: "SHIFT" | "INVOICE";
   amountType: "FIXED" | "VARIABLE";
   staffAmount: number | null;
   // 給料から引くもの（食堂の利用など）
@@ -32,6 +34,10 @@ const yen = (n: number) => `${n.toLocaleString()}円`;
 
 export function allowanceSummary(a: AllowanceRow) {
   const amount = a.amountType === "VARIABLE" ? "金額は毎回入れる" : yen(a.staffAmount ?? 0);
+  if (a.usage === "INVOICE") {
+    const price = a.amountType === "VARIABLE" ? "金額はスタッフが入れる" : `1つ${yen(a.staffAmount ?? 0)}`;
+    return `${a.isDeduction ? "請求から引く" : "請求に足す"}・${price}・スタッフが数量を入れる`;
+  }
   if (a.isDeduction) {
     const clientBill = a.billToClient
       ? a.amountType === "FIXED" && a.clientAmount != null && a.clientAmount !== a.staffAmount
@@ -63,6 +69,7 @@ function allowanceScopeSummary(a: AllowanceRow, targets: AllowanceTargets) {
 }
 
 type FormState = {
+  usage: "SHIFT" | "INVOICE";
   isDeduction: boolean;
   name: string;
   amountType: "FIXED" | "VARIABLE";
@@ -78,6 +85,7 @@ type FormState = {
 };
 
 const EMPTY: FormState = {
+  usage: "SHIFT",
   isDeduction: false,
   name: "",
   amountType: "FIXED",
@@ -108,6 +116,7 @@ export function AllowancesSettings({ allowances, targets }: { allowances: Allowa
     setForm(
       a
         ? {
+            usage: a.usage ?? "SHIFT",
             isDeduction: Boolean(a.isDeduction),
             name: a.name,
             amountType: a.amountType,
@@ -126,7 +135,9 @@ export function AllowancesSettings({ allowances, targets }: { allowances: Allowa
 
   function save() {
     setError(null);
+    const invoice = form.usage === "INVOICE";
     const input = {
+      usage: form.usage,
       isDeduction: form.isDeduction,
       name: form.name,
       amountType: form.amountType,
@@ -134,10 +145,10 @@ export function AllowancesSettings({ allowances, targets }: { allowances: Allowa
       billToClient: form.billToClient,
       clientAmount: form.amountType === "FIXED" && form.billToClient && form.clientAmount ? Number(form.clientAmount) : null,
       staffCanReport: form.staffCanReport,
-      workplaceKeys: form.workplaceAll ? [] : form.workplaceKeys,
+      workplaceKeys: form.workplaceAll || invoice ? [] : form.workplaceKeys,
       staffUserIds: form.staffAll ? [] : form.staffUserIds,
     };
-    if (!form.workplaceAll && form.workplaceKeys.length === 0) {
+    if (!invoice && !form.workplaceAll && form.workplaceKeys.length === 0) {
       setError("使う勤務先を選んでください");
       return;
     }
@@ -170,6 +181,8 @@ export function AllowancesSettings({ allowances, targets }: { allowances: Allowa
           手当・給料から引くもの
           <InfoPopupButton title="手当・給料から引くもの">
             帯同手当・チップなど勤務に上乗せするもの（給料明細・スタッフの請求書に入ります）と、従業員食堂の利用など給料から引くもの（給料明細の控除に「回数×金額」で入ります）。どちらも勤務ごとに付けます。
+            <br />
+            「スタッフの請求書で選ぶ」にしたもの（SNS投稿・家賃控除など）は勤務には付けず、業務委託のスタッフが請求書の「その他の項目」で選んで数量を入れます。
           </InfoPopupButton>
         </h2>
         <button
@@ -187,7 +200,11 @@ export function AllowancesSettings({ allowances, targets }: { allowances: Allowa
             <span className="min-w-0">
               <span className="block font-semibold">
                 {a.name}
-                {a.isDeduction ? <span className="ml-1 rounded bg-rose-50 px-1 text-[10px] font-normal text-rose-700">給料から引く</span> : null}
+                {a.usage === "INVOICE" ? (
+                  <span className="ml-1 rounded bg-sky-50 px-1 text-[10px] font-normal text-sky-700">スタッフの請求書で選ぶ</span>
+                ) : a.isDeduction ? (
+                  <span className="ml-1 rounded bg-rose-50 px-1 text-[10px] font-normal text-rose-700">給料から引く</span>
+                ) : null}
               </span>
               <span className="block text-xs text-muted">{allowanceSummary(a)}</span>
               {allowanceScopeSummary(a, targets) ? (
@@ -237,7 +254,7 @@ export function AllowancesSettings({ allowances, targets }: { allowances: Allowa
           >
             <div className="mb-3 flex items-center justify-between">
               <h4 className="font-serif-jp text-base font-bold text-primary">
-                {editing === "new" ? "追加" : form.isDeduction ? "給料から引くものを変更" : "手当を変更"}
+                {editing === "new" ? "追加" : form.usage === "INVOICE" ? "請求書の項目を変更" : form.isDeduction ? "給料から引くものを変更" : "手当を変更"}
               </h4>
               <button type="button" onClick={() => setEditing(null)} aria-label="閉じる" className="text-muted hover:text-primary">
                 ✕
@@ -245,11 +262,36 @@ export function AllowancesSettings({ allowances, targets }: { allowances: Allowa
             </div>
             <div className="flex flex-col gap-3 text-sm">
               <div className="flex flex-col gap-1 text-xs">
+                <span className="text-muted">使う所</span>
+                <div role="radiogroup" aria-label="使う所" className="grid grid-cols-2 gap-1.5">
+                  {[
+                    { value: "SHIFT" as const, label: "勤務に付ける" },
+                    { value: "INVOICE" as const, label: "スタッフの請求書で選ぶ" },
+                  ].map((o) => (
+                    <button
+                      key={o.value}
+                      type="button"
+                      role="radio"
+                      aria-checked={form.usage === o.value}
+                      onClick={() => setForm({ ...form, usage: o.value })}
+                      className={`rounded-lg border px-2 py-1.5 font-semibold ${
+                        form.usage === o.value ? "border-primary bg-primary text-primary-foreground" : "border-border bg-white"
+                      }`}
+                    >
+                      {o.label}
+                    </button>
+                  ))}
+                </div>
+                {form.usage === "INVOICE" ? (
+                  <span className="text-muted">業務委託のスタッフが、請求書の「その他の項目」で選んで数量を入れます（SNS投稿・家賃控除など）。</span>
+                ) : null}
+              </div>
+              <div className="flex flex-col gap-1 text-xs">
                 <span className="text-muted">種類</span>
                 <div role="radiogroup" aria-label="種類" className="grid grid-cols-2 gap-1.5">
                   {[
-                    { value: false, label: "手当（給料に足す）" },
-                    { value: true, label: "給料から引く" },
+                    { value: false, label: form.usage === "INVOICE" ? "請求に足す" : "手当（給料に足す）" },
+                    { value: true, label: form.usage === "INVOICE" ? "請求から引く" : "給料から引く" },
                   ].map((o) => (
                     <button
                       key={String(o.value)}
@@ -265,7 +307,7 @@ export function AllowancesSettings({ allowances, targets }: { allowances: Allowa
                     </button>
                   ))}
                 </div>
-                {form.isDeduction ? <span className="text-muted">付けた回数だけ、給料明細の控除に入ります。</span> : null}
+                {form.isDeduction && form.usage === "SHIFT" ? <span className="text-muted">付けた回数だけ、給料明細の控除に入ります。</span> : null}
               </div>
               <label className="flex flex-col gap-1 text-xs">
                 <span className="text-muted">名前</span>
@@ -273,7 +315,9 @@ export function AllowancesSettings({ allowances, targets }: { allowances: Allowa
                   type="text"
                   value={form.name}
                   onChange={(e) => setForm({ ...form, name: e.target.value })}
-                  placeholder={form.isDeduction ? "例：食堂利用" : "例：帯同手当、チップ"}
+                  placeholder={
+                    form.usage === "INVOICE" ? (form.isDeduction ? "例：家賃控除" : "例：SNS投稿") : form.isDeduction ? "例：食堂利用" : "例：帯同手当、チップ"
+                  }
                   className="rounded-lg border border-border px-3 py-1.5 text-sm"
                   aria-label="手当の名前"
                 />
@@ -283,7 +327,7 @@ export function AllowancesSettings({ allowances, targets }: { allowances: Allowa
                 <div className="grid grid-cols-2 gap-1.5">
                   {[
                     { value: "FIXED" as const, label: "決まった金額" },
-                    { value: "VARIABLE" as const, label: "毎回入れる" },
+                    { value: "VARIABLE" as const, label: form.usage === "INVOICE" ? "スタッフが入れる" : "毎回入れる" },
                   ].map((o) => (
                     <button
                       key={o.value}
@@ -303,14 +347,18 @@ export function AllowancesSettings({ allowances, targets }: { allowances: Allowa
                     min="1"
                     value={form.staffAmount}
                     onChange={(e) => setForm({ ...form, staffAmount: e.target.value })}
-                    placeholder="1回の金額（円）"
+                    placeholder={form.usage === "INVOICE" ? "1つの金額（円）" : "1回の金額（円）"}
                     className="mt-1 rounded-lg border border-border px-3 py-1.5 text-sm"
                     aria-label="1回の金額"
                   />
                 ) : (
-                  <span className="mt-1 text-muted">付ける時に、その日の金額を入れます（チップなど）。</span>
+                  <span className="mt-1 text-muted">
+                    {form.usage === "INVOICE" ? "スタッフが請求書で金額を入れます。" : "付ける時に、その日の金額を入れます（チップなど）。"}
+                  </span>
                 )}
               </div>
+              {form.usage === "SHIFT" ? (
+              <>
               <div className="flex flex-col gap-1 text-xs">
                 <label className="flex items-start gap-2">
                   <input
@@ -366,6 +414,8 @@ export function AllowancesSettings({ allowances, targets }: { allowances: Allowa
                   options={[{ id: INHOUSE, name: "自社" }, ...targets.workplaces.map((w) => ({ id: w.key, name: w.name }))]}
                   onChange={(all, selected) => setForm({ ...form, workplaceAll: all, workplaceKeys: selected })}
                 />
+              ) : null}
+              </>
               ) : null}
               {targets.staff.length > 0 ? (
                 <ScopePicker

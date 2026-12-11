@@ -1,8 +1,8 @@
 // 業務委託のスタッフの請求書の金額計算（画面でもサーバーでも同じ計算にするため、server-onlyにしない）
 
 // 「その他の項目」1行（項目名・数量・単価。金額＝数量×単価）。数量・単価の無い古い行は「1×金額」として読む。
-// 単価がマイナスの行は「請求から引くもの」（家賃控除など）
-export type StaffInvoiceExpense = { label: string; quantity: number; unitPrice: number; amount: number };
+// 単価がマイナスの行は「請求から引くもの」（家賃控除など）。allowanceId がある行は、会社が決めた項目（設定＞手当の「スタッフの請求書で選ぶ」）
+export type StaffInvoiceExpense = { label: string; quantity: number; unitPrice: number; amount: number; allowanceId?: string };
 
 const MAX_EXPENSES = 20;
 
@@ -40,13 +40,14 @@ export function sanitizeExpenses(raw: unknown): StaffInvoiceExpense[] {
   if (!Array.isArray(raw)) return [];
   return raw
     .map((e) => {
-      const r = (e ?? {}) as { label?: unknown; quantity?: unknown; unitPrice?: unknown; amount?: unknown };
+      const r = (e ?? {}) as { label?: unknown; quantity?: unknown; unitPrice?: unknown; amount?: unknown; allowanceId?: unknown };
       const label = String(r.label ?? "").trim().slice(0, 60);
       const hasBreakdown = r.unitPrice !== undefined && r.unitPrice !== null;
       // 数量は小数第2位まで（例：1.5時間）。単価は円単位
       const quantity = hasBreakdown ? Math.round(Number(r.quantity ?? 1) * 100) / 100 : 1;
       const unitPrice = Math.round(Number(hasBreakdown ? r.unitPrice : r.amount ?? 0));
-      return { label, quantity, unitPrice, amount: Math.round(quantity * unitPrice) };
+      const allowanceId = typeof r.allowanceId === "string" && r.allowanceId ? r.allowanceId.slice(0, 40) : undefined;
+      return { label, quantity, unitPrice, amount: Math.round(quantity * unitPrice), ...(allowanceId ? { allowanceId } : {}) };
     })
     .filter(
       (e) =>
