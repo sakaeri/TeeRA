@@ -7,8 +7,12 @@ import { allowanceAppliesTo, INHOUSE_WORKPLACE_KEY, stringIds } from "@/lib/allo
 // ・依頼主への請求書：「請求する」にした手当だけが行になる（依頼主に請求する金額）
 // 付けた時点の金額を勤務ごとに持つので、あとで手当の金額を変えても付けた分は変わらない。
 
+export type AllowanceUsage = "SHIFT" | "INVOICE";
+
 export type AllowanceInput = {
   name: string;
+  // 使う所（SHIFT＝勤務に付ける／INVOICE＝スタッフの請求書で選ぶ）。無ければSHIFT
+  usage?: AllowanceUsage;
   amountType: "FIXED" | "VARIABLE";
   staffAmount: number | null;
   // 給料から引くもの（食堂の利用など）
@@ -24,6 +28,7 @@ export type AllowanceInput = {
 export type AllowanceView = {
   id: string;
   name: string;
+  usage: AllowanceUsage;
   amountType: "FIXED" | "VARIABLE";
   staffAmount: number | null;
   isDeduction: boolean;
@@ -40,6 +45,7 @@ export class AllowanceError extends Error {}
 function toView(a: {
   id: string;
   name: string;
+  usage: string;
   amountType: string;
   staffAmount: number | null;
   isDeduction: boolean;
@@ -53,6 +59,7 @@ function toView(a: {
   return {
     id: a.id,
     name: a.name,
+    usage: a.usage === "INVOICE" ? "INVOICE" : "SHIFT",
     amountType: a.amountType === "VARIABLE" ? "VARIABLE" : "FIXED",
     staffAmount: a.staffAmount,
     isDeduction: a.isDeduction,
@@ -65,9 +72,10 @@ function toView(a: {
   };
 }
 
-export async function listAllowances(companyId: string, opts: { includeArchived?: boolean } = {}) {
+// ふだんは勤務に付ける手当だけ（請求書で選ぶものは勤務に付けない）。設定画面は allUsages で全部
+export async function listAllowances(companyId: string, opts: { includeArchived?: boolean; allUsages?: boolean } = {}) {
   const rows = await prisma.allowance.findMany({
-    where: { companyId, ...(opts.includeArchived ? {} : { archivedAt: null }) },
+    where: { companyId, ...(opts.includeArchived ? {} : { archivedAt: null }), ...(opts.allUsages ? {} : { usage: "SHIFT" }) },
     orderBy: { createdAt: "asc" },
   });
   return rows.map(toView);
@@ -76,6 +84,7 @@ export async function listAllowances(companyId: string, opts: { includeArchived?
 function validate(input: AllowanceInput) {
   const name = input.name.trim().slice(0, 40);
   const isDeduction = Boolean(input.isDeduction);
+  const usage: AllowanceUsage = input.usage === "INVOICE" ? "INVOICE" : "SHIFT";
   if (!name) throw new AllowanceError(isDeduction ? "名前を入れてください" : "手当の名前を入れてください");
   const amountType = input.amountType === "VARIABLE" ? "VARIABLE" : "FIXED";
   const staffAmount = amountType === "FIXED" ? Math.round(Number(input.staffAmount)) : null;
@@ -83,25 +92,28 @@ function validate(input: AllowanceInput) {
     throw new AllowanceError("金額を入れてください");
   }
   // 引くもの（食堂の利用など）でbillToClientなら、依頼主の請求書からも引く（clientAmountは正の数で持ち、請求書でマイナスにする）
-  const billToClient = Boolean(input.billToClient);
+  // 請求書で選ぶものは勤務に付かないので、依頼主への請求・業務報告で選ぶかは使わない
+  const billToClient = usage === "SHIFT" && Boolean(input.billToClient);
   const clientAmount =
     amountType === "FIXED" && billToClient && input.clientAmount != null && Number(input.clientAmount) > 0
       ? Math.round(Number(input.clientAmount))
       : null;
   return {
     name,
+    usage,
     amountType,
     staffAmount,
     isDeduction,
     billToClient,
     clientAmount,
-    staffCanReport: Boolean(input.staffCanReport),
+    staffCanReport: usage === "SHIFT" && Boolean(input.staffCanReport),
   };
 }
 
 // 使う勤務先・対象のスタッフは、この会社の取引先・スタッフだけに絞る
 async function validScope(companyId: string, input: AllowanceInput) {
-  const keys = stringIds(input.workplaceKeys);
+  // 請求書で選ぶものは勤務先で絞らない（対象のスタッフだけ）
+  const keys = input.usage === "INVOICE" ? [] : stringIds(input.workplaceKeys);
   const staff = stringIds(input.staffUserIds);
   const [rels, members] = await Promise.all([
     keys.length
@@ -183,7 +195,7 @@ export async function setShiftAllowances(params: {
     where: { id: params.shiftId },
     select: { id: true, companyId: true, companyRelationshipId: true, staffUserId: true },
   });
-  const allowances = await prisma.allowance.findMany({ where: { companyId: shift.companyId } });
+  const allowances = await prisma.allowance.findMany({ where: { companyId: shift.companyId, usage: "SHIFT" } });
   const byId = new Map(allowances.map((a) => [a.id, a]));
   const existing = await prisma.shiftAllowance.findMany({ where: { shiftId: shift.id } });
   const existingById = new Map(existing.map((e) => [e.allowanceId, e]));
@@ -241,7 +253,7 @@ export async function setShiftAllowances(params: {
 // 業務内容をまとめる時に、まとめた勤務へ手当を付ける（もう付いている勤務はそのまま）
 export async function addAllowanceToShifts(params: { companyId: string; shiftIds: string[]; allowanceId: string; actorUserId: string }) {
   const a = await prisma.allowance.findFirstOrThrow({ where: { id: params.allowanceId, companyId: params.companyId } });
-  if (a.amountType !== "FIXED" || !a.staffAmount) throw new AllowanceError("決まった金額の手当を選んでください");
+  if (a.usage !== "SHIFT" || a.amountType !== "FIXED" || !a.staffAmount) throw new AllowanceError("決まった金額の手当を選んでください");
   const existing = new Set(
     (await prisma.shiftAllowance.findMany({ where: { shiftId: { in: params.shiftIds }, allowanceId: a.id }, select: { shiftId: true } })).map(
       (r) => r.shiftId,
@@ -275,7 +287,7 @@ export type StaffAllowanceOption = {
 export async function staffAllowanceContext(companyIds: string[], shiftIds: string[], staffUserId: string) {
   const [options, byShift] = await Promise.all([
     prisma.allowance.findMany({
-      where: { companyId: { in: companyIds }, archivedAt: null, staffCanReport: true },
+      where: { companyId: { in: companyIds }, archivedAt: null, staffCanReport: true, usage: "SHIFT" },
       orderBy: { createdAt: "asc" },
     }),
     listShiftAllowances(shiftIds),
@@ -300,4 +312,35 @@ export async function staffAllowanceContext(companyIds: string[], shiftIds: stri
   const optionsFor = (companyId: string, companyRelationshipId: string | null) =>
     (optionsByCompany.get(companyId) ?? []).filter((o) => allowanceAppliesTo(o, { companyRelationshipId }));
   return { optionsByCompany, optionsFor, byShift };
+}
+
+// 業務委託スタッフの請求書の「その他の項目」で選べる、会社が決めた項目（このスタッフに使えるもの）
+export type InvoiceItemOption = {
+  id: string;
+  name: string;
+  // 決まった単価（null＝スタッフが金額を入れる）
+  unitPrice: number | null;
+  // 請求から引くもの（家賃控除など）
+  isDeduction: boolean;
+};
+
+export async function listInvoiceItemOptions(companyId: string, staffUserId: string, opts: { includeArchived?: boolean } = {}) {
+  const rows = await prisma.allowance.findMany({
+    where: { companyId, usage: "INVOICE", ...(opts.includeArchived ? {} : { archivedAt: null }) },
+    orderBy: { createdAt: "asc" },
+  });
+  return rows
+    .filter((a) => {
+      const staff = stringIds(a.staffUserIds);
+      return staff.length === 0 || staff.includes(staffUserId);
+    })
+    .map(
+      (a): InvoiceItemOption & { archived: boolean } => ({
+        id: a.id,
+        name: a.name,
+        unitPrice: a.amountType === "FIXED" ? a.staffAmount : null,
+        isDeduction: a.isDeduction,
+        archived: a.archivedAt !== null,
+      }),
+    );
 }

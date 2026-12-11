@@ -1935,6 +1935,8 @@ model Allowance {
   staffAmount    Int?
   // 給料から引くもの（従業員食堂の利用など）。給料明細の控除に「名前 ×回数 × 金額」で入る。依頼主には請求しない
   isDeduction    Boolean   @default(false)
+  // 使う所：SHIFT＝勤務に付ける／INVOICE＝業務委託スタッフが請求書の「その他の項目」で選んで数量を入れる（SNS投稿・家賃控除など）
+  usage          String    @default("SHIFT")
   billToClient   Boolean   @default(false)
   // 依頼主に請求する金額（決まった金額の手当だけ。null＝スタッフに払う金額と同じ）
   clientAmount   Int?

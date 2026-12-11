@@ -43,6 +43,21 @@ type Invoice = {
 
 const yen = (n: number) => `${n.toLocaleString()}円`;
 
+// 会社が決めた「その他の項目」（設定＞手当の「スタッフの請求書で選ぶ」）。unitPrice=null はスタッフが金額を入れる
+export type InvoiceItemOption = { id: string; name: string; unitPrice: number | null; isDeduction: boolean };
+
+type ItemForm = {
+  index: number | null;
+  label: string;
+  quantity: string;
+  unitPrice: string;
+  // 請求から引くもの（家賃控除など）。単価はマイナスで持つ
+  minus: boolean;
+  // 会社が決めた項目を選んだ時（名前・足すか引くかは変えられない。決まった単価なら単価も）
+  allowanceId: string | null;
+  fixedPrice: boolean;
+};
+
 // 業務の行（"YYYY-MM-DD 勤務（業務内容）（日給）"）を、日付と内容に分けて見やすくする
 function splitLine(description: string) {
   const date = description.match(/^\d{4}-(\d{2})-(\d{2})/);
@@ -60,6 +75,7 @@ export function StaffInvoiceEditor({
   targetMonth,
   invoice,
   nextHref = null,
+  itemOptions = [],
 }: {
   companyId: string;
   companyName: string;
@@ -67,13 +83,27 @@ export function StaffInvoiceEditor({
   invoice: Invoice;
   // 提出した後、まだ請求していない勤務が残っている時の「次の請求書を作る」
   nextHref?: string | null;
+  itemOptions?: InvoiceItemOption[];
 }) {
   const router = useRouter();
   const [pending, startTransition] = useTransition();
   const [expenses, setExpenses] = useState<StaffInvoiceExpense[]>(invoice.expenses);
   // 「その他の項目」の入力ポップアップ（index=null は新しく足す）
-  // minus：請求から引くもの（家賃控除など）。単価はマイナスで持つ
-  const [itemForm, setItemForm] = useState<{ index: number | null; label: string; quantity: string; unitPrice: string; minus: boolean } | null>(null);
+  const [itemForm, setItemForm] = useState<ItemForm | null>(null);
+  const freeForm = (): ItemForm => ({ index: null, label: "", quantity: "1", unitPrice: "", minus: false, allowanceId: null, fixedPrice: false });
+  const optionForm = (o: InvoiceItemOption, index: number | null = null, quantity = "1"): ItemForm => ({
+    index,
+    label: o.name,
+    quantity,
+    unitPrice: o.unitPrice != null ? String(o.unitPrice) : "",
+    minus: o.isDeduction,
+    allowanceId: o.id,
+    fixedPrice: o.unitPrice != null,
+  });
+  const formItem = (f: ItemForm) =>
+    sanitizeExpenses([
+      { label: f.label, quantity: Number(f.quantity), unitPrice: (f.minus ? -1 : 1) * Number(f.unitPrice), ...(f.allowanceId ? { allowanceId: f.allowanceId } : {}) },
+    ])[0];
   const [note, setNote] = useState(invoice.note);
   const [issuerName, setIssuerName] = useState(invoice.issuerName);
   const [issuerAddress, setIssuerAddress] = useState(invoice.issuerAddress);
@@ -134,7 +164,8 @@ export function StaffInvoiceEditor({
   }
 
   const card = "rounded-2xl bg-white p-4 shadow-sm ring-1 ring-black/5";
-  const input = "w-full rounded-lg border border-border bg-white px-3 py-2 text-sm disabled:bg-background disabled:text-muted";
+  // ラベル（薄い色）の中に置くので、入力した文字の色はここで決める
+  const input = "w-full rounded-lg border border-border bg-white px-3 py-2 text-sm text-foreground read-only:bg-background disabled:bg-background disabled:text-muted";
 
   return (
     <div className="flex flex-col gap-4" data-testid="staff-invoice-editor">
@@ -277,15 +308,33 @@ export function StaffInvoiceEditor({
               <button
                 type="button"
                 disabled={!editable}
-                onClick={() =>
-                  setItemForm({ index: i, label: e.label, quantity: String(e.quantity), unitPrice: String(Math.abs(e.unitPrice)), minus: e.unitPrice < 0 })
-                }
+                onClick={() => {
+                  const o = e.allowanceId ? itemOptions.find((x) => x.id === e.allowanceId) : undefined;
+                  setItemForm(
+                    o
+                      ? { ...optionForm(o, i, String(e.quantity)), unitPrice: o.unitPrice != null ? String(o.unitPrice) : String(Math.abs(e.unitPrice)) }
+                      : {
+                          index: i,
+                          label: e.label,
+                          quantity: String(e.quantity),
+                          unitPrice: String(Math.abs(e.unitPrice)),
+                          minus: e.unitPrice < 0,
+                          // しまわれた項目の行は、名前・単価を変えずに数量だけ直せる
+                          allowanceId: e.allowanceId ?? null,
+                          fixedPrice: Boolean(e.allowanceId),
+                        },
+                  );
+                }}
                 className="flex w-full items-center justify-between gap-3 py-2 text-left disabled:cursor-default"
               >
                 <span className="min-w-0">
                   {e.label}
                   <span className="ml-2 text-xs text-muted">
-                    {e.unitPrice < 0 ? "請求から引く" : `${e.quantity} × ${yen(e.unitPrice)}`}
+                    {e.unitPrice < 0
+                      ? e.quantity !== 1
+                        ? `請求から引く・${e.quantity} × ${yen(-e.unitPrice)}`
+                        : "請求から引く"
+                      : `${e.quantity} × ${yen(e.unitPrice)}`}
                   </span>
                 </span>
                 <span className={`shrink-0 font-medium ${e.amount < 0 ? "text-red-700" : ""}`}>{yen(e.amount)}</span>
@@ -296,7 +345,7 @@ export function StaffInvoiceEditor({
         {editable && expenses.length < 20 ? (
           <button
             type="button"
-            onClick={() => setItemForm({ index: null, label: "", quantity: "1", unitPrice: "", minus: false })}
+            onClick={() => setItemForm(freeForm())}
             className="mt-2 rounded-lg border border-dashed border-primary/50 px-3 py-1.5 text-xs font-semibold text-primary"
           >
             ＋その他の項目を足す
@@ -422,6 +471,46 @@ export function StaffInvoiceEditor({
               </button>
             </div>
             <div className="flex flex-col gap-2">
+              {itemForm.index === null && itemOptions.length > 0 ? (
+                <div className="flex flex-col gap-1" data-testid="staff-invoice-item-options">
+                  <span className="text-xs text-muted">会社が決めた項目</span>
+                  <div className="flex flex-wrap gap-1.5">
+                    {itemOptions.map((o) => (
+                      <button
+                        key={o.id}
+                        type="button"
+                        aria-pressed={itemForm.allowanceId === o.id}
+                        onClick={() => setItemForm(optionForm(o))}
+                        className={`rounded-full border px-3 py-1 text-xs font-semibold ${
+                          itemForm.allowanceId === o.id ? "border-primary bg-primary text-primary-foreground" : "border-border bg-white text-primary"
+                        }`}
+                      >
+                        {o.name}
+                        {o.unitPrice != null ? <span className="ml-1 font-normal">{o.isDeduction ? "−" : ""}{yen(o.unitPrice)}</span> : null}
+                      </button>
+                    ))}
+                    <button
+                      type="button"
+                      aria-pressed={itemForm.allowanceId === null}
+                      onClick={() => setItemForm(freeForm())}
+                      className={`rounded-full border px-3 py-1 text-xs font-semibold ${
+                        itemForm.allowanceId === null ? "border-primary bg-primary text-primary-foreground" : "border-dashed border-border bg-white text-muted"
+                      }`}
+                    >
+                      自由に入力する
+                    </button>
+                  </div>
+                </div>
+              ) : null}
+              {itemForm.allowanceId ? (
+                <p className="rounded-lg bg-background px-3 py-2 text-sm font-semibold" data-testid="staff-invoice-item-fixed">
+                  {itemForm.label}
+                  <span className={`ml-2 text-xs font-normal ${itemForm.minus ? "text-red-700" : "text-muted"}`}>
+                    {itemForm.minus ? "請求から引く" : "請求に足す"}
+                  </span>
+                </p>
+              ) : (
+              <>
               <div className="grid grid-cols-2 gap-1 rounded-lg bg-background p-1 text-sm" role="radiogroup" aria-label="足すか引くか">
                 {[
                   { minus: false, label: "請求に足す" },
@@ -448,8 +537,10 @@ export function StaffInvoiceEditor({
                   onChange={(e) => setItemForm({ ...itemForm, label: e.target.value })}
                 />
               </label>
-              <div className={itemForm.minus ? "" : "grid grid-cols-2 gap-2"}>
-                <label className={`text-xs text-muted ${itemForm.minus ? "hidden" : ""}`}>
+              </>
+              )}
+              <div className={itemForm.minus && !itemForm.allowanceId ? "" : "grid grid-cols-2 gap-2"}>
+                <label className={`text-xs text-muted ${itemForm.minus && !itemForm.allowanceId ? "hidden" : ""}`}>
                   数量
                   <input
                     className={`${input} text-right`}
@@ -459,10 +550,11 @@ export function StaffInvoiceEditor({
                   />
                 </label>
                 <label className="text-xs text-muted">
-                  {itemForm.minus ? "引く金額（円）" : "単価（円）"}
+                  {itemForm.minus && !itemForm.allowanceId ? "引く金額（円）" : "単価（円）"}
                   <input
                     className={`${input} text-right`}
                     inputMode="numeric"
+                    readOnly={itemForm.fixedPrice}
                     value={itemForm.unitPrice}
                     onChange={(e) => setItemForm({ ...itemForm, unitPrice: e.target.value.replace(/[^\d]/g, "") })}
                   />
@@ -492,9 +584,9 @@ export function StaffInvoiceEditor({
               )}
               <button
                 type="button"
-                disabled={sanitizeExpenses([{ label: itemForm.label, quantity: Number(itemForm.quantity), unitPrice: (itemForm.minus ? -1 : 1) * Number(itemForm.unitPrice) }]).length === 0}
+                disabled={!formItem(itemForm)}
                 onClick={() => {
-                  const [item] = sanitizeExpenses([{ label: itemForm.label, quantity: Number(itemForm.quantity), unitPrice: (itemForm.minus ? -1 : 1) * Number(itemForm.unitPrice) }]);
+                  const item = formItem(itemForm);
                   if (!item) return;
                   setExpenses(itemForm.index === null ? [...expenses, item] : expenses.map((x, j) => (j === itemForm.index ? item : x)));
                   setItemForm(null);

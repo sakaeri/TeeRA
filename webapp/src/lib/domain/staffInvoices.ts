@@ -6,6 +6,7 @@ import { postLedgerEntry } from "@/lib/domain/wallet";
 import { monthContaining } from "@/lib/closingPeriod";
 import { describeStaffInvoiceChanges, staffInvoiceSnapshot } from "@/lib/staffInvoiceChanges";
 import { computeStaffInvoiceTotals, sanitizeExpenses, isValidTargetMonth, type StaffInvoiceExpense } from "@/lib/staffInvoiceTotals";
+import { listInvoiceItemOptions } from "@/lib/domain/allowances";
 
 export { computeStaffInvoiceTotals, sanitizeExpenses, isValidTargetMonth, type StaffInvoiceExpense };
 
@@ -294,6 +295,26 @@ export type StaffInvoiceInput = {
 
 export class StaffInvoiceError extends Error {}
 
+// 会社が決めた項目（設定＞手当の「スタッフの請求書で選ぶ」）の行は、名前・単価・足すか引くかを会社の設定にそろえる。
+// しまった項目でも、もう入っている行はそのまま使える。使えない項目の印は外して、自由入力の行として残す
+async function applyInvoiceItemOptions(companyId: string, staffUserId: string, expenses: StaffInvoiceExpense[]) {
+  if (!expenses.some((e) => e.allowanceId)) return expenses;
+  const options = new Map((await listInvoiceItemOptions(companyId, staffUserId, { includeArchived: true })).map((o) => [o.id, o]));
+  return sanitizeExpenses(
+    expenses.map((e) => {
+      const o = e.allowanceId ? options.get(e.allowanceId) : undefined;
+      if (!o) {
+        const { allowanceId: _drop, ...rest } = e;
+        void _drop;
+        return rest;
+      }
+      const sign = o.isDeduction ? -1 : 1;
+      const unitPrice = sign * Math.abs(o.unitPrice ?? e.unitPrice);
+      return { label: o.name, quantity: e.quantity, unitPrice, allowanceId: o.id };
+    }),
+  );
+}
+
 // 下書きの保存（submit=trueなら提出まで）。提出した時点の業務の行・振込先・会社の設定（源泉・消費税）を写して固定する。
 export async function saveStaffInvoice(params: {
   staffUserId: string;
@@ -319,7 +340,7 @@ export async function saveStaffInvoice(params: {
   const membership = await prisma.companyMembership.findUniqueOrThrow({
     where: { userId_companyId: { userId: staffUserId, companyId } },
   });
-  const expenses = sanitizeExpenses(params.input.expenses);
+  const expenses = await applyInvoiceItemOptions(companyId, staffUserId, sanitizeExpenses(params.input.expenses));
   const issuerName = params.input.issuerName.trim().slice(0, 100);
   const issuerAddress = params.input.issuerAddress.trim().slice(0, 200);
   const registrationNumber = params.input.registrationNumber.trim().toUpperCase().slice(0, 20);
