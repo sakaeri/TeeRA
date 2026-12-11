@@ -87,12 +87,12 @@ try {
     await dialog.getByLabel("1回の金額").fill("1000");
     if (scope === "workplace") {
       const w = dialog.getByTestId("allowance-workplaces");
-      await w.getByRole("button", { name: "選んだ勤務先だけ" }).click();
+      await w.getByRole("radio", { name: "選んだ勤務先だけ" }).click();
       await w.getByLabel("範囲ゴルフ倶楽部").check();
     }
     if (scope === "staff") {
       const st = dialog.getByTestId("allowance-staff");
-      await st.getByRole("button", { name: "選んだスタッフだけ" }).click();
+      await st.getByRole("radio", { name: "選んだ人だけ" }).click();
       await st.getByLabel("別のスタッフ").check();
     }
     await dialog.getByRole("button", { name: "保存" }).click();

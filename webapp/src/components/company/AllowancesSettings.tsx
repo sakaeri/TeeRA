@@ -455,7 +455,7 @@ export function AllowancesSettings({ allowances, targets }: { allowances: Allowa
                 <ScopePicker
                   label="対象のスタッフ"
                   allLabel="すべて"
-                  someLabel="選んだスタッフだけ"
+                  someLabel="選んだ人だけ"
                   testId="allowance-staff"
                   all={form.staffAll}
                   selected={form.staffUserIds}
@@ -484,7 +484,8 @@ export function AllowancesSettings({ allowances, targets }: { allowances: Allowa
   );
 }
 
-// 「すべて／選んだものだけ」と、選ぶ一覧（勤務先・スタッフ）。選んだ勤務・人の業務報告にだけ、この手当が出る
+// 「すべて／選んだものだけ」と、選ぶ一覧（勤務先・スタッフ）。選んだ勤務・人の業務報告にだけ、この手当が出る。
+// 見出しは上の行に置き、切り替えは横いっぱいにする（狭い画面で文字が2段にならないように）。数が多い時は名前で探せる
 function ScopePicker({
   label,
   allLabel,
@@ -504,39 +505,52 @@ function ScopePicker({
   options: { id: string; name: string }[];
   onChange: (all: boolean, selected: string[]) => void;
 }) {
+  const [query, setQuery] = useState("");
+  // 「山田 太郎」を「山田太郎」でも見つけられるよう、空白を除いて比べる
+  const norm = (v: string) => v.replace(/[\s　]/g, "").toLowerCase();
+  const q = norm(query);
+  const shown = q ? options.filter((o) => norm(o.name).includes(q)) : options;
   return (
-    <div className="flex flex-col gap-1 text-xs" data-testid={testId}>
-      <div className="flex items-center gap-2">
-      <span className={`w-20 shrink-0 ${fieldLabel}`}>{label}</span>
-      <div className="grid flex-1 grid-cols-2 gap-1.5">
-        {[
-          { value: true, text: allLabel },
-          { value: false, text: someLabel },
-        ].map((o) => (
-          <button
-            key={String(o.value)}
-            type="button"
-            onClick={() => onChange(o.value, selected)}
-            className={`rounded-lg border px-2 py-1.5 font-semibold ${all === o.value ? "border-primary bg-primary text-primary-foreground" : "border-border bg-white"}`}
-          >
-            {o.text}
-          </button>
-        ))}
-      </div>
-      </div>
+    <div className="flex flex-col gap-1.5" data-testid={testId}>
+      <span className="flex items-baseline justify-between gap-2">
+        <span className={fieldLabel}>{label}</span>
+        {!all && selected.length > 0 ? <span className="text-xs text-primary">{selected.length}{label.includes("スタッフ") ? "人" : "件"}を選択中</span> : null}
+      </span>
+      <Segmented
+        label={label}
+        value={all}
+        options={[
+          { value: true, label: allLabel },
+          { value: false, label: someLabel },
+        ]}
+        onChange={(v) => onChange(v, selected)}
+      />
       {!all ? (
-        <div className="mt-1 flex max-h-40 flex-col gap-1 overflow-y-auto rounded-lg border border-border p-2">
-          {options.map((o) => (
-            <label key={o.id} className="flex items-center gap-2">
-              <input
-                type="checkbox"
-                checked={selected.includes(o.id)}
-                onChange={(e) => onChange(false, e.target.checked ? [...selected, o.id] : selected.filter((id) => id !== o.id))}
-                className="h-4 w-4 accent-primary"
-              />
-              <span>{o.name}</span>
-            </label>
-          ))}
+        <div className="flex flex-col gap-1.5 rounded-lg border border-border p-2">
+          {options.length > 6 ? (
+            <input
+              type="search"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              placeholder="名前で探す"
+              aria-label={`${label}を探す`}
+              className="rounded-md border border-border bg-white px-2.5 py-1.5 text-sm"
+            />
+          ) : null}
+          <div className="flex max-h-44 flex-col gap-1 overflow-y-auto text-sm">
+            {shown.map((o) => (
+              <label key={o.id} className="flex items-center gap-2 py-0.5">
+                <input
+                  type="checkbox"
+                  checked={selected.includes(o.id)}
+                  onChange={(e) => onChange(false, e.target.checked ? [...selected, o.id] : selected.filter((id) => id !== o.id))}
+                  className="h-4 w-4 accent-primary"
+                />
+                <span>{o.name}</span>
+              </label>
+            ))}
+            {shown.length === 0 ? <span className="py-1 text-xs text-muted">見つかりません</span> : null}
+          </div>
         </div>
       ) : null}
     </div>
