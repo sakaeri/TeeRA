@@ -90,8 +90,8 @@ try {
   await admin.click("text=契約書管理");
   await admin.waitForTimeout(300);
   await openPaidLeave();
-  const hireDateAfterReload = await admin.locator('input[type=date]').first().inputValue();
-  log("入社日が保存される", hireDateAfterReload === "2020-04-01");
+  const hireDateAfterReload = await admin.getByTestId("hire-date-display").textContent();
+  log("入社日が保存され、文字で表示される（入力欄は出ない）", hireDateAfterReload === "2020-04-01" && (await card().locator('input[type=date]').count()) === 0);
   await card().screenshot({ path: "/tmp/claude-0/-home-user-TeeRA/080a6f73-edd8-511c-aeae-9c93d46ffc7b/scratchpad/paid-leave-open.png" });
   let body = await admin.textContent("body");
   log("次回付与予定日が入社から6ヶ月後に自動セットされる", body.includes("次回付与予定日: 2020-10-01"));
@@ -100,6 +100,9 @@ try {
   // （手動で毎回計算しなくていいように）。日数だけ入力してそのまま付与。
   await admin.getByRole("button", { name: "＋付与する" }).click();
   const suggestedNextDate = await admin.locator('input[type=date]').last().inputValue();
+  log("付与ダイアログに今回の予定日が出る", (await admin.getByTestId("grant-current-scheduled").textContent()).includes("2020-10-01"));
+  log("付与ダイアログの日付欄が「その次の付与予定日」と分かる", await admin.getByText("その次の付与予定日（1年後を自動で提案・変更可）").isVisible());
+  await admin.screenshot({ path: "/tmp/claude-0/-home-user-TeeRA/080a6f73-edd8-511c-aeae-9c93d46ffc7b/scratchpad/paid-leave-grant-dialog.png" });
   log("次回付与予定日が自動提案される（前回予定日の1年後）", suggestedNextDate === "2021-10-01");
   await admin.locator('input[type=number]').first().fill("10");
   await admin.getByRole("button", { name: "付与する", exact: true }).click();
@@ -146,7 +149,10 @@ try {
   // 正の日数しか受け付けないため、これが唯一の減算・訂正手段）
   await admin.getByRole("button", { name: "残日数を訂正する" }).click();
   const correctModal = admin.locator("div.fixed.inset-0.z-30").last();
-  await correctModal.locator('input[type=number]').fill("-1");
+  log("訂正は最初から「減らす」が選ばれている", (await correctModal.getByRole("radio", { name: "減らす" }).getAttribute("aria-checked")) === "true");
+  await correctModal.locator('input[type=number]').fill("1");
+  log("訂正後の残日数が先に見える（7日→6日）", (await correctModal.getByTestId("adjust-preview").textContent()).includes("7日 → 6日"));
+  await admin.screenshot({ path: "/tmp/claude-0/-home-user-TeeRA/080a6f73-edd8-511c-aeae-9c93d46ffc7b/scratchpad/paid-leave-adjust.png" });
   await correctModal.locator('input[type=text]').fill("テスト訂正");
   await admin.getByRole("button", { name: "訂正する", exact: true }).click();
   await admin.waitForTimeout(500);
@@ -158,7 +164,9 @@ try {
 
   // 入社日を変更しても、既に付与履歴があるスタッフの次回予定日は自動では
   // 書き換わらない（誤って既存スケジュールを壊さないため）
-  await admin.locator('input[type=date]').first().fill("2020-05-01");
+  await admin.getByRole("button", { name: "入社日を変更" }).click();
+  await admin.getByLabel("入社日", { exact: true }).fill("2020-05-01");
+  await admin.screenshot({ path: "/tmp/claude-0/-home-user-TeeRA/080a6f73-edd8-511c-aeae-9c93d46ffc7b/scratchpad/paid-leave-hire-edit.png" });
   await admin.getByRole("button", { name: "保存" }).first().click();
   await admin.waitForTimeout(400);
   body = await admin.textContent("body");
