@@ -164,6 +164,13 @@ try {
   await list.waitFor();
   const listText = await list.innerText();
   log("一覧に届いた請求書（未開封）が出る", listText.includes("委託太郎") && listText.includes("未開封"));
+  await admin.setViewportSize({ width: 390, height: 844 });
+  await list.scrollIntoViewIfNeeded();
+  const row = list.getByTestId("received-staff-invoice-row").first();
+  const rowBox = await row.boundingBox();
+  log("スマホ幅でも届いた請求書の行が画面からはみ出さない", Boolean(rowBox && rowBox.x + rowBox.width <= 390));
+  await list.screenshot({ path: "/tmp/claude-0/-home-user-TeeRA/080a6f73-edd8-511c-aeae-9c93d46ffc7b/scratchpad/received-invoices.png" });
+  await admin.setViewportSize({ width: 1280, height: 720 });
   log("一覧には金額を出さない", !(await admin.locator("main").innerText()).includes("15,880"));
   await list.getByRole("button", { name: "説明を見る" }).click();
   log("iマークを押すと説明がポップアップで出る", (await admin.getByTestId("received-staff-invoices-info").innerText()).includes("承認すると「発行履歴」に移ります"));

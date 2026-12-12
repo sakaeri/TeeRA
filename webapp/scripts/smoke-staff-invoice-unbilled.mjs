@@ -105,13 +105,24 @@ try {
   await staff.goto(`http://localhost:3000/staff/invoices?month=${month}&newFor=${companyId}`);
   const editor = staff.getByTestId("staff-invoice-editor");
   await editor.waitFor();
-  log("前の月に請求し忘れた勤務も入る（4件・前月以前の案内）", (await editor.locator("li").count()) >= 4 && (await editor.getByTestId("staff-invoice-earlier").count()) === 1);
+  const earlierBox = editor.getByTestId("staff-invoice-earlier-box");
+  log("前の月に請求し忘れた勤務は、別の枠「前の月以前で、まだ請求していない勤務が1件あります」に出る", (await earlierBox.count()) === 1 && (await earlierBox.innerText()).includes("まだ請求していない勤務が1件あります"));
   log("「この日までの分だけにする」の欄は無い", (await staff.getByTestId("staff-invoice-until").count()) === 0);
   const checks = editor.getByTestId("staff-invoice-line-check");
-  log("勤務の行には最初から全部✅が付いている", (await checks.count()) === 4 && (await checks.first().isChecked()));
-  // 前の月の分は行（日付・業務のあたり）を押して✅を外す、20日は✅を押して外す（未請求のまま残る）
-  await editor.getByTestId("staff-invoice-line-row").first().click({ position: { x: 120, y: 10 } });
-  log("勤務の行を押すと✅が外れる", !(await checks.first().isChecked()));
+  const earlierCheck = earlierBox.getByTestId("staff-invoice-line-check");
+  log("その月の勤務（3件）は最初から✅、前の月の分は最初は✅なし", (await checks.count()) === 4 && (await checks.nth(1).isChecked()) && (await checks.nth(3).isChecked()) && !(await earlierCheck.isChecked()));
+  // 「全部入れる」で前の月の分に✅、「全部外す」で外れる
+  await earlierBox.getByRole("button", { name: "全部入れる" }).click();
+  log("「全部入れる」で前の月の分に✅が付く", await earlierCheck.isChecked());
+  await earlierBox.getByRole("button", { name: "全部外す" }).click();
+  log("「全部外す」で✅が外れる", !(await earlierCheck.isChecked()));
+  // 行（日付・業務のあたり）を押しても✅を付け外しできる
+  await earlierBox.getByTestId("staff-invoice-line-row").first().click({ position: { x: 120, y: 10 } });
+  log("勤務の行を押すと✅が付く", await earlierCheck.isChecked());
+  await earlierBox.getByTestId("staff-invoice-line-row").first().click({ position: { x: 120, y: 10 } });
+  log("もう一度押すと✅が外れる", !(await earlierCheck.isChecked()));
+  await staff.screenshot({ path: "/tmp/claude-0/-home-user-TeeRA/080a6f73-edd8-511c-aeae-9c93d46ffc7b/scratchpad/invoice-earlier-box.png" });
+  // 20日は✅を押して外す（未請求のまま残る）
   await checks.last().click();
   log("20日の✅を外せる", !(await checks.last().isChecked()));
   staff.on("dialog", (d) => d.accept());
@@ -127,7 +138,9 @@ try {
   await staff.getByTestId("staff-invoice-next").click();
   await editor.waitFor();
   const secondText = await editor.innerText();
-  log("「次の請求書を作る」で2枚目になり、残り（20日と、✅を外した前の月の分）だけが入る", secondText.includes(`${mm}/20`) && !secondText.includes(`${mm}/5 `) && (await editor.getByTestId("staff-invoice-line-check").count()) === 2);
+  log("「次の請求書を作る」で2枚目になり、残り（20日と、✅を外した前の月の分）だけが出る", secondText.includes(`${mm}/20`) && !secondText.includes(`${mm}/5 `) && (await editor.getByTestId("staff-invoice-line-check").count()) === 2);
+  // 前の月の分は2枚目でもまた「どうしますか」の枠に出る。今回は入れる
+  await editor.getByTestId("staff-invoice-earlier-box").getByRole("button", { name: "全部入れる" }).click();
   await editor.getByRole("button", { name: /提出/ }).last().click();
   await staff.getByText("請求書を提出しました").waitFor();
   const second = psql(`select "workLines"::text||'|'||"periodRangeLabel" from "StaffInvoice" where "staffUserId"='${staffId}' and sequence=2;`);
