@@ -402,12 +402,21 @@ export default async function PayrollPage({
             <div className="mb-3 flex items-center justify-between">
               <h2 className="font-serif-jp text-lg font-bold text-primary">発行履歴</h2>
               {issuedSlips.length > 0 || approvedInvoices.length > 0 ? (
-                <PdfLink
-                  href={`/api/salary-slips/bulk-pdf?month=${targetMonth}`}
-                  className="rounded-lg border border-primary px-3 py-1.5 text-xs text-primary hover:bg-primary/5"
-                >
-                  一括PDFダウンロード
-                </PdfLink>
+                <div className="flex flex-wrap justify-end gap-2">
+                  {/* 振り込む人と金額の一覧（振り込んだら手書きでチェックする用） */}
+                  <PdfLink
+                    href={`/api/salary-slips/transfer-list?month=${targetMonth}`}
+                    className="rounded-lg border border-primary px-3 py-1.5 text-xs text-primary hover:bg-primary/5"
+                  >
+                    振込一覧PDF
+                  </PdfLink>
+                  <PdfLink
+                    href={`/api/salary-slips/bulk-pdf?month=${targetMonth}`}
+                    className="rounded-lg border border-primary px-3 py-1.5 text-xs text-primary hover:bg-primary/5"
+                  >
+                    一括PDFダウンロード
+                  </PdfLink>
+                </div>
               ) : null}
             </div>
             {issuedSlips.length === 0 && approvedInvoices.length === 0 ? (

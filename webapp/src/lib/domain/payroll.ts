@@ -1253,7 +1253,7 @@ export async function issueSalarySlip(params: { salarySlipId: string; issuedByUs
   // 使う — 発行時点の状態をスナップショットに固定する。
   const membership = await prisma.companyMembership.findFirst({
     where: { companyId: slip.companyId, userId: slip.staffUserId },
-    select: { nextPaidLeaveGrantDate: true },
+    select: { nextPaidLeaveGrantDate: true, bankName: true, branchName: true, accountType: true, accountNumber: true, accountHolderName: true },
   });
   const paidLeaveConfigured = membership?.nextPaidLeaveGrantDate != null;
   const period = await payrollPeriod(slip.companyId, slip.targetMonth);
@@ -1300,6 +1300,14 @@ export async function issueSalarySlip(params: { salarySlipId: string; issuedByUs
           paidLeaveDaysUsed: slip.paidLeaveDaysUsed,
           paidLeaveDailyRate: slip.paidLeaveDailyRate,
           paidLeaveConfigured,
+          // 発行した時点の振込先（振込一覧で「前回から振込先が変わった」を知らせるため）
+          bank: {
+            bankName: membership?.bankName ?? null,
+            branchName: membership?.branchName ?? null,
+            accountType: membership?.accountType ?? null,
+            accountNumber: membership?.accountNumber ?? null,
+            accountHolderName: membership?.accountHolderName ?? null,
+          },
           ...totals,
           // 発行日を手で入れていればその日、無ければ発行した日
           issuedAt: slip.issueDate && /^\d{4}-\d{2}-\d{2}$/.test(slip.issueDate) ? slip.issueDate : new Date().toISOString(),
