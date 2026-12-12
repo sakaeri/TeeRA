@@ -21,6 +21,7 @@ import {
   createPublicRecruitmentAction,
   updateMaxEntriesAction,
   deleteRecruitmentAction,
+  closeRecruitmentsAction,
   openRecruitmentToPublicAction,
   saveRecruitmentPublicDraftAction,
   assignStaffToRecruitmentAction,
@@ -241,6 +242,7 @@ type RecruitmentRow = {
   announcements: AnnouncementRow[];
   // 依頼主の代わりに出したオーダーなら、その依頼主の名前
   clientName?: string | null;
+  teamId?: string | null;
 };
 
 // 募集を作った後に書き足した「追加のお知らせ」
@@ -406,6 +408,8 @@ export function CalendarView({
 
   const [sharingImage, setSharingImage] = useState(false);
   const [showFilterSheet, setShowFilterSheet] = useState(false);
+  const [showClosePanel, setShowClosePanel] = useState(false);
+  const hasRecruitmentsToClose = openRecruitmentsToClose(recruitments).length > 0;
   const [showPdfMenu, setShowPdfMenu] = useState(false);
   const pdfMenuRef = useClickOutside<HTMLDivElement>(showPdfMenu, () => setShowPdfMenu(false));
   const [showImageMenu, setShowImageMenu] = useState(false);
@@ -617,6 +621,21 @@ export function CalendarView({
             </svg>
             <span className="hidden text-sm font-semibold lg:inline">{showCancelled ? "キャンセル済みを隠す" : "キャンセル済みも表示"}</span>
           </button>
+          {hasRecruitmentsToClose ? (
+            <button
+              type="button"
+              onClick={() => setShowClosePanel(true)}
+              aria-label="募集を締め切る"
+              title="募集を締め切る"
+              className="flex h-9 w-9 shrink-0 items-center justify-center gap-1.5 rounded-lg bg-amber-50 text-amber-700 hover:bg-amber-100 lg:w-auto lg:px-3"
+            >
+              <svg viewBox="0 0 24 24" fill="none" className="h-4 w-4 shrink-0">
+                <circle cx="12" cy="12" r="8" stroke="currentColor" strokeWidth="1.8" />
+                <path d="M8 12h8" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
+              </svg>
+              <span className="hidden text-sm font-semibold lg:inline">募集を締め切る</span>
+            </button>
+          ) : null}
           <button
             type="button"
             onClick={() => setShowFilterSheet(true)}
@@ -907,6 +926,17 @@ export function CalendarView({
       </div>
       </div>
 
+      {showClosePanel ? (
+        <CloseRecruitmentsModal
+          allRecruitments={recruitments}
+          teams={teams}
+          year={year}
+          month={month}
+          onClose={() => setShowClosePanel(false)}
+          onDone={() => setShowClosePanel(false)}
+        />
+      ) : null}
+
       {selectedDate ? (
         <DayDetailModal
           dateStr={selectedDate}
@@ -914,6 +944,8 @@ export function CalendarView({
           history={allShiftHistory.filter((h) => h.date === selectedDate)}
           showCancelled={showCancelled}
           recruitments={recruitments.filter((r) => r.date === selectedDate && r.status === "PUBLISHED")}
+          allRecruitments={recruitments}
+          teams={teams}
           clientOrders={clientRecruitments.filter((r) => r.date === selectedDate)}
           deletedOrders={deletedOrders.filter((r) => r.date === selectedDate)}
           staffOptions={staffOptions}
@@ -1078,6 +1110,8 @@ function FabMenu({
 }
 
 function DayDetailModal({
+  allRecruitments,
+  teams,
   dateStr,
   shifts,
   history,
@@ -1100,6 +1134,8 @@ function DayDetailModal({
   history: ShiftHistoryRow[];
   showCancelled: boolean;
   recruitments: RecruitmentRow[];
+  allRecruitments: RecruitmentRow[];
+  teams: Team[];
   clientOrders: ClientRecruitmentRow[];
   deletedOrders: DeletedOrderRow[];
   staffOptions: StaffOption[];
@@ -1487,6 +1523,8 @@ function DayDetailModal({
       {editingRecruitmentId ? (
         <OrderEditModal
           recruitment={recruitments.find((r) => r.id === editingRecruitmentId)!}
+          allRecruitments={allRecruitments}
+          teams={teams}
           affordableMaxEntries={affordableMaxEntries}
           isPastDay={isPastDay}
           onClose={() => setEditingRecruitmentId(null)}
@@ -1510,11 +1548,15 @@ const RECRUITMENT_QUICK_ADD_ITEMS = ["勤務地", "応募条件", "服装", "持
 // あり、人数上限の変更もブラウザのprompt()頼みだった）。
 function OrderEditModal({
   recruitment,
+  allRecruitments,
+  teams,
   affordableMaxEntries,
   isPastDay,
   onClose,
 }: {
   recruitment: RecruitmentRow;
+  allRecruitments: RecruitmentRow[];
+  teams: Team[];
   affordableMaxEntries: number;
   isPastDay: boolean;
   onClose: () => void;
@@ -1524,6 +1566,7 @@ function OrderEditModal({
   const [error, setError] = useState<string | null>(null);
   const [showPublicForm, setShowPublicForm] = useState(false);
   const [confirmingDelete, setConfirmingDelete] = useState(false);
+  const [closingOpen, setClosingOpen] = useState(false);
   const [wageAmount, setWageAmount] = useState(recruitment.hourlyWage ? String(recruitment.hourlyWage) : "");
   const [wageType, setWageType] = useState<"HOURLY" | "DAILY">((recruitment.wageType as "HOURLY" | "DAILY") || "HOURLY");
   const [extraItems, setExtraItems] = useState<{ label: string; value: string }[]>(recruitment.extraItems);
@@ -1952,6 +1995,16 @@ function OrderEditModal({
           <div className="flex flex-col gap-2 border-t border-border pt-3">
             {/* 公開募集（所属していない人への公開）はやめたので、切り替えボタンは出さない
                 （下の公開募集の設定フォームは、また始めるときのために残してある） */}
+            {remaining > 0 ? (
+              <button
+                type="button"
+                disabled={pending}
+                onClick={() => setClosingOpen(true)}
+                className="w-full rounded-lg border border-primary px-4 py-2 text-sm font-semibold text-primary hover:bg-background disabled:opacity-50"
+              >
+                募集を締め切る
+              </button>
+            ) : null}
             <button
               type="button"
               disabled={pending}
@@ -1963,6 +2016,18 @@ function OrderEditModal({
           </div>
         )}
       </div>
+
+      {closingOpen ? (
+        <CloseRecruitmentsModal
+          focus={recruitment}
+          allRecruitments={allRecruitments}
+          teams={teams}
+          year={Number(recruitment.date.slice(0, 4))}
+          month={Number(recruitment.date.slice(5, 7))}
+          onClose={() => setClosingOpen(false)}
+          onDone={onClose}
+        />
+      ) : null}
 
       {confirmingDelete ? (
         <Modal title="この募集を削除しますか？" onClose={() => setConfirmingDelete(false)}>
@@ -1991,6 +2056,211 @@ function OrderEditModal({
           </div>
         </Modal>
       ) : null}
+    </Modal>
+  );
+}
+
+// 埋まった／いらなくなったオーダーの残りの枠を締め切る。今日以降で残りの枠がある募集を
+// 業務（業務名・時間・依頼主）ごとにまとめて並べ、業務・日付・チームで絞ってまとめて締め切る
+// （1日ずつ消したり人数を直したりしなくていいように）。カレンダー上部のボタンからは何も選ばずに、
+// オーダーの編集からはその業務に絞ってその日を選んだ状態で開く。
+function recruitmentGroupKey(r: RecruitmentRow) {
+  return [r.clientName ?? "", r.title, r.startTime ?? "", r.endTime ?? "", r.isUndecided ? "1" : "0"].join("|");
+}
+function recruitmentGroupLabel(r: RecruitmentRow) {
+  const time = r.startTime ? `${r.startTime}〜${r.endTime ?? ""}` : r.isUndecided ? "時間未定" : "終日";
+  return { title: r.clientName ? `${r.clientName}／${r.title}` : r.title, time };
+}
+function openRecruitmentsToClose(recruitments: RecruitmentRow[]) {
+  const today = todayJst();
+  return recruitments.filter((r) => r.status === "PUBLISHED" && r.date >= today && r.maxEntries > r.filled);
+}
+
+function CloseRecruitmentsModal({
+  allRecruitments,
+  teams,
+  year,
+  month,
+  focus,
+  onClose,
+  onDone,
+}: {
+  allRecruitments: RecruitmentRow[];
+  teams: Team[];
+  year: number;
+  month: number;
+  // オーダーの編集から開いたときの、その募集（業務を絞って、その日を選んだ状態にする）
+  focus?: RecruitmentRow;
+  onClose: () => void;
+  onDone: () => void;
+}) {
+  const monthPrefix = `${year}-${String(month).padStart(2, "0")}`;
+  const open = openRecruitmentsToClose(allRecruitments);
+  const groupOptions = [...new Map(open.map((r) => [recruitmentGroupKey(r), recruitmentGroupLabel(r)])).entries()];
+  const [groupFilter, setGroupFilter] = useState(focus ? recruitmentGroupKey(focus) : "");
+  const [dateMode, setDateMode] = useState<"month" | "all" | "day">(focus ? "all" : "month");
+  const [dayFilter, setDayFilter] = useState(focus?.date ?? todayJst());
+  const [teamFilter, setTeamFilter] = useState("");
+  const [selected, setSelected] = useState<Set<string>>(() => new Set(focus ? [focus.id] : []));
+  const [pending, startTransition] = useTransition();
+  const [error, setError] = useState<string | null>(null);
+
+  const visible = open.filter(
+    (r) =>
+      (!groupFilter || recruitmentGroupKey(r) === groupFilter) &&
+      (dateMode === "all" || (dateMode === "month" ? r.date.startsWith(monthPrefix) : r.date === dayFilter)) &&
+      (!teamFilter || r.teamId === teamFilter),
+  );
+  const groups = [...visible.reduce((map, r) => {
+    const key = recruitmentGroupKey(r);
+    if (!map.has(key)) map.set(key, []);
+    map.get(key)!.push(r);
+    return map;
+  }, new Map<string, RecruitmentRow[]>()).entries()];
+  // 絞り込みで見えなくなったものは締め切らない（見えているものだけ）
+  const selectedVisible = visible.filter((r) => selected.has(r.id));
+
+  function setMany(ids: string[], on: boolean) {
+    setSelected((prev) => {
+      const next = new Set(prev);
+      for (const id of ids) {
+        if (on) next.add(id);
+        else next.delete(id);
+      }
+      return next;
+    });
+  }
+
+  function submit() {
+    setError(null);
+    startTransition(async () => {
+      const result = await closeRecruitmentsAction(selectedVisible.map((r) => r.id));
+      if (result.error) {
+        setError("締め切れませんでした。時間をおいてもう一度お試しください。");
+        return;
+      }
+      onDone();
+    });
+  }
+
+  function dayLabel(dateStr: string) {
+    const d = new Date(dateStr + "T00:00:00Z");
+    return `${d.getUTCMonth() + 1}/${d.getUTCDate()}（${WEEKDAYS[d.getUTCDay()]}）`;
+  }
+
+  const selectClass = "w-full rounded-lg border border-border bg-white px-2 py-2 text-sm text-foreground";
+
+  return (
+    <Modal title="募集を締め切る" onClose={onClose}>
+      <div className="flex flex-col gap-3 text-sm" data-testid="close-recruitments-modal">
+        <p className="text-xs text-muted">決まっている人はそのままです。まだ決まっていない枠の応募が来なくなります。</p>
+        <div className={`grid gap-2 ${teams.length > 0 ? "sm:grid-cols-3" : "sm:grid-cols-2"}`}>
+          <label className="flex flex-col gap-1 text-xs text-muted">
+            業務
+            <select value={groupFilter} onChange={(e) => setGroupFilter(e.target.value)} className={selectClass} aria-label="業務で絞る">
+              <option value="">すべての業務</option>
+              {groupOptions.map(([key, label]) => (
+                <option key={key} value={key}>
+                  {label.title}（{label.time}）
+                </option>
+              ))}
+            </select>
+          </label>
+          <div className="flex flex-col gap-1 text-xs text-muted">
+            日付
+            <div className="flex gap-1.5">
+              <select
+                value={dateMode}
+                onChange={(e) => setDateMode(e.target.value as "month" | "all" | "day")}
+                className={selectClass}
+                aria-label="日付で絞る"
+              >
+                <option value="month">{month}月</option>
+                <option value="all">すべての日</option>
+                <option value="day">日付を指定</option>
+              </select>
+              {dateMode === "day" ? (
+                <input
+                  type="date"
+                  value={dayFilter}
+                  min={todayJst()}
+                  onChange={(e) => setDayFilter(e.target.value)}
+                  className={selectClass}
+                  aria-label="締め切る日"
+                />
+              ) : null}
+            </div>
+          </div>
+          {teams.length > 0 ? (
+            <label className="flex flex-col gap-1 text-xs text-muted">
+              チーム
+              <select value={teamFilter} onChange={(e) => setTeamFilter(e.target.value)} className={selectClass} aria-label="チームで絞る">
+                <option value="">すべてのチーム</option>
+                {teams.map((t) => (
+                  <option key={t.id} value={t.id}>
+                    {t.name}
+                  </option>
+                ))}
+              </select>
+            </label>
+          ) : null}
+        </div>
+
+        {groups.length === 0 ? (
+          <p className="rounded-lg bg-background px-3 py-4 text-center text-xs text-muted">締め切れる募集はありません</p>
+        ) : (
+          <div className="flex flex-col gap-3">
+            {groups.map(([key, rows]) => {
+              const label = recruitmentGroupLabel(rows[0]);
+              const allOn = rows.every((r) => selected.has(r.id));
+              return (
+                <div key={key} className="rounded-xl border border-border" data-testid="close-group">
+                  <label className="flex cursor-pointer items-center gap-3 border-b border-border bg-background px-3 py-2">
+                    <input
+                      type="checkbox"
+                      checked={allOn}
+                      onChange={() => setMany(rows.map((r) => r.id), !allOn)}
+                      aria-label={`${label.title}をすべて選ぶ`}
+                    />
+                    <span className="min-w-0 flex-1">
+                      <span className="font-semibold">{label.title}</span>
+                      <span className="ml-2 text-xs text-muted">{label.time}</span>
+                    </span>
+                    <span className="text-xs text-muted">{rows.length}日</span>
+                  </label>
+                  <ul>
+                    {rows.map((r) => (
+                      <li key={r.id} className="border-b border-border last:border-b-0">
+                        <label className="flex cursor-pointer items-center gap-3 px-3 py-2 pl-8">
+                          <input
+                            type="checkbox"
+                            checked={selected.has(r.id)}
+                            onChange={() => setMany([r.id], !selected.has(r.id))}
+                            aria-label={`${r.date}を締め切る`}
+                          />
+                          <span className="flex-1">{dayLabel(r.date)}</span>
+                          <span className="text-xs text-muted">
+                            {r.filled > 0 ? `${r.filled}名決定・` : ""}残り{Math.max(r.maxEntries - r.filled, 0)}枠
+                          </span>
+                        </label>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              );
+            })}
+          </div>
+        )}
+        {error ? <p className="text-xs text-red-600">{error}</p> : null}
+        <button
+          type="button"
+          disabled={pending || selectedVisible.length === 0}
+          onClick={submit}
+          className="sticky bottom-0 w-full rounded-lg bg-primary px-4 py-2.5 text-sm font-semibold text-primary-foreground disabled:opacity-50"
+        >
+          {selectedVisible.length > 0 ? `${selectedVisible.length}件を締め切る` : "締め切る募集を選んでください"}
+        </button>
+      </div>
     </Modal>
   );
 }

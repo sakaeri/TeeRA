@@ -246,6 +246,7 @@ export default async function CompanyCalendarPage({
           wageType: r.wageType,
           extraItems: r.extraItems as { label: string; value: string }[],
           clientName: r.companyRelationship?.clientCompany?.name ?? r.companyRelationship?.proxyName ?? null,
+          teamId: r.teamId,
           announcements: r.announcements.map((a) => ({
             id: a.id,
             body: a.body,
