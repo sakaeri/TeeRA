@@ -14,6 +14,8 @@ import {
   updateLineAction,
   deleteLineAction,
   updateDeductionsAction,
+  removeDeductionAction,
+  restoreRemovedDeductionAction,
   updatePaidLeaveAction,
   setSalarySlipPaymentDayAction,
   setSalarySlipIssueDateAction,
@@ -70,6 +72,8 @@ export function SalarySlipEditor({
     status: string;
     lines: Line[];
     deductions: Deduction[];
+    // ✕で消した控除（控除欄の下から戻せる）
+    removedDeductions?: Deduction[];
     paymentDay: string | null;
     issueDate?: string | null;
     note: string | null;
@@ -311,7 +315,13 @@ export function SalarySlipEditor({
       ) : null}
 
       <PaidLeaveSection slip={slip} isEditable={isEditable} pending={pending} startTransition={startTransition} />
-      <DeductionsSection slip={slip} gross={slip.totals.gross} isEditable={isEditable} startTransition={startTransition} />
+      <DeductionsSection
+        key={slip.deductions.map((d) => d.id).join(",")}
+        slip={slip}
+        gross={slip.totals.gross}
+        isEditable={isEditable}
+        startTransition={startTransition}
+      />
       <PaymentInfoSection slip={slip} isEditable={isEditable} startTransition={startTransition} />
 
       <section className="rounded-2xl border border-border bg-white/60 p-6">
@@ -698,7 +708,7 @@ function DeductionsSection({
   isEditable,
   startTransition,
 }: {
-  slip: { id: string; deductions: Deduction[] };
+  slip: { id: string; deductions: Deduction[]; removedDeductions?: Deduction[] };
   gross: number;
   isEditable: boolean;
   startTransition: (fn: () => void | Promise<void>) => void;
@@ -738,8 +748,9 @@ function DeductionsSection({
       <h2 className="mb-3 font-serif-jp text-lg font-bold text-primary">控除</h2>
       <div className="flex flex-col gap-2">
         {deductions.map((d, i) => (
-          <div key={d.id} className="flex flex-wrap items-center gap-2 text-sm">
-            <span className="w-32">{d.label}</span>
+          <div key={d.id} className="flex items-center gap-2 text-sm" data-testid="deduction-row">
+            <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
+            <span className="w-24 shrink-0 sm:w-32">{d.label}</span>
             {d.auto ? (
               // 勤務に付けた「給料から引くもの」（食堂の利用など）から自動で入る。直す時は勤務（業務報告の詳細）で付け外しする
               <span className="flex items-center gap-1 text-xs text-muted" data-testid="auto-deduction">
@@ -836,6 +847,7 @@ function DeductionsSection({
                 <span className="text-xs text-muted">円</span>
               </>
             )}
+            </div>
             {isEditable ? (
               <button
                 type="button"
@@ -847,9 +859,12 @@ function DeductionsSection({
                     startTransition(() => excludeAutoDeductionAction(slip.id, d.id));
                     return;
                   }
-                  save(deductions.filter((x) => x.id !== d.id));
+                  // 手で入れた控除も「消した控除」に残す（何を消したか分かり、戻せる）
+                  setDeductions(deductions.filter((x) => x.id !== d.id));
+                  startTransition(() => removeDeductionAction(slip.id, d.id));
                 }}
-                className="flex h-7 w-7 items-center justify-center rounded-full text-red-600 hover:bg-red-50"
+                // スクロールのついでに押さないよう、目立たない色で入力欄から離して右端に置く
+                className="ml-auto flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-muted/70 hover:bg-red-50 hover:text-red-600"
               >
                 ✕
               </button>
@@ -867,6 +882,10 @@ function DeductionsSection({
             ＋追加
           </button>
         </div>
+      ) : null}
+
+      {isEditable && slip.removedDeductions && slip.removedDeductions.length > 0 ? (
+        <RemovedDeductions salarySlipId={slip.id} items={slip.removedDeductions} />
       ) : null}
 
       {showAddModal ? (
@@ -1028,6 +1047,41 @@ function AddDeductionModal({
           </button>
         </div>
       </div>
+    </div>
+  );
+}
+
+// ✕で消した控除。名前と金額を出して、押し間違えてもすぐ戻せるようにする
+function RemovedDeductions({ salarySlipId, items }: { salarySlipId: string; items: Deduction[] }) {
+  const [open, setOpen] = useState(false);
+  const [pending, startTransition] = useTransition();
+  return (
+    <div className="mt-3 text-xs" data-testid="removed-deductions">
+      <button type="button" onClick={() => setOpen((v) => !v)} className="font-semibold text-foreground/80 underline">
+        {open ? "▲ 閉じる" : `▼ 消した控除（${items.length}件）`}
+      </button>
+      {open ? (
+        <ul className="mt-2 flex flex-col divide-y divide-border/60">
+          {items.map((d) => (
+            <li key={d.id} className="flex flex-wrap items-center justify-between gap-2 py-1.5">
+              <span className="min-w-0">
+                {d.label}
+                <span className="ml-1 text-muted">
+                  {d.ratePercent != null ? `${d.ratePercent}%（${d.amount.toLocaleString()}円）` : `${d.amount.toLocaleString()}円`}
+                </span>
+              </span>
+              <button
+                type="button"
+                disabled={pending}
+                onClick={() => startTransition(() => restoreRemovedDeductionAction(salarySlipId, d.id))}
+                className="shrink-0 rounded-md border border-primary/40 px-2 py-0.5 font-semibold text-primary disabled:opacity-60"
+              >
+                控除に戻す
+              </button>
+            </li>
+          ))}
+        </ul>
+      ) : null}
     </div>
   );
 }

@@ -206,6 +206,33 @@ try {
   const amountValueAfterOverride = await insuranceRowAfterOverride.locator('input[type=number]').last().inputValue();
   log("直接上書きした金額100円は保持される", amountValueAfterOverride === "100");
 
+  // --- ✕で消した控除は「消した控除」に残り、戻せる ---
+  const deductionSection = admin.locator("section", { has: admin.locator("h2", { hasText: /^控除$/ }) });
+  const rowsBefore = await deductionSection.getByTestId("deduction-row").count();
+  await deductionSection.getByRole("button", { name: "雇用保険料を消す" }).click();
+  await admin.waitForTimeout(800);
+  log("✕で雇用保険料が控除欄から消える", (await deductionSection.getByTestId("deduction-row").count()) === rowsBefore - 1);
+  const removedJson = psql(`select "removedDeductions"::text from "SalarySlip" where id='${slipId}';`);
+  log("DBの「消した控除」に雇用保険料が残る", removedJson.includes("雇用保険料") && /"amount":\s*13000/.test(removedJson));
+  await admin.goto(payrollUrl);
+  await expandSalaryGroups(admin);
+  await admin.waitForTimeout(500);
+  const removedBox = deductionSection.getByTestId("removed-deductions");
+  await removedBox.getByRole("button", { name: /消した控除（1件）/ }).click();
+  log("「消した控除」に名前と金額が出る", (await removedBox.innerText()).includes("雇用保険料") && (await removedBox.innerText()).includes("100%（13,000円）"));
+  await admin.setViewportSize({ width: 390, height: 844 });
+  await deductionSection.scrollIntoViewIfNeeded();
+  await admin.waitForTimeout(300);
+  await deductionSection.screenshot({ path: "/tmp/claude-0/-home-user-TeeRA/080a6f73-edd8-511c-aeae-9c93d46ffc7b/scratchpad/removed-deductions.png" });
+  await admin.setViewportSize({ width: 1280, height: 720 });
+  await removedBox.getByRole("button", { name: "控除に戻す" }).click();
+  await admin.waitForFunction(() => !document.querySelector('[data-testid="removed-deductions"]'), null, { timeout: 8000 }).catch(() => {});
+  await admin.waitForTimeout(500);
+  log("「控除に戻す」で控除欄に戻る", (await deductionSection.getByTestId("deduction-row").count()) === rowsBefore);
+  const backJson = psql(`select "deductions"::text from "SalarySlip" where id='${slipId}';`);
+  // （上の「直接上書き」は雇用保険料の率欄に100を入れているので、100%＝13,000円になっている）
+  log("戻した控除は元の率・金額のまま", /"label":\s*"雇用保険料",\s*"amount":\s*13000,\s*"ratePercent":\s*100/.test(backJson));
+
   console.log(process.exitCode ? "PAYROLL DEDUCTIONS SMOKE TEST HAD FAILURES" : "PAYROLL DEDUCTIONS SMOKE TEST PASSED");
 } catch (err) {
   console.error("PAYROLL DEDUCTIONS SMOKE TEST FAILED", err);

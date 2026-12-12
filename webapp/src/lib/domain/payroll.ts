@@ -1120,6 +1120,34 @@ export async function restoreExcludedLineKey(salarySlipId: string, key: string) 
   await prisma.salarySlip.update({ where: { id: salarySlipId }, data: { excludedLineKeys: Array.from(keys) } });
 }
 
+// 手で入れた控除を✕で消す。消えたものが分からなくならないよう「消した控除」に残す（戻せる）
+export async function removeDeduction(salarySlipId: string, deductionId: string) {
+  const slip = await prisma.salarySlip.findUniqueOrThrow({ where: { id: salarySlipId } });
+  if (slip.status !== "DRAFT") throw new Error("not_draft");
+  const current = (slip.deductions as DeductionItem[]) ?? [];
+  const target = current.find((d) => d.id === deductionId);
+  if (!target) return;
+  const removed = ((slip.removedDeductions as DeductionItem[]) ?? []).filter((d) => d.id !== deductionId);
+  await prisma.salarySlip.update({
+    where: { id: salarySlipId },
+    data: { deductions: current.filter((d) => d.id !== deductionId) as never, removedDeductions: [...removed, target] as never },
+  });
+}
+
+// 「消した控除」から戻す（元の金額・率のまま控除欄の最後に入る）
+export async function restoreRemovedDeduction(salarySlipId: string, deductionId: string) {
+  const slip = await prisma.salarySlip.findUniqueOrThrow({ where: { id: salarySlipId } });
+  if (slip.status !== "DRAFT") throw new Error("not_draft");
+  const removed = (slip.removedDeductions as DeductionItem[]) ?? [];
+  const target = removed.find((d) => d.id === deductionId);
+  if (!target) return;
+  const current = ((slip.deductions as DeductionItem[]) ?? []).filter((d) => d.id !== deductionId);
+  await prisma.salarySlip.update({
+    where: { id: salarySlipId },
+    data: { deductions: [...current, target] as never, removedDeductions: removed.filter((d) => d.id !== deductionId) as never },
+  });
+}
+
 export async function updateDeductions(salarySlipId: string, deductions: DeductionItem[]) {
   return prisma.salarySlip.update({ where: { id: salarySlipId }, data: { deductions } });
 }

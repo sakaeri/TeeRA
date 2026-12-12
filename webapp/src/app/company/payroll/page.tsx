@@ -90,6 +90,7 @@ export default async function PayrollPage({
     status: string;
     lines: { id: string; kind: string; description: string; hours: number; rate: number; amount: number }[];
     deductions: { id: string; label: string; amount: number }[];
+    removedDeductions: { id: string; label: string; amount: number }[];
     paymentDay: string | null;
     issueDate: string | null;
     groupShiftLines: boolean;
@@ -181,6 +182,7 @@ export default async function PayrollPage({
             : null,
       })),
       deductions: slip.deductions as { id: string; label: string; amount: number }[],
+      removedDeductions: slip.status === "DRAFT" ? ((slip.removedDeductions as { id: string; label: string; amount: number }[]) ?? []) : [],
       paymentDay: slip.paymentDay,
       issueDate: slip.issueDate,
       groupShiftLines: slip.groupShiftLines,
