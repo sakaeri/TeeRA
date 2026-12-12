@@ -91,8 +91,8 @@ try {
   const flat = text.replace(/\s/g, "");
   log("タイトルと件数・合計（200,000+150,000+120,000+80,000+50,000=600,000円・5件）", flat.includes("振込一覧") && flat.includes("5件") && flat.includes("合計600,000円"));
   log("給料は差引支給額、請求書は請求金額で載る", flat.includes("200,000円") && flat.includes("50,000円") && flat.includes("給料") && flat.includes("請求書"));
-  log("振込先が変わった人は新しい振込先が載る", flat.includes("振込先が変わりました：新銀行") && !flat.includes("旧銀行"));
-  log("初めての人は振込先が載る（給料・請求書とも）", flat.includes("初めての振込：初回銀行") && flat.includes("初めての振込：委託銀行"));
+  log("振込先が変わった人は新しい振込先が載る", flat.includes("変更：新銀行") && !flat.includes("旧銀行"));
+  log("初めての人は振込先が載る（給料・請求書とも）", flat.includes("初めて：初回銀行") && flat.includes("初めて：委託銀行"));
   log("前回と同じ人・前回の記録がない人は振込先を載せない", !flat.includes("同じ銀行") && !flat.includes("以前銀行"));
   log("まだ発行していない人は下に名前が出る", flat.includes("振込下書きさんさん") && !flat.includes("下書き銀行"));
   log("支払日が出る", flat.includes(`${Number(month.slice(5, 7))}/25`));
