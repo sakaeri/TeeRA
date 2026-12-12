@@ -18,6 +18,7 @@ import {
 import {
   createPublicRecruitment,
   updateMaxEntries,
+  closeRecruitment,
   deleteRecruitment,
   affordableMaxEntries,
   assignStaffToRecruitment,
@@ -291,6 +292,27 @@ export async function updateMaxEntriesAction(recruitmentId: string, newMaxEntrie
   }
   revalidatePath("/company/calendar");
   return { error: null };
+}
+
+// まとめて締め切る（埋まった／いらなくなったオーダーの残りの枠の募集をやめる）。
+// 決まっている人はそのまま。権限のない・他社の募集は数えずに飛ばす。
+export async function closeRecruitmentsAction(recruitmentIds: string[]) {
+  const { userId, membership } = await requireCompanyAdminOrEditor();
+  const ids = [...new Set(recruitmentIds)].slice(0, 200);
+  const recruitments = await prisma.publicRecruitment.findMany({ where: { id: { in: ids }, companyId: membership.companyId } });
+  let closed = 0;
+  try {
+    for (const r of recruitments) {
+      if (!canManageShifts(membership, r.teamId)) continue;
+      const result = await closeRecruitment({ recruitmentId: r.id, updatedByUserId: userId });
+      if (result.closed) closed++;
+    }
+  } catch (error) {
+    revalidatePath("/company/calendar");
+    return { error: error instanceof Error ? error.message : "unknown", closed };
+  }
+  revalidatePath("/company/calendar");
+  return { error: null, closed };
 }
 
 // 削除（取り消し）する前に、派遣元のスタッフ分がキャンセル規定でどう扱われる

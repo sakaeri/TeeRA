@@ -241,6 +241,25 @@ export async function settlePastRecruitments(companyId: string) {
   }
 }
 
+// 締め切る: 埋まった／いらなくなったオーダーの、まだ決まっていない枠の募集をやめる。
+// 決まっている人（エントリー・シフト）には一切触れない。
+// - 1人以上決まっていれば、人数上限を決まった人数まで下げる（満員の表示になり、応募が来なくなる）
+// - まだ誰も決まっていなければ、上限を0にして STOPPED にする（カレンダー・スタッフの一覧から消える）
+// 公開募集でロックしていたTeeは、updateMaxEntries と同じ流れで未使用分が返金される。
+export async function closeRecruitment(params: { recruitmentId: string; updatedByUserId?: string }) {
+  const recruitment = await prisma.publicRecruitment.findUniqueOrThrow({ where: { id: params.recruitmentId } });
+  if (recruitment.status !== "PUBLISHED") return { closed: false as const };
+  const filledCount = await prisma.recruitmentEntry.count({
+    where: { publicRecruitmentId: recruitment.id, status: { not: "REJECTED" } },
+  });
+  if (filledCount >= recruitment.maxEntries) return { closed: false as const };
+  await updateMaxEntries({ recruitmentId: recruitment.id, newMaxEntries: filledCount, updatedByUserId: params.updatedByUserId });
+  if (filledCount === 0) {
+    await prisma.publicRecruitment.update({ where: { id: recruitment.id }, data: { status: "STOPPED" } });
+  }
+  return { closed: true as const };
+}
+
 // 削除: 間違えた/重複した募集を消す操作。停止(一時中断からの再開)は使い道が
 // ないため廃止 — 人数を絞りたいだけなら人数上限を減らせば足りる。
 // 既にエントリー済みの人がいれば、そのRecruitmentEntryとresultingShiftも
