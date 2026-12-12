@@ -1,0 +1,105 @@
+import { chromium } from "playwright-core";
+import { execSync } from "node:child_process";
+import * as pdfjs from "pdfjs-dist/legacy/build/pdf.mjs";
+import { extractMagicLinkFromLog } from "./_lib/magicLinkAuth.mjs";
+
+// 振込一覧PDF（給料明細タブの発行履歴の横）：
+// ・発行済みの給料明細（差引支給額）と承認済みの請求書（請求金額）を1人1行、□・名前・種類・支払日・金額で並べ、合計と件数を出す
+// ・振込先は、初めて振り込む人と、前回の支払いから変わった人だけ載せる（同じ人・前回の記録がない人は載せない）
+// ・まだ発行していない明細がある人は、下に名前を出す
+
+function log(label, ok) {
+  console.log(`${ok ? "OK  " : "FAIL"} ${label}`);
+  if (!ok) process.exitCode = 1;
+}
+function psql(sql) {
+  return execSync(`PGPASSWORD=postgres psql -h localhost -U postgres -d teera -t -A -c "${sql.replace(/"/g, '\\"')}"`)
+    .toString()
+    .split("\n")
+    .filter((line) => !/^(INSERT|UPDATE|DELETE)\s/.test(line))
+    .join("\n")
+    .trim();
+}
+const jst = new Date(Date.now() + 9 * 3600e3);
+const month = jst.toISOString().slice(0, 7);
+const prev = new Date(Date.UTC(jst.getUTCFullYear(), jst.getUTCMonth() - 1, 1)).toISOString().slice(0, 7);
+const suffix = Date.now();
+
+const browser = await chromium.launch({ executablePath: "/opt/pw-browsers/chromium" });
+const admin = await (await browser.newContext()).newPage();
+try {
+  const companyName = `振込一覧株式会社${suffix}`;
+  await admin.goto("http://localhost:3000/register");
+  await admin.fill("#name", "振込担当");
+  await admin.fill("#email", `tl-admin-${suffix}@example.com`);
+  await admin.click("button[type=submit]");
+  await admin.waitForTimeout(400);
+  await admin.goto(extractMagicLinkFromLog());
+  await admin.waitForURL("http://localhost:3000/register/company");
+  await admin.fill("#name", companyName);
+  await admin.click("button[type=submit]");
+  await admin.waitForURL("http://localhost:3000/company");
+  const companyId = psql(`select id from "Company" where name='${companyName}';`);
+  psql(`update "Company" set "planTier"='STANDARD' where id='${companyId}';`);
+
+  const bank = (b, n) => ({ bankName: b, branchName: "本店", accountType: "普通", accountNumber: n, accountHolderName: "テスト" });
+  const addStaff = (name, b) => {
+    const id = psql(`insert into "User" (id, email, "passwordHash", name, "updatedAt") values (gen_random_uuid()::text, 'tl-${name}-${suffix}@example.com', 'x', '${name}', now()) returning id;`);
+    psql(
+      `insert into "CompanyMembership" (id, "userId", "companyId", role, "createdAt", "bankName", "branchName", "accountType", "accountNumber", "accountHolderName") values (gen_random_uuid()::text, '${id}', '${companyId}', 'STAFF', now(), '${b.bankName}', '${b.branchName}', '${b.accountType}', '${b.accountNumber}', '${b.accountHolderName}');`,
+    );
+    return id;
+  };
+  const issued = (staffId, m, snap, status = "ISSUED") => {
+    const slip = psql(`insert into "SalarySlip" (id, "companyId", "staffUserId", "targetMonth", status, "updatedAt") values (gen_random_uuid()::text, '${companyId}', '${staffId}', '${m}', '${status}', now()) returning id;`);
+    if (status === "ISSUED") psql(`insert into "SalarySlipIssue" (id, "salarySlipId", "companyId", "targetMonth", snapshot, "chargedTee", "issuedAt") values (gen_random_uuid()::text, '${slip}', '${companyId}', '${m}', '${JSON.stringify(snap)}'::jsonb, false, now());`);
+  };
+
+  // 変わった人：前の月は旧銀行、今月は新銀行
+  const changed = addStaff("振込変更さん", bank("新銀行", "2222222"));
+  issued(changed, prev, { staffName: "振込変更さん", net: 100000, bank: bank("旧銀行", "1111111") });
+  issued(changed, month, { staffName: "振込変更さん", net: 200000, paymentDay: `${month}-25`, bank: bank("新銀行", "2222222") });
+  // 同じ人：前の月も今月も同じ
+  const same = addStaff("振込同じさん", bank("同じ銀行", "3333333"));
+  issued(same, prev, { staffName: "振込同じさん", net: 100000, bank: bank("同じ銀行", "3333333") });
+  issued(same, month, { staffName: "振込同じさん", net: 150000, paymentDay: `${month}-25`, bank: bank("同じ銀行", "3333333") });
+  // 前回の記録がない人（この機能より前の明細）：比べられないので出さない
+  const legacy = addStaff("振込以前さん", bank("以前銀行", "4444444"));
+  issued(legacy, prev, { staffName: "振込以前さん", net: 100000 });
+  issued(legacy, month, { staffName: "振込以前さん", net: 120000, paymentDay: `${month}-25`, bank: bank("以前銀行", "4444444") });
+  // 初めての人
+  const first = addStaff("振込初回さん", bank("初回銀行", "5555555"));
+  issued(first, month, { staffName: "振込初回さん", net: 80000, paymentDay: `${month}-25`, bank: bank("初回銀行", "5555555") });
+  // 業務委託：承認済みの請求書（初めて）
+  const contractor = addStaff("振込委託さん", bank("委託銀行", "6666666"));
+  psql(
+    `insert into "StaffInvoice" (id, "companyId", "staffUserId", "targetMonth", status, total, "submittedAt", "bankName", "branchName", "accountType", "accountNumber", "accountHolderName", "updatedAt") values (gen_random_uuid()::text, '${companyId}', '${contractor}', '${month}', 'APPROVED', 50000, now(), '委託銀行', '本店', '普通', '6666666', 'テスト', now());`,
+  );
+  // まだ発行していない人
+  const draft = addStaff("振込下書きさん", bank("下書き銀行", "7777777"));
+  issued(draft, month, {}, "DRAFT");
+
+  await admin.goto(`http://localhost:3000/company/payroll?month=${month}`);
+  log("発行履歴の横に「振込一覧PDF」がある", (await admin.getByText("振込一覧PDF").count()) === 1);
+  const res = await admin.request.get(`http://localhost:3000/api/salary-slips/transfer-list?month=${month}`);
+  log("PDFが返る", res.status() === 200 && res.headers()["content-type"] === "application/pdf");
+  const buf = await res.body();
+  (await import("node:fs")).writeFileSync("/tmp/claude-0/-home-user-TeeRA/080a6f73-edd8-511c-aeae-9c93d46ffc7b/scratchpad/transfer-list.pdf", buf);
+  const doc = await pdfjs.getDocument({ data: new Uint8Array(buf) }).promise;
+  let text = "";
+  for (let i = 1; i <= doc.numPages; i++) text += (await (await doc.getPage(i)).getTextContent()).items.map((it) => it.str).join("") + "\n";
+  const flat = text.replace(/\s/g, "");
+  log("タイトルと件数・合計（200,000+150,000+120,000+80,000+50,000=600,000円・5件）", flat.includes("振込一覧") && flat.includes("5件") && flat.includes("合計600,000円"));
+  log("給料は差引支給額、請求書は請求金額で載る", flat.includes("200,000円") && flat.includes("50,000円") && flat.includes("給料") && flat.includes("請求書"));
+  log("振込先が変わった人は新しい振込先が載る", flat.includes("振込先が変わりました：新銀行") && !flat.includes("旧銀行"));
+  log("初めての人は振込先が載る（給料・請求書とも）", flat.includes("初めての振込：初回銀行") && flat.includes("初めての振込：委託銀行"));
+  log("前回と同じ人・前回の記録がない人は振込先を載せない", !flat.includes("同じ銀行") && !flat.includes("以前銀行"));
+  log("まだ発行していない人は下に名前が出る", flat.includes("振込下書きさんさん") && !flat.includes("下書き銀行"));
+  log("支払日が出る", flat.includes(`${Number(month.slice(5, 7))}/25`));
+} catch (err) {
+  console.error("TRANSFER LIST SMOKE TEST FAILED", err);
+  process.exitCode = 1;
+} finally {
+  console.log(process.exitCode ? "TRANSFER LIST SMOKE TEST HAD FAILURES" : "TRANSFER LIST SMOKE TEST PASSED");
+  await browser.close();
+}
