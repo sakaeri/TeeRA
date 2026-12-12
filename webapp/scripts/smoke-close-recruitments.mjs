@@ -82,18 +82,17 @@ try {
   await dayModal.getByRole("button", { name: /募集一覧/ }).click();
   await dayModal.getByRole("button", { name: "編集" }).first().click();
   await page.waitForTimeout(300);
-  await page.getByRole("button", { name: "募集を締め切る" }).click();
+  await page.getByRole("button", { name: "募集を締め切る" }).last().click();
   const modal = page.getByTestId("close-recruitments-modal");
   await modal.waitFor();
-  const boxes = modal.locator("input[type=checkbox]");
-  log("同じオーダーの3日分が並ぶ（時間が違うオーダーは出ない）", (await boxes.count()) === 3);
-  log("最初はこの日だけ選ばれている", (await boxes.nth(0).isChecked()) && !(await boxes.nth(1).isChecked()));
+  const dayBoxes = modal.locator('input[aria-label$="を締め切る"]');
+  log("編集から開くと、その業務の3日分だけが並ぶ（時間が違うオーダーは出ない）", (await dayBoxes.count()) === 3 && (await modal.getByTestId("close-group").count()) === 1);
+  log("最初はこの日だけ選ばれている", (await dayBoxes.nth(0).isChecked()) && !(await dayBoxes.nth(1).isChecked()));
   log("決まっている人数と残りの枠が見える", (await modal.innerText()).includes("1名決定・残り2枠"));
-  await modal.getByRole("button", { name: "すべて選ぶ" }).click();
-  await boxes.nth(2).uncheck();
-  log("ボタンが「2日分を締め切る」になる", await modal.getByRole("button", { name: "2日分を締め切る" }).isVisible());
-  await page.screenshot({ path: `${SHOT}/close-recruitments.png` });
-  await modal.getByRole("button", { name: "2日分を締め切る" }).click();
+  await modal.getByLabel("倉庫ピッキングをすべて選ぶ").check();
+  await dayBoxes.nth(2).uncheck();
+  log("ボタンが「2件を締め切る」になる", await modal.getByRole("button", { name: "2件を締め切る" }).isVisible());
+  await modal.getByRole("button", { name: "2件を締め切る" }).click();
   await page.waitForTimeout(1200);
 
   const row = (id) => psql(`select status || ':' || "maxEntries" from "PublicRecruitment" where id='${id}';`);
@@ -108,6 +107,39 @@ try {
   await page.locator(`button:has(> span:text-is("${d1}"))`).first().click();
   await page.waitForTimeout(600);
   log("締め切った日（誰も決まっていない）の募集はカレンダーから消える", !(await page.locator('[data-testid="day-detail-popup"]').innerText()).includes("倉庫ピッキング"));
+  await page.getByRole("button", { name: "閉じる" }).first().click();
+
+  // 3日目に別の業務を足す
+  const kenpinId = psql(
+    `insert into "PublicRecruitment" (id, "companyId", title, date, "startTime", "endTime", "maxEntries", "lockedTee", status, visibility, "createdAt", "updatedAt") ` +
+      `values (gen_random_uuid()::text, '${companyId}', '検品', '${days[2]}', '10:00', '15:00', 2, 0, 'PUBLISHED', 'ORDER', now(), now()) returning id;`,
+  ).split("\n")[0];
+  await page.reload();
+  await page.waitForTimeout(1000);
+
+  // カレンダー上部のボタンから：全部の募集が業務ごとに並び、日付で絞って、その日の業務をまとめて締め切る
+  await page.getByRole("button", { name: "募集を締め切る" }).first().click();
+  const panel = page.getByTestId("close-recruitments-modal");
+  await panel.waitFor();
+  log("上部のボタンから開くと業務ごとにまとまって並ぶ（3業務）", (await panel.getByTestId("close-group").count()) === 3);
+  log("上部のボタンから開いたときは何も選ばれていない", (await panel.locator("input[type=checkbox]:checked").count()) === 0);
+  await panel.getByLabel("日付で絞る").selectOption("day");
+  await panel.getByLabel("締め切る日").fill(days[2]);
+  await page.waitForTimeout(200);
+  log("日付を指定すると、その日の募集だけになる（2業務×1日）", (await panel.locator('input[aria-label$="を締め切る"]').count()) === 2);
+  await panel.getByLabel("倉庫ピッキングをすべて選ぶ").check();
+  await panel.getByLabel("検品をすべて選ぶ").check();
+  await page.screenshot({ path: `${SHOT}/close-recruitments.png` });
+  await panel.getByRole("button", { name: "2件を締め切る" }).click();
+  await page.waitForTimeout(1200);
+  log("その日の業務をまとめて締め切れる", row(ids[2]) === "STOPPED:0" && row(kenpinId) === "STOPPED:0");
+  log("別の日はそのまま", row(otherId) === "PUBLISHED:2" && row(ids[1]) === "PUBLISHED:1");
+
+  await page.getByRole("button", { name: "募集を締め切る" }).first().click();
+  await page.getByLabel("業務で絞る").waitFor();
+  const opts = await page.getByLabel("業務で絞る").locator("option").allInnerTexts();
+  log("業務で絞る候補に、残りがある業務だけが出る", opts.length === 2 && opts[1].includes("13:00〜18:00"));
+  await page.getByRole("button", { name: "✕" }).last().click();
 
   console.log(process.exitCode ? "CLOSE RECRUITMENTS SMOKE TEST HAD FAILURES" : "CLOSE RECRUITMENTS SMOKE TEST PASSED");
 } catch (err) {
