@@ -2,6 +2,7 @@ import { chromium } from "playwright-core";
 import { execSync } from "node:child_process";
 import * as pdfjs from "pdfjs-dist/legacy/build/pdf.mjs";
 import { extractMagicLinkFromLog } from "./_lib/magicLinkAuth.mjs";
+import { loginViaEmail } from "./_lib/login.mjs";
 
 // 振込一覧PDF（給料明細タブの発行履歴の横）：
 // ・発行済みの給料明細（差引支給額）と承認済みの請求書（請求金額）を1人1行、□・名前・種類・支払日・金額で並べ、合計と件数を出す
@@ -52,7 +53,9 @@ try {
   };
   const issued = (staffId, m, snap, status = "ISSUED") => {
     const slip = psql(`insert into "SalarySlip" (id, "companyId", "staffUserId", "targetMonth", status, "updatedAt") values (gen_random_uuid()::text, '${companyId}', '${staffId}', '${m}', '${status}', now()) returning id;`);
-    if (status === "ISSUED") psql(`insert into "SalarySlipIssue" (id, "salarySlipId", "companyId", "targetMonth", snapshot, "chargedTee", "issuedAt") values (gen_random_uuid()::text, '${slip}', '${companyId}', '${m}', '${JSON.stringify(snap)}'::jsonb, false, now());`);
+    // 明細PDFが作れるだけの中身も入れておく
+    const full = { targetMonth: m, issuedAt: `${m}-28`, lines: [], deductions: [], paidLeaveDaysUsed: 0, paidLeaveDailyRate: 0, grossFromShifts: snap.net ?? 0, paidLeaveAmount: 0, gross: snap.net ?? 0, totalDeductions: 0, ...snap };
+    if (status === "ISSUED") psql(`insert into "SalarySlipIssue" (id, "salarySlipId", "companyId", "targetMonth", snapshot, "chargedTee", "issuedAt") values (gen_random_uuid()::text, '${slip}', '${companyId}', '${m}', '${JSON.stringify(full)}'::jsonb, false, now());`);
   };
 
   // 変わった人：前の月は旧銀行、今月は新銀行
@@ -91,11 +94,45 @@ try {
   const flat = text.replace(/\s/g, "");
   log("タイトルと件数・合計（200,000+150,000+120,000+80,000+50,000=600,000円・5件）", flat.includes("振込一覧") && flat.includes("5件") && flat.includes("合計600,000円"));
   log("給料は差引支給額、請求書は請求金額で載る", flat.includes("200,000円") && flat.includes("50,000円") && flat.includes("給料") && flat.includes("請求書"));
-  log("振込先が変わった人は新しい振込先が載る", flat.includes("振込先が変わりました：新銀行") && !flat.includes("旧銀行"));
-  log("初めての人は振込先が載る（給料・請求書とも）", flat.includes("初めての振込：初回銀行") && flat.includes("初めての振込：委託銀行"));
+  log("振込先が変わった人は新しい振込先が載る", flat.includes("変更：新銀行") && !flat.includes("旧銀行"));
+  log("初めての人は振込先が載る（給料・請求書とも）", flat.includes("初めて：初回銀行") && flat.includes("初めて：委託銀行"));
   log("前回と同じ人・前回の記録がない人は振込先を載せない", !flat.includes("同じ銀行") && !flat.includes("以前銀行"));
   log("まだ発行していない人は下に名前が出る", flat.includes("振込下書きさんさん") && !flat.includes("下書き銀行"));
   log("支払日が出る", flat.includes(`${Number(month.slice(5, 7))}/25`));
+
+  // --- チームのマネージャーは自分のチームの人だけ、リーダーは見られない ---
+  const teamId = psql(`insert into "Team" (id, "companyId", name) values (gen_random_uuid()::text, '${companyId}', '振込Aチーム') returning id;`);
+  for (const id of [changed, first]) psql(`insert into "TeamMembership" (id, "teamId", "userId", role) values (gen_random_uuid()::text, '${teamId}', '${id}', 'TEAM_MEMBER');`);
+  const hash = "\\$2b\\$10\\$/mEEG3MjInUs/GTnDFsVM./2.GDR18u06dgvlLCPnc1Xz2kVQRLga"; // password123
+  const teamUser = (key, role) => {
+    const id = psql(`insert into "User" (id, email, "passwordHash", name, "updatedAt") values (gen_random_uuid()::text, 'tl-${key}-${suffix}@example.com', '${hash}', '${key}', now()) returning id;`);
+    psql(`insert into "CompanyMembership" (id, "userId", "companyId", role) values (gen_random_uuid()::text, '${id}', '${companyId}', 'STAFF');`);
+    psql(`insert into "TeamMembership" (id, "teamId", "userId", role) values (gen_random_uuid()::text, '${teamId}', '${id}', '${role}');`);
+  };
+  teamUser("manager", "TEAM_MANAGER");
+  teamUser("leader", "TEAM_LEADER");
+  const pdfTextAs = async (page, url) => {
+    const r = await page.request.get(url);
+    if (r.status() !== 200) return { status: r.status(), text: "" };
+    const d = await pdfjs.getDocument({ data: new Uint8Array(await r.body()) }).promise;
+    let t = "";
+    for (let i = 1; i <= d.numPages; i++) t += (await (await d.getPage(i)).getTextContent()).items.map((it) => it.str).join("") + "\n";
+    return { status: 200, text: t.replace(/\s/g, "") };
+  };
+  const manager = await (await browser.newContext()).newPage();
+  await loginViaEmail(manager, `tl-manager-${suffix}@example.com`, "password123");
+  const mgr = await pdfTextAs(manager, `http://localhost:3000/api/salary-slips/transfer-list?month=${month}`);
+  log("マネージャーは振込一覧を開ける（自分のチームの2人だけ・合計280,000円）", mgr.status === 200 && mgr.text.includes("振込変更さん") && mgr.text.includes("振込初回さん") && !mgr.text.includes("振込同じさん") && mgr.text.includes("合計280,000円"));
+  const mgrBulk = await manager.request.get(`http://localhost:3000/api/salary-slips/bulk-pdf?month=${month}`);
+  log("マネージャーは一括PDFも開ける", mgrBulk.status() === 200);
+  const ownSlip = psql(`select id from "SalarySlip" where "staffUserId"='${changed}' and "targetMonth"='${month}';`);
+  const otherSlip = psql(`select id from "SalarySlip" where "staffUserId"='${same}' and "targetMonth"='${month}';`);
+  log("マネージャーは自分のチームの人の明細PDFを開ける", (await manager.request.get(`http://localhost:3000/api/salary-slips/${ownSlip}/pdf`)).status() === 200);
+  log("ほかのチームの人の明細PDFは開けない", (await manager.request.get(`http://localhost:3000/api/salary-slips/${otherSlip}/pdf`)).status() === 403);
+  const leader = await (await browser.newContext()).newPage();
+  await loginViaEmail(leader, `tl-leader-${suffix}@example.com`, "password123");
+  log("リーダーは振込一覧を開けない", (await leader.request.get(`http://localhost:3000/api/salary-slips/transfer-list?month=${month}`)).status() === 403);
+  log("リーダーは一括PDFも開けない", (await leader.request.get(`http://localhost:3000/api/salary-slips/bulk-pdf?month=${month}`)).status() === 403);
 } catch (err) {
   console.error("TRANSFER LIST SMOKE TEST FAILED", err);
   process.exitCode = 1;

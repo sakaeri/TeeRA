@@ -2,6 +2,8 @@ import { renderToBuffer } from "@react-pdf/renderer";
 import { isMonthHiddenByFreePlan, freePlanHiddenResponse } from "@/lib/domain/plans";
 import { verifySession, getActiveMembership } from "@/lib/auth/session";
 import { prisma } from "@/lib/prisma";
+import { canManageAny } from "@/lib/auth/permissions";
+import { getStaffTeamIds } from "@/lib/domain/teams";
 import { getTotals, getEmploymentType, payrollPeriod, buildSalarySlipPdfLines, orderSalarySlipPdfLines, resolveWorkplaceNamesByShiftId } from "@/lib/domain/payroll";
 import { todayJst } from "@/lib/date";
 import { SalarySlipDocument, type SalarySlipPdfData } from "@/lib/pdf/salarySlip";
@@ -21,7 +23,10 @@ export async function GET(request: Request, { params }: RouteContext<"/api/salar
   });
   if (!slip) return new Response("not found", { status: 404 });
 
-  const isCompanyMember = membership.companyId === slip.companyId && membership.role !== "STAFF";
+  // 会社側：本部は全員分、チームのマネージャーは自分のチームの人の明細だけ
+  const isCompanyMember =
+    membership.companyId === slip.companyId &&
+    (membership.role !== "STAFF" || canManageAny(membership, await getStaffTeamIds(slip.staffUserId)));
   // 会社側は無料プランなら直近3か月まで（スタッフ本人の明細は制限しない）
   if (isCompanyMember && (await isMonthHiddenByFreePlan(slip.companyId, slip.targetMonth))) return freePlanHiddenResponse();
   // スタッフ本人は、電子交付に同意していれば、発行済みの内容（最新の発行）だけ見られる（下書きは見せない）

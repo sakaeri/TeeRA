@@ -1,7 +1,7 @@
 import { renderToBuffer } from "@react-pdf/renderer";
 import { isMonthHiddenByFreePlan, freePlanHiddenResponse } from "@/lib/domain/plans";
 import { verifySession, getActiveMembership } from "@/lib/auth/session";
-import { isCompanyScopeAdmin } from "@/lib/auth/permissions";
+import { canManageAny, isCompanyScopeAdmin, isLeaderOnly } from "@/lib/auth/permissions";
 import { listStaff } from "@/lib/domain/roster";
 import { buildTransferList } from "@/lib/domain/transferList";
 import { prisma } from "@/lib/prisma";
@@ -11,7 +11,8 @@ import { TransferListDocument } from "@/lib/pdf/transferList";
 export async function GET(request: Request) {
   const { userId } = await verifySession();
   const membership = await getActiveMembership(userId);
-  if (!membership || membership.role === "STAFF") return new Response("forbidden", { status: 403 });
+  // 本部（管理者・編集者）は全員分、チームのマネージャーは自分のチームの人だけ。リーダー・スタッフは見られない
+  if (!membership || (!isCompanyScopeAdmin(membership) && isLeaderOnly(membership))) return new Response("forbidden", { status: 403 });
 
   const month = new URL(request.url).searchParams.get("month");
   if (!month || !/^\d{4}-\d{2}$/.test(month)) return new Response("month required", { status: 400 });
@@ -22,7 +23,7 @@ export async function GET(request: Request) {
   const payableStaff = allStaff.filter((s) => !s.viaAgencyRelationshipName);
   const staff = isCompanyScopeAdmin(membership)
     ? payableStaff
-    : payableStaff.filter((s) => s.teams.some((t) => membership.teamMemberships.some((tm) => tm.teamId === t.teamId)));
+    : payableStaff.filter((s) => canManageAny(membership, s.teams.map((t) => t.teamId)));
 
   const [list, company] = await Promise.all([
     buildTransferList({ companyId: membership.companyId, targetMonth: month, staffUserIds: new Set(staff.map((s) => s.userId)) }),
