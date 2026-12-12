@@ -430,6 +430,28 @@ export async function saveStaffInvoice(params: {
 }
 
 // 会社の画面の「業務委託のスタッフから届いた請求書」— 提出済み・差し戻し中・承認済み（下書きは出さない）
+// スタッフが請求書を取り下げる（間違えて出した・別の1枚にまとめたい時）。承認前（確認待ち・差し戻し中）だけ。
+// 会社がまだ開いていなければ、そのまま消す（会社には何も残らない）。開いた後なら「取り下げ」として残す
+// （開いた時の課金の記録を消さないため）。どちらでも、入っていた勤務は未請求に戻り、次の請求書に入れられる。
+export async function withdrawStaffInvoice(params: { staffUserId: string; invoiceId: string }) {
+  const invoice = await prisma.staffInvoice.findUnique({ where: { id: params.invoiceId } });
+  if (!invoice || invoice.staffUserId !== params.staffUserId) throw new StaffInvoiceError("請求書が見つかりません。");
+  if (invoice.status !== "SUBMITTED" && invoice.status !== "RETURNED") {
+    throw new StaffInvoiceError(invoice.status === "APPROVED" ? "承認済みの請求書は取り下げられません。会社に連絡してください。" : "この請求書は取り下げられません。");
+  }
+  if (!invoice.openedAt && !invoice.chargeSettledAt) {
+    await prisma.staffInvoice.delete({ where: { id: invoice.id } });
+    return { invoice, deleted: true as const };
+  }
+  await prisma.$transaction([
+    prisma.staffInvoice.update({ where: { id: invoice.id }, data: { status: "WITHDRAWN" } }),
+    prisma.staffInvoiceMessage.create({
+      data: { staffInvoiceId: invoice.id, author: "STAFF", kind: "WITHDRAW", body: "スタッフが請求書を取り下げました", userId: params.staffUserId },
+    }),
+  ]);
+  return { invoice, deleted: false as const };
+}
+
 export async function listReceivedStaffInvoices(companyId: string, targetMonth: string, staffUserIds: Set<string>) {
   const rows = await prisma.staffInvoice.findMany({
     where: { companyId, targetMonth, status: { not: "DRAFT" }, submittedAt: { not: null } },

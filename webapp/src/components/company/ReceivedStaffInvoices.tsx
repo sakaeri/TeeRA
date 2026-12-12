@@ -19,6 +19,7 @@ const STATUS_LABEL: Record<string, { text: string; className: string }> = {
   SUBMITTED: { text: "確認待ち", className: "bg-amber-100 text-amber-800" },
   RETURNED: { text: "差し戻し中", className: "bg-red-100 text-red-800" },
   APPROVED: { text: "承認済み", className: "bg-emerald-100 text-emerald-800" },
+  WITHDRAWN: { text: "取り下げ", className: "bg-gray-100 text-gray-600" },
 };
 
 export type ReceivedInvoiceRow = {
