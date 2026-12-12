@@ -412,8 +412,6 @@ export function CalendarView({
   const hasRecruitmentsToClose = openRecruitmentsToClose(recruitments).length > 0;
   const [showPdfMenu, setShowPdfMenu] = useState(false);
   const pdfMenuRef = useClickOutside<HTMLDivElement>(showPdfMenu, () => setShowPdfMenu(false));
-  const [showImageMenu, setShowImageMenu] = useState(false);
-  const imageMenuRef = useClickOutside<HTMLDivElement>(showImageMenu, () => setShowImageMenu(false));
 
   // 月送り（押した瞬間に次の月の枠を出す・指に合わせて動く・横スワイプ中は縦に動かない）
   const swipe = useMonthSwipe({
@@ -506,7 +504,7 @@ export function CalendarView({
     `/api/calendar/pdf?y=${year}&m=${month}${selectedTeamId ? `&team=${selectedTeamId}` : ""}${selectedRelationshipId ? `&rel=${selectedRelationshipId}` : ""}${selectedStaffId ? `&staff=${selectedStaffId}` : ""}${kind === "actual" ? "&kind=actual" : ""}`;
   async function sharePdfAsImage(kind: "schedule" | "actual") {
     if (sharingImage) return;
-    setShowImageMenu(false);
+    setShowPdfMenu(false);
     setSharingImage(true);
     try {
       const { pdfUrlToPngFiles, shareOrDownloadFiles } = await import("@/lib/pdfToImages");
@@ -650,29 +648,31 @@ export function CalendarView({
             </svg>
             <span className="hidden text-sm font-semibold lg:inline">絞り込み</span>
           </button>
+          {/* PDFと画像の共有は1つのボタンにまとめる（上部のボタンが多くなりすぎないように）。
+              開くと「PDFで見る」「画像で共有」それぞれにシフト表（予定）と実績表（請求の内容）が並ぶ */}
           <div ref={pdfMenuRef} className="relative">
             <button
               type="button"
+              disabled={sharingImage}
               onClick={() => setShowPdfMenu((v) => !v)}
-              aria-label="PDF出力"
-              title="PDF出力"
-              className="flex h-9 w-9 shrink-0 items-center justify-center gap-1.5 rounded-lg lg:w-auto lg:px-3 bg-rose-50 text-rose-700 hover:bg-rose-100"
+              aria-label="PDF・画像"
+              title="PDF・画像"
+              aria-expanded={showPdfMenu}
+              className="flex h-9 w-9 shrink-0 items-center justify-center gap-1.5 rounded-lg lg:w-auto lg:px-3 bg-sky-50 text-sky-700 hover:bg-sky-100 disabled:opacity-60"
             >
               <svg viewBox="0 0 24 24" fill="none" className="h-4 w-4 shrink-0">
-                <path
-                  d="M6 3h8l4 4v14a1 1 0 01-1 1H6a1 1 0 01-1-1V4a1 1 0 011-1z"
-                  stroke="currentColor"
-                  strokeWidth="1.8"
-                  strokeLinejoin="round"
-                />
-                <path d="M14 3v4h4" stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round" />
-                <path d="M8 12h8M8 15.5h8M8 18.5h5" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" />
+                <path d="M12 4v11" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
+                <path d="M8 8l4-4 4 4" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
+                <path d="M5 13v6a1 1 0 001 1h12a1 1 0 001-1v-6" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
               </svg>
-            <span className="hidden text-sm font-semibold lg:inline">PDF</span>
+              <span className="hidden text-sm font-semibold lg:inline">{sharingImage ? "作成中…" : "PDF・画像"}</span>
             </button>
-            {/* シフト表（予定）と実績表（請求書と同じ内容）を選んで出す */}
             {showPdfMenu ? (
-              <div className="absolute right-0 top-11 z-30 w-56 overflow-hidden rounded-xl border border-border bg-white text-sm shadow-lg">
+              <div
+                className="absolute right-0 top-11 z-30 w-64 overflow-hidden rounded-xl border border-border bg-white text-sm shadow-lg"
+                data-testid="export-menu"
+              >
+                <p className="bg-background px-4 py-1.5 text-xs font-semibold text-muted">PDFで見る</p>
                 {(
                   [
                     ["schedule", "シフト表（予定）", "予定と、報告があれば実際の時間"],
@@ -682,48 +682,27 @@ export function CalendarView({
                   <PdfLink
                     key={kind}
                     href={pdfHref(kind)}
-                    className="block border-b border-border/60 px-4 py-3 last:border-b-0 hover:bg-background"
+                    className="block border-b border-border/60 px-4 py-3 hover:bg-background"
                   >
                     <span className="block font-semibold text-primary">{label}</span>
                     <span className="block text-xs text-muted">{sub}</span>
                   </PdfLink>
                 ))}
-              </div>
-            ) : null}
-          </div>
-          <div ref={imageMenuRef} className="relative">
-            <button
-              type="button"
-              disabled={sharingImage}
-              onClick={() => setShowImageMenu((v) => !v)}
-              aria-label="画像で共有"
-              title="画像で共有"
-              className="flex h-9 w-9 shrink-0 items-center justify-center gap-1.5 rounded-lg lg:w-auto lg:px-3 bg-sky-50 text-sky-700 hover:bg-sky-100 disabled:opacity-60"
-            >
-              <svg viewBox="0 0 24 24" fill="none" className="h-4 w-4 shrink-0">
-                <rect x="3" y="4" width="18" height="16" rx="2" stroke="currentColor" strokeWidth="1.8" />
-                <circle cx="8.5" cy="9.5" r="1.5" stroke="currentColor" strokeWidth="1.4" />
-                <path d="M4 17l5-5 3 3 4-5 4 6" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
-              </svg>
-              <span className="hidden text-sm font-semibold lg:inline">{sharingImage ? "作成中…" : "画像で共有"}</span>
-            </button>
-            {/* PDFと同じく、シフト表（予定）と実績表（請求の内容）を選んで画像にする */}
-            {showImageMenu ? (
-              <div className="absolute right-0 top-11 z-30 w-56 overflow-hidden rounded-xl border border-border bg-white text-sm shadow-lg" data-testid="image-share-menu">
+                <p className="bg-background px-4 py-1.5 text-xs font-semibold text-muted">画像で共有</p>
                 {(
                   [
-                    ["schedule", "シフト表（予定）", "予定と、報告があれば実際の時間"],
-                    ["actual", "実績表（請求の内容）", "請求した出勤とキャンセル料"],
+                    ["schedule", "シフト表（予定）"],
+                    ["actual", "実績表（請求の内容）"],
                   ] as const
-                ).map(([kind, label, sub]) => (
+                ).map(([kind, label]) => (
                   <button
                     key={kind}
                     type="button"
                     onClick={() => sharePdfAsImage(kind)}
-                    className="block w-full border-b border-border/60 px-4 py-3 text-left hover:bg-background"
+                    aria-label={`${label}を画像で共有`}
+                    className="block w-full border-b border-border/60 px-4 py-3 text-left last:border-b-0 hover:bg-background"
                   >
                     <span className="block font-semibold text-primary">{label}</span>
-                    <span className="block text-xs text-muted">{sub}</span>
                   </button>
                 ))}
               </div>
