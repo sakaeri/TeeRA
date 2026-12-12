@@ -27,6 +27,9 @@ const styles = StyleSheet.create({
   colAmount: { width: 64, textAlign: "right" },
   name: {},
   bankNote: { color: "#9a3412", fontWeight: 700 },
+  teamTitle: { marginTop: 10, marginBottom: 2, fontSize: 9, fontWeight: 700, color: "#0b3d2e" },
+  subtotalRow: { flexDirection: "row", justifyContent: "flex-end", paddingVertical: 4, paddingHorizontal: 6 },
+  subtotalText: { fontWeight: 700, color: "#45534d" },
   totalRow: { flexDirection: "row", justifyContent: "flex-end", marginTop: 10, gap: 16 },
   totalText: { fontSize: 11, fontWeight: 700, color: "#0b3d2e" },
   pending: { marginTop: 14, color: "#45534d" },
@@ -48,6 +51,7 @@ function bankText(b: TransferBank) {
 
 export function TransferListDocument({ companyName, targetMonth, list }: { companyName: string; targetMonth: string; list: TransferList }) {
   const [y, m] = targetMonth.split("-").map(Number);
+  const showTeams = list.groups.some((g) => g.teamName !== null);
   return (
     <Document>
       <Page size="A4" style={styles.page}>
@@ -63,18 +67,31 @@ export function TransferListDocument({ companyName, targetMonth, list }: { compa
           <Text style={[styles.colAmount, styles.headerText]}>振込金額</Text>
         </View>
         {list.rows.length === 0 ? <Text style={styles.empty}>この月に振り込む明細・請求書はまだありません。</Text> : null}
-        {list.rows.map((r, i) => (
-          <View key={`${r.staffUserId}-${i}`} style={styles.row} wrap={false}>
-            <View style={styles.colCheck}>
-              <View style={styles.checkBox} />
-            </View>
-            <Text style={[styles.colName, styles.name]}>{r.name}</Text>
-            <Text style={[styles.colBank, styles.bankNote]}>
-              {r.bankNote ? `${r.bankNote.reason === "FIRST" ? "初めて：" : "変更："}${bankText(r.bankNote.bank)}` : ""}
-            </Text>
-            <Text style={styles.colKind}>{r.kind === "SALARY" ? "給料" : "請求書"}</Text>
-            <Text style={styles.colDay}>{formatDay(r.paymentDay)}</Text>
-            <Text style={styles.colAmount}>{yen(r.amount)}</Text>
+        {list.groups.map((g) => (
+          <View key={g.teamName ?? "none"}>
+            {/* チームを使っている会社だけ、チームの見出しと小計を出す */}
+            {showTeams ? <Text style={styles.teamTitle}>{g.teamName ?? "チームなし"}</Text> : null}
+            {g.rows.map((r, i) => (
+              <View key={`${r.staffUserId}-${i}`} style={styles.row} wrap={false}>
+                <View style={styles.colCheck}>
+                  <View style={styles.checkBox} />
+                </View>
+                <Text style={[styles.colName, styles.name]}>{r.name}</Text>
+                <Text style={[styles.colBank, styles.bankNote]}>
+                  {r.bankNote ? `${r.bankNote.reason === "FIRST" ? "初めて：" : "変更："}${bankText(r.bankNote.bank)}` : ""}
+                </Text>
+                <Text style={styles.colKind}>{r.kind === "SALARY" ? "給料" : "請求書"}</Text>
+                <Text style={styles.colDay}>{formatDay(r.paymentDay)}</Text>
+                <Text style={styles.colAmount}>{yen(r.amount)}</Text>
+              </View>
+            ))}
+            {showTeams ? (
+              <View style={styles.subtotalRow}>
+                <Text style={styles.subtotalText}>
+                  {g.rows.length}件　小計 {yen(g.total)}
+                </Text>
+              </View>
+            ) : null}
           </View>
         ))}
         <View style={styles.totalRow}>

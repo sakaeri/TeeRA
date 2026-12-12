@@ -99,6 +99,7 @@ try {
   log("前回と同じ人・前回の記録がない人は振込先を載せない", !flat.includes("同じ銀行") && !flat.includes("以前銀行"));
   log("まだ発行していない人は下に名前が出る", flat.includes("振込下書きさんさん") && !flat.includes("下書き銀行"));
   log("支払日が出る", flat.includes(`${Number(month.slice(5, 7))}/25`));
+  log("チームを作っていない会社は1つの表のまま（小計・チームなしは出ない）", !flat.includes("小計") && !flat.includes("チームなし"));
 
   // --- チームのマネージャーは自分のチームの人だけ、リーダーは見られない ---
   const teamId = psql(`insert into "Team" (id, "companyId", name) values (gen_random_uuid()::text, '${companyId}', '振込Aチーム') returning id;`);
@@ -109,6 +110,9 @@ try {
     psql(`insert into "CompanyMembership" (id, "userId", "companyId", role) values (gen_random_uuid()::text, '${id}', '${companyId}', 'STAFF');`);
     psql(`insert into "TeamMembership" (id, "teamId", "userId", role) values (gen_random_uuid()::text, '${teamId}', '${id}', '${role}');`);
   };
+  // 2つ目のチーム（振込変更さんは両方に入る → 上にあるAチームの1か所だけに載る）
+  const teamB = psql(`insert into "Team" (id, "companyId", name, "createdAt") values (gen_random_uuid()::text, '${companyId}', '振込Bチーム', now() + interval '1 second') returning id;`);
+  for (const id of [changed, same]) psql(`insert into "TeamMembership" (id, "teamId", "userId", role) values (gen_random_uuid()::text, '${teamB}', '${id}', 'TEAM_MEMBER');`);
   teamUser("manager", "TEAM_MANAGER");
   teamUser("leader", "TEAM_LEADER");
   const pdfTextAs = async (page, url) => {
@@ -119,6 +123,15 @@ try {
     for (let i = 1; i <= d.numPages; i++) t += (await (await d.getPage(i)).getTextContent()).items.map((it) => it.str).join("") + "\n";
     return { status: 200, text: t.replace(/\s/g, "") };
   };
+  const grouped = await pdfTextAs(admin, `http://localhost:3000/api/salary-slips/transfer-list?month=${month}`);
+  (await import("node:fs")).writeFileSync("/tmp/claude-0/-home-user-TeeRA/080a6f73-edd8-511c-aeae-9c93d46ffc7b/scratchpad/transfer-list-teams.pdf", await (await admin.request.get(`http://localhost:3000/api/salary-slips/transfer-list?month=${month}`)).body());
+  const g = grouped.text;
+  const iA = g.indexOf("振込Aチーム"), iB = g.indexOf("振込Bチーム"), iNone = g.indexOf("チームなし");
+  log("チームごとに見出しが出る（A→B→チームなしの順）", iA >= 0 && iB > iA && iNone > iB);
+  log("Aチーム：2件　小計280,000円", g.slice(iA, iB).includes("2件小計280,000円") && g.slice(iA, iB).includes("振込変更さん") && g.slice(iA, iB).includes("振込初回さん"));
+  log("2つのチームに入っている人は上のチームの1か所だけ", g.split("振込変更さん").length === 2 && !g.slice(iB, iNone).includes("振込変更さん"));
+  log("Bチーム：1件　小計150,000円（振込同じさん）", g.slice(iB, iNone).includes("振込同じさん") && g.slice(iB, iNone).includes("1件小計"));
+  log("チームなしに残りの人、全体の合計は600,000円のまま", g.slice(iNone).includes("振込委託さん") && g.includes("5件合計600,000円"));
   const manager = await (await browser.newContext()).newPage();
   await loginViaEmail(manager, `tl-manager-${suffix}@example.com`, "password123");
   const mgr = await pdfTextAs(manager, `http://localhost:3000/api/salary-slips/transfer-list?month=${month}`);
