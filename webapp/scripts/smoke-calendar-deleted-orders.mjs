@@ -56,7 +56,7 @@ try {
   // PCではボタンに文字も出る
   const toolbarText = await page.getByRole("button", { name: "絞り込み", exact: true }).innerText();
   log("PCの幅では絞り込みボタンに「絞り込み」と出る", toolbarText.includes("絞り込み"));
-  log("PDF・画像のボタンにも文字が出る", (await page.getByRole("button", { name: "PDF出力" }).innerText()).includes("PDF") && (await page.getByRole("button", { name: "画像でシフトを共有" }).innerText()).includes("画像で共有"));
+  log("PDF・画像は1つのボタンにまとまり、文字も出る", (await page.getByRole("button", { name: "PDF・画像" }).innerText()).includes("PDF・画像"));
 
   // 削除したオーダーが日別詳細に残る
   await page.locator(`button:has(> span:text-is("${d}"))`).first().click();
