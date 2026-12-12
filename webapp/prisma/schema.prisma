@@ -1410,6 +1410,8 @@ model SalarySlip {
   excludedShiftIds     Json             @default("[]")
   // ✕で外した自動の項目（手当・残業・月給・勤務から入る控除）。作り直しても戻らないように覚えておく
   excludedLineKeys     Json             @default("[]")
+  // ✕で消した控除（手で入れたもの）。何を消したか分かるように残して、控除欄の下から戻せる
+  removedDeductions    Json             @default("[]")
   // PDFの勤務内訳を「勤務先（業務）×単価」ごとに1行にまとめる（falseならシフト1件ずつ）
   groupShiftLines      Boolean          @default(true)
   // PDFの勤務内訳に勤務先を載せる（falseなら業務内容だけ。同じ業務内容・単価なら勤務先が違ってもまとめる）

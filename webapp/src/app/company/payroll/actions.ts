@@ -20,6 +20,8 @@ import {
   updateLine,
   deleteLine,
   updateDeductions,
+  removeDeduction,
+  restoreRemovedDeduction,
   excludeAutoDeduction,
   restoreExcludedLineKey,
   updatePaidLeave,
@@ -94,6 +96,19 @@ export async function setSalarySlipLineOrderAction(salarySlipId: string, lineOrd
 export async function updateDeductionsAction(salarySlipId: string, deductions: DeductionItem[]) {
   await assertAccess(salarySlipId);
   await updateDeductions(salarySlipId, deductions);
+  revalidatePath("/company/payroll");
+}
+
+// 手で入れた控除を✕で消す（「消した控除」に残る）
+export async function removeDeductionAction(salarySlipId: string, deductionId: string) {
+  await assertAccess(salarySlipId);
+  await removeDeduction(salarySlipId, String(deductionId));
+  revalidatePath("/company/payroll");
+}
+
+export async function restoreRemovedDeductionAction(salarySlipId: string, deductionId: string) {
+  await assertAccess(salarySlipId);
+  await restoreRemovedDeduction(salarySlipId, String(deductionId));
   revalidatePath("/company/payroll");
 }
 
