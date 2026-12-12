@@ -5,12 +5,13 @@ import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { PdfLink } from "@/components/PdfLink";
 import { WorkReportThread, type WorkReportThreadMessage } from "@/components/WorkReportThread";
-import { saveStaffInvoiceAction } from "@/app/staff/actions";
+import { saveStaffInvoiceAction, withdrawStaffInvoiceAction } from "@/app/staff/actions";
+import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { computeStaffInvoiceTotals, sanitizeExpenses, type StaffInvoiceExpense } from "@/lib/staffInvoiceTotals";
 
 type Invoice = {
   id: string | null;
-  status: "DRAFT" | "SUBMITTED" | "RETURNED" | "APPROVED";
+  status: "DRAFT" | "SUBMITTED" | "RETURNED" | "APPROVED" | "WITHDRAWN";
   editable: boolean;
   workLines: { shiftId: string; description: string; hours: number; rate: number; amount: number; kind?: "ALLOWANCE" | "CANCEL_PAY" | "OVERTIME" }[];
   expenses: StaffInvoiceExpense[];
@@ -87,6 +88,22 @@ export function StaffInvoiceEditor({
 }) {
   const router = useRouter();
   const [pending, startTransition] = useTransition();
+  const [confirmWithdraw, setConfirmWithdraw] = useState(false);
+  const [withdrawError, setWithdrawError] = useState<string | null>(null);
+  const canWithdraw = Boolean(invoice.id) && (invoice.status === "SUBMITTED" || invoice.status === "RETURNED");
+  function withdraw() {
+    if (!invoice.id) return;
+    setWithdrawError(null);
+    startTransition(async () => {
+      const result = await withdrawStaffInvoiceAction(invoice.id!);
+      if (!result.ok) {
+        setWithdrawError(result.message);
+        setConfirmWithdraw(false);
+        return;
+      }
+      router.replace(`/staff/invoices?month=${targetMonth}`);
+    });
+  }
   const [expenses, setExpenses] = useState<StaffInvoiceExpense[]>(invoice.expenses);
   // 「その他の項目」の入力ポップアップ（index=null は新しく足す）
   const [itemForm, setItemForm] = useState<ItemForm | null>(null);
@@ -187,6 +204,10 @@ export function StaffInvoiceEditor({
             </div>
           ) : null}
         </div>
+      ) : invoice.status === "WITHDRAWN" ? (
+        <div className="rounded-2xl bg-gray-100 px-4 py-3 text-sm text-gray-700">
+          <p>この請求書は取り下げました。入っていた勤務は、別の請求書に入れられます。</p>
+        </div>
       ) : invoice.status === "RETURNED" ? (
         <div className="rounded-2xl bg-red-50 px-4 py-3 text-sm text-red-900">
           <p className="font-semibold">会社から差し戻されました。内容を確かめて、もう一度提出してください。</p>
@@ -200,6 +221,29 @@ export function StaffInvoiceEditor({
             勤務の行は、最新の業務報告から自動で入り直しています（会社が直した内容・付けた手当も入っています）。直すところが無ければ、そのまま「もう一度提出する」を押してください。
           </p>
         </div>
+      ) : null}
+
+      {canWithdraw ? (
+        <div className="flex flex-col items-end gap-1">
+          <button
+            type="button"
+            disabled={pending}
+            onClick={() => setConfirmWithdraw(true)}
+            className="text-xs text-muted underline hover:text-red-700 disabled:opacity-60"
+          >
+            この請求書を取り下げる
+          </button>
+          {withdrawError ? <p className="text-xs text-red-700">{withdrawError}</p> : null}
+        </div>
+      ) : null}
+      {confirmWithdraw ? (
+        <ConfirmDialog
+          message="この請求書を取り下げますか？入っていた勤務は未請求に戻り、別の請求書に入れられます。"
+          confirmLabel="取り下げる"
+          pending={pending}
+          onConfirm={withdraw}
+          onCancel={() => setConfirmWithdraw(false)}
+        />
       ) : null}
 
       {nextHref ? (

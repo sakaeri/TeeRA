@@ -32,6 +32,7 @@ export function WorkReportThread({ messages, viewer, defaultOpen = false }: { me
                   }`}
                 >
                   {m.kind === "REJECT" ? <span className="mb-0.5 block text-[10px] font-semibold opacity-80">差し戻し</span> : null}
+                  {m.kind === "WITHDRAW" ? <span className="mb-0.5 block text-[10px] font-semibold opacity-80">取り下げ</span> : null}
                   {m.body}
                 </p>
               </li>

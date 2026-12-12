@@ -1488,6 +1488,8 @@ enum StaffInvoiceStatus {
   SUBMITTED
   RETURNED
   APPROVED
+  // スタッフが取り下げた（会社が一度開いた後の取り下げだけ残す。開く前なら消す）
+  WITHDRAWN
 }
 
 model StaffInvoice {

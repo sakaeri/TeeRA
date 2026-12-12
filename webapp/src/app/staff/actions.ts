@@ -36,7 +36,7 @@ import { updateMembershipIdDocument, updateMembershipBankInfo, updateStaffAddres
 import { addStaffRelationshipNote } from "@/lib/domain/relationships";
 import { prisma } from "@/lib/prisma";
 import { consentToElectronicPayslip } from "@/lib/domain/staffPayslips";
-import { saveStaffInvoice, StaffInvoiceError, type StaffInvoiceInput } from "@/lib/domain/staffInvoices";
+import { saveStaffInvoice, withdrawStaffInvoice, StaffInvoiceError, type StaffInvoiceInput } from "@/lib/domain/staffInvoices";
 
 async function assertOwnShift(shiftId: string, staffUserId: string) {
   const shift = await prisma.shift.findUniqueOrThrow({ where: { id: shiftId } });
@@ -465,6 +465,20 @@ export async function consentToElectronicPayslipAction(companyId: string) {
   const { userId } = await requireCompanyStaffRole();
   await consentToElectronicPayslip(userId, companyId);
   revalidatePath("/staff/payslips");
+}
+
+// 業務委託の請求書：取り下げ（承認前だけ）
+export async function withdrawStaffInvoiceAction(invoiceId: string): Promise<{ ok: true } | { ok: false; message: string }> {
+  const { userId } = await requireCompanyStaffRole();
+  try {
+    await withdrawStaffInvoice({ staffUserId: userId, invoiceId });
+  } catch (e) {
+    if (e instanceof StaffInvoiceError) return { ok: false, message: e.message };
+    throw e;
+  }
+  revalidatePath("/staff/invoices");
+  revalidatePath("/company/payroll");
+  return { ok: true };
 }
 
 // 業務委託の請求書：下書きの保存・提出

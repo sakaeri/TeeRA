@@ -1,0 +1,1 @@
+ALTER TYPE "StaffInvoiceStatus" ADD VALUE 'WITHDRAWN';
