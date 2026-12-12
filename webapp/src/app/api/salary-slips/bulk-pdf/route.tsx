@@ -3,7 +3,7 @@ import { renderStaffInvoicePdf } from "@/lib/pdf/renderStaffInvoicePdf";
 import { isMonthHiddenByFreePlan, freePlanHiddenResponse } from "@/lib/domain/plans";
 import { PDFDocument } from "pdf-lib";
 import { verifySession, getActiveMembership } from "@/lib/auth/session";
-import { isCompanyScopeAdmin } from "@/lib/auth/permissions";
+import { canManageAny, isCompanyScopeAdmin, isLeaderOnly } from "@/lib/auth/permissions";
 import { listStaff } from "@/lib/domain/roster";
 import { listSalarySlipsForCompany, getEmploymentType, buildSalarySlipPdfLines, orderSalarySlipPdfLines, resolveWorkplaceNamesByShiftId } from "@/lib/domain/payroll";
 import { prisma } from "@/lib/prisma";
@@ -12,7 +12,8 @@ import { SalarySlipDocument, type SalarySlipPdfData } from "@/lib/pdf/salarySlip
 export async function GET(request: Request) {
   const { userId } = await verifySession();
   const membership = await getActiveMembership(userId);
-  if (!membership || membership.role === "STAFF") return new Response("forbidden", { status: 403 });
+  // 本部（管理者・編集者）は全員分、チームのマネージャーは自分のチームの人だけ。リーダー・スタッフは見られない
+  if (!membership || (!isCompanyScopeAdmin(membership) && isLeaderOnly(membership))) return new Response("forbidden", { status: 403 });
 
   const url = new URL(request.url);
   const month = url.searchParams.get("month");
@@ -23,7 +24,7 @@ export async function GET(request: Request) {
   const payableStaff = allStaff.filter((s) => !s.viaAgencyRelationshipName);
   const staff = isCompanyScopeAdmin(membership)
     ? payableStaff
-    : payableStaff.filter((s) => s.teams.some((t) => membership.teamMemberships.some((tm) => tm.teamId === t.teamId)));
+    : payableStaff.filter((s) => canManageAny(membership, s.teams.map((t) => t.teamId)));
   const accessibleStaffIds = new Set(staff.map((s) => s.userId));
 
   const slipsThisMonth = (await listSalarySlipsForCompany(membership.companyId, month)).filter(
