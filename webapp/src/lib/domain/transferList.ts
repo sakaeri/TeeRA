@@ -21,8 +21,17 @@ export type TransferRow = {
   bankNote: { reason: "FIRST" | "CHANGED"; bank: TransferBank } | null;
 };
 
+export type TransferGroup = {
+  // チーム名（チームを使っていない会社・どのチームにも入っていない人は null）
+  teamName: string | null;
+  rows: TransferRow[];
+  total: number;
+};
+
 export type TransferList = {
   rows: TransferRow[];
+  // チームごとに分けた行（チームを使っていない会社は1つだけ）
+  groups: TransferGroup[];
   total: number;
   // まだ発行していない明細・承認していない請求書がある人
   pendingNames: string[];
@@ -39,8 +48,14 @@ function bankOfSnapshot(snapshot: unknown): TransferBank | null {
   return bank ?? null;
 }
 
-export async function buildTransferList(params: { companyId: string; targetMonth: string; staffUserIds: Set<string> }): Promise<TransferList> {
-  const { companyId, targetMonth, staffUserIds } = params;
+export async function buildTransferList(params: {
+  companyId: string;
+  targetMonth: string;
+  staffUserIds: Set<string>;
+  // 載せるチーム（複数のチームに入っている人は、チーム一覧で上にあるチームの1か所だけ）。order が小さいほど上
+  teamOf?: Map<string, { name: string; order: number }>;
+}): Promise<TransferList> {
+  const { companyId, targetMonth, staffUserIds, teamOf } = params;
   const ids = [...staffUserIds];
   const [slips, invoices, memberships] = await Promise.all([
     prisma.salarySlip.findMany({
@@ -136,8 +151,20 @@ export async function buildTransferList(params: { companyId: string; targetMonth
   }
   // 支払日ごと、その中は名前順
   rows.sort((a, b) => (a.paymentDay ?? "9999") .localeCompare(b.paymentDay ?? "9999") || a.name.localeCompare(b.name, "ja"));
+  // チームごとに分ける（チームの並び順、どのチームにも入っていない人は最後）
+  const groupMap = new Map<string, TransferGroup & { order: number }>();
+  for (const r of rows) {
+    const team = teamOf?.get(r.staffUserId) ?? null;
+    const key = team ? `t:${team.name}:${team.order}` : "none";
+    if (!groupMap.has(key)) groupMap.set(key, { teamName: team?.name ?? null, order: team?.order ?? Number.MAX_SAFE_INTEGER, rows: [], total: 0 });
+    const g = groupMap.get(key)!;
+    g.rows.push(r);
+    g.total += r.amount;
+  }
+  const groups = [...groupMap.values()].sort((a, b) => a.order - b.order).map(({ teamName, rows, total }) => ({ teamName, rows, total }));
   return {
     rows,
+    groups,
     total: rows.reduce((sum, r) => sum + r.amount, 0),
     pendingNames: [...pending].sort((a, b) => a.localeCompare(b, "ja")),
   };
