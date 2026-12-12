@@ -5,6 +5,7 @@ import { RequestDatesCalendar } from "@/components/company/RequestCalendars";
 import { useEffect, useState, useTransition, type ReactNode } from "react";
 import { PdfLink } from "@/components/PdfLink";
 import Link from "next/link";
+import { todayJst } from "@/lib/date";
 import { useRouter } from "next/navigation";
 import { buildWorkRequestColors, type NoteColor } from "@/lib/requestNoteColors";
 import {
@@ -1643,40 +1644,48 @@ function DuePaidLeaveGrantsPopup({ entries, onClose }: { entries: DuePaidLeaveGr
   const [pending, startTransition] = useTransition();
   const [skippedIds, setSkippedIds] = useState<Set<string>>(new Set());
   const visibleEntries = entries.filter((e) => !skippedIds.has(e.membershipId));
+  const [today] = useState(() => todayJst());
 
   return (
     <PopupShell title="有給付与" subtitle="次回付与予定日が近づいている、または過ぎています" onClose={onClose}>
-      {visibleEntries.map((e) => (
-        <div key={e.membershipId} className="flex items-center justify-between rounded-xl border border-border/60 p-4 text-sm">
-          <div>
-            <div className="flex items-center gap-2">
-              <p className="font-medium">{e.staffName}</p>
-              <span className="rounded-full bg-sky-100 px-2 py-0.5 text-xs text-sky-800">{e.nextGrantDate}〜</span>
+      {visibleEntries.map((e) => {
+        const overdue = e.nextGrantDate < today;
+        return (
+          // 名前と予定日は左に2段で、ボタンは右にまとめる（狭い画面で名前や日付が途中で折り返さないように）
+          <div key={e.membershipId} className="flex items-center justify-between gap-3 rounded-xl border border-border/60 p-4 text-sm" data-testid="paid-leave-grant-row">
+            <div className="min-w-0">
+              <p className="truncate font-medium">{e.staffName}</p>
+              <p className="mt-0.5 flex flex-wrap items-center gap-1.5 text-xs text-muted">
+                <span className="whitespace-nowrap">付与予定 {e.nextGrantDate.replaceAll("-", "/")}</span>
+                {overdue ? (
+                  <span className="whitespace-nowrap rounded-full bg-red-50 px-2 py-0.5 text-red-700">過ぎています</span>
+                ) : null}
+              </p>
+            </div>
+            <div className="flex shrink-0 flex-col gap-1.5 sm:flex-row sm:items-center">
+              <Link
+                href={`/company/roster?staff=${e.staffUserId}&tab=contracts`}
+                className="whitespace-nowrap rounded-lg bg-primary px-3 py-1.5 text-center text-xs font-semibold text-primary-foreground sm:order-2"
+              >
+                確認する
+              </Link>
+              <button
+                type="button"
+                disabled={pending}
+                onClick={() =>
+                  startTransition(async () => {
+                    await skipStaffPaidLeaveGrantAction(e.membershipId);
+                    setSkippedIds((prev) => new Set(prev).add(e.membershipId));
+                  })
+                }
+                className="whitespace-nowrap rounded-lg border border-border px-3 py-1.5 text-xs text-muted disabled:opacity-60 sm:order-1"
+              >
+                付与しない
+              </button>
             </div>
           </div>
-          <div className="flex shrink-0 items-center gap-2">
-            <button
-              type="button"
-              disabled={pending}
-              onClick={() =>
-                startTransition(async () => {
-                  await skipStaffPaidLeaveGrantAction(e.membershipId);
-                  setSkippedIds((prev) => new Set(prev).add(e.membershipId));
-                })
-              }
-              className="rounded-lg border border-border px-3 py-1.5 text-xs text-muted disabled:opacity-60"
-            >
-              付与しない
-            </button>
-            <Link
-              href={`/company/roster?staff=${e.staffUserId}&tab=contracts`}
-              className="rounded-lg bg-primary px-3 py-1.5 text-xs font-semibold text-primary-foreground"
-            >
-              確認する
-            </Link>
-          </div>
-        </div>
-      ))}
+        );
+      })}
       {visibleEntries.length === 0 ? <p className="text-center text-muted">付与予定のスタッフはいません。</p> : null}
     </PopupShell>
   );
