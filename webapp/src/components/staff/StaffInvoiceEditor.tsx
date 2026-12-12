@@ -31,6 +31,8 @@ type Invoice = {
   sequence: number;
   periodEnd: string | null;
   earlierCount: number;
+  // この月の最初の日（YYYY-MM-DD）。これより前の勤務は「前の月以前の分」として分けて出す
+  periodStart?: string | null;
   // 選んだ月の勤務が無く、前の月以前の分だけの時のその月
   suggestedMonth?: string | null;
   // ✅を外した勤務（下書き・差し戻し中だけ）
@@ -138,6 +140,81 @@ export function StaffInvoiceEditor({
     });
   }
   const includedWorkLines = editable ? invoice.workLines.filter((l) => !unchecked.has(l.shiftId)) : invoice.workLines;
+
+  // 前の月以前の未請求の勤務は、その月の勤務と分けて出す（最初は✅なし。入れるかはスタッフが選ぶ）
+  const lineDate = (l: { description: string }) => l.description.slice(0, 10);
+  const earlierLines = invoice.periodStart ? invoice.workLines.filter((l) => lineDate(l) < invoice.periodStart!) : [];
+  const currentLines = invoice.periodStart ? invoice.workLines.filter((l) => lineDate(l) >= invoice.periodStart!) : invoice.workLines;
+  const splitEarlier = editable && earlierLines.length > 0 && currentLines.length > 0;
+  const earlierShiftIds = [...new Set(earlierLines.map((l) => l.shiftId))];
+  const earlierShiftCount = new Set(earlierLines.filter((l) => !l.kind).map((l) => l.shiftId)).size;
+  function setEarlierChecked(checked: boolean) {
+    setUnchecked((prev) => {
+      const next = new Set(prev);
+      for (const id of earlierShiftIds) {
+        if (checked) next.delete(id);
+        else next.add(id);
+      }
+      return next;
+    });
+  }
+
+  // 勤務の行（手当の行は、その日の勤務の下に「＋帯同手当」で出す。✅は勤務と一緒に付け外しされる）
+  function renderWorkLines(lines: Invoice["workLines"]) {
+    return (
+          <ul className="divide-y divide-border/60 text-sm">
+            {/* 手当の行は、その日の勤務の下に「＋帯同手当」で出す（✅は勤務と一緒に付け外しされる） */}
+            {lines
+              .filter((l) => l.kind !== "ALLOWANCE" || !invoice.workLines.some((w) => w.kind !== "ALLOWANCE" && w.shiftId === l.shiftId))
+              .map((l) => {
+              const v = splitLine(l.description);
+              const allowances = l.kind === "ALLOWANCE" ? [] : invoice.workLines.filter((a) => a.kind === "ALLOWANCE" && a.shiftId === l.shiftId);
+              const off = editable && unchecked.has(l.shiftId);
+              return (
+                // 直せる間は、行のどこを押しても✅を付け外しできる（小さい四角を狙わなくていいように）
+                <li
+                  key={`${l.shiftId}-${l.description}`}
+                  onClick={editable ? () => toggleLine(l.shiftId) : undefined}
+                  className={`flex items-center justify-between gap-3 py-2 ${off ? "opacity-50" : ""} ${editable ? "cursor-pointer select-none" : ""}`}
+                  data-testid="staff-invoice-line-row"
+                >
+                  <span className="flex min-w-0 items-center">
+                    {editable ? (
+                      <input
+                        type="checkbox"
+                        checked={!off}
+                        onChange={() => toggleLine(l.shiftId)}
+                        // 行の押下と二重に切り替わらないように
+                        onClick={(e) => e.stopPropagation()}
+                        aria-label={`${v.date}の勤務をこの請求書に入れる`}
+                        className="mr-2 h-4 w-4 shrink-0 accent-primary"
+                        data-testid="staff-invoice-line-check"
+                      />
+                    ) : null}
+                    <span className="min-w-0">
+                    <span className="mr-2 text-muted">{v.date}</span>
+                    {l.kind ? l.description.slice(11) : v.label}
+                    {!l.kind || l.kind === "OVERTIME" ? (
+                      <span className="ml-2 text-xs text-muted">
+                        {v.isDaily && !l.kind ? "1日" : `${l.hours}時間`} × {yen(l.rate)}
+                      </span>
+                    ) : null}
+                    {allowances.map((a) => (
+                      <span key={a.description} className="block text-xs text-muted" data-testid="staff-invoice-allowance">
+                        ＋{a.description.slice(11)} {yen(a.amount)}
+                      </span>
+                    ))}
+                    </span>
+                  </span>
+                  <span className={`shrink-0 font-medium ${off ? "line-through" : ""}`}>
+                    {yen(l.amount + allowances.reduce((sum, a) => sum + a.amount, 0))}
+                  </span>
+                </li>
+              );
+            })}
+          </ul>
+    );
+  }
 
   const cleanExpenses = sanitizeExpenses(expenses);
   const totals = editable
@@ -267,10 +344,39 @@ export function StaffInvoiceEditor({
         </div>
       ) : null}
 
-      {editable && invoice.earlierCount > 0 ? (
+      {editable && invoice.earlierCount > 0 && !splitEarlier ? (
         <p className="rounded-2xl bg-sky-50 px-4 py-3 text-xs text-sky-900" data-testid="staff-invoice-earlier">
           前の月以前に請求していなかった勤務が{invoice.earlierCount}件あるので、この請求書に入れています（明細の日付で分かります）。
         </p>
+      ) : null}
+
+      {splitEarlier ? (
+        <section className="rounded-2xl border border-sky-200 bg-sky-50/70 p-4 sm:p-5" data-testid="staff-invoice-earlier-box">
+          <div className="mb-1 flex flex-wrap items-center justify-between gap-2">
+            <h2 className="text-sm font-semibold text-sky-900">前の月以前で、まだ請求していない勤務が{earlierShiftCount}件あります</h2>
+            {earlierShiftIds.every((id) => !unchecked.has(id)) ? (
+              <button
+                type="button"
+                onClick={() => setEarlierChecked(false)}
+                className="rounded-md border border-sky-300 bg-white px-2 py-0.5 text-xs font-semibold text-sky-900"
+              >
+                全部外す
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={() => setEarlierChecked(true)}
+                className="rounded-md border border-sky-300 bg-white px-2 py-0.5 text-xs font-semibold text-sky-900"
+              >
+                全部入れる
+              </button>
+            )}
+          </div>
+          <p className="mb-2 text-xs text-sky-900/80">
+            この請求書に入れる分に✅を付けてください。入れなかった勤務は未請求のまま残り、次の請求書でまた選べます。
+          </p>
+          {renderWorkLines(earlierLines)}
+        </section>
       ) : null}
 
 
@@ -281,61 +387,13 @@ export function StaffInvoiceEditor({
       ) : null}
 
       <section className={card}>
-        <h2 className="mb-2 text-sm font-semibold text-primary">勤務（承認済みで、まだ請求していない業務報告から自動で入ります）</h2>
+        <h2 className="mb-2 text-sm font-semibold text-primary">
+          {splitEarlier ? `${tm}月の勤務` : "勤務"}（承認済みで、まだ請求していない業務報告から自動で入ります）
+        </h2>
         {invoice.workLines.length === 0 ? (
           <p className="text-sm text-muted">まだ請求していない承認済みの勤務はありません。</p>
         ) : (
-          <ul className="divide-y divide-border/60 text-sm">
-            {/* 手当の行は、その日の勤務の下に「＋帯同手当」で出す（✅は勤務と一緒に付け外しされる） */}
-            {invoice.workLines
-              .filter((l) => l.kind !== "ALLOWANCE" || !invoice.workLines.some((w) => w.kind !== "ALLOWANCE" && w.shiftId === l.shiftId))
-              .map((l) => {
-              const v = splitLine(l.description);
-              const allowances = l.kind === "ALLOWANCE" ? [] : invoice.workLines.filter((a) => a.kind === "ALLOWANCE" && a.shiftId === l.shiftId);
-              const off = editable && unchecked.has(l.shiftId);
-              return (
-                // 直せる間は、行のどこを押しても✅を付け外しできる（小さい四角を狙わなくていいように）
-                <li
-                  key={`${l.shiftId}-${l.description}`}
-                  onClick={editable ? () => toggleLine(l.shiftId) : undefined}
-                  className={`flex items-center justify-between gap-3 py-2 ${off ? "opacity-50" : ""} ${editable ? "cursor-pointer select-none" : ""}`}
-                  data-testid="staff-invoice-line-row"
-                >
-                  <span className="flex min-w-0 items-center">
-                    {editable ? (
-                      <input
-                        type="checkbox"
-                        checked={!off}
-                        onChange={() => toggleLine(l.shiftId)}
-                        // 行の押下と二重に切り替わらないように
-                        onClick={(e) => e.stopPropagation()}
-                        aria-label={`${v.date}の勤務をこの請求書に入れる`}
-                        className="mr-2 h-4 w-4 shrink-0 accent-primary"
-                        data-testid="staff-invoice-line-check"
-                      />
-                    ) : null}
-                    <span className="min-w-0">
-                    <span className="mr-2 text-muted">{v.date}</span>
-                    {l.kind ? l.description.slice(11) : v.label}
-                    {!l.kind || l.kind === "OVERTIME" ? (
-                      <span className="ml-2 text-xs text-muted">
-                        {v.isDaily && !l.kind ? "1日" : `${l.hours}時間`} × {yen(l.rate)}
-                      </span>
-                    ) : null}
-                    {allowances.map((a) => (
-                      <span key={a.description} className="block text-xs text-muted" data-testid="staff-invoice-allowance">
-                        ＋{a.description.slice(11)} {yen(a.amount)}
-                      </span>
-                    ))}
-                    </span>
-                  </span>
-                  <span className={`shrink-0 font-medium ${off ? "line-through" : ""}`}>
-                    {yen(l.amount + allowances.reduce((sum, a) => sum + a.amount, 0))}
-                  </span>
-                </li>
-              );
-            })}
-          </ul>
+          renderWorkLines(splitEarlier ? currentLines : invoice.workLines)
         )}
         {editable && invoice.workLines.length > 0 ? (
           <p className="mt-2 text-xs text-muted">✅を外した勤務はこの請求書に入らず、まだ請求していない分として次の請求書に入れられます。</p>

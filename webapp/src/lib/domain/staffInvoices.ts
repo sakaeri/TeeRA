@@ -128,6 +128,8 @@ async function computeStaffInvoiceWorkLines(params: {
   excludeInvoiceId: string | null;
   // ✅を外した勤務（この請求書には入れない）
   uncheckedShiftIds?: Set<string>;
+  // 新しく作る請求書：その月の勤務があれば、前の月以前の分は最初は✅なしにする（入れるかはスタッフが選ぶ）
+  uncheckEarlierByDefault?: boolean;
 }) {
   const period = await payrollPeriod(params.companyId, params.targetMonth);
   const lastDay = new Date(period.end.getTime() - DAY_MS);
@@ -143,7 +145,12 @@ async function computeStaffInvoiceWorkLines(params: {
     excludedShiftIds: used,
   });
   allLines.sort((a, b) => a.description.localeCompare(b.description));
-  const lines = allLines.filter((l) => !params.uncheckedShiftIds?.has(l.shiftId));
+  const lineDay = (l: { description: string }) => new Date(`${l.description.slice(0, 10)}T00:00:00.000Z`);
+  const unchecked = new Set(params.uncheckedShiftIds ?? []);
+  if (params.uncheckEarlierByDefault && allLines.some((l) => lineDay(l) >= period.start)) {
+    for (const l of allLines) if (lineDay(l) < period.start) unchecked.add(l.shiftId);
+  }
+  const lines = allLines.filter((l) => !unchecked.has(l.shiftId));
   const firstDate = lines.length > 0 ? new Date(`${lines[0].description.slice(0, 10)}T00:00:00.000Z`) : null;
   const includesEarlier = Boolean(firstDate && firstDate < period.start);
   // ✅を外した勤務がある時は、対象期間を「✅を付けた最後の勤務の日まで」にする（全部✅なら締め日まで）
@@ -169,6 +176,8 @@ async function computeStaffInvoiceWorkLines(params: {
     includesEarlier,
     earlierCount: allLines.filter((l) => !l.kind && new Date(`${l.description.slice(0, 10)}T00:00:00.000Z`) < period.start).length,
     until,
+    unchecked,
+    periodStart: period.start.toISOString().slice(0, 10),
   };
 }
 
@@ -217,11 +226,12 @@ export async function getStaffInvoiceForStaff(
         periodEnd,
         excludeInvoiceId: existing?.id ?? null,
         uncheckedShiftIds: unchecked,
+        uncheckEarlierByDefault: !existing,
       })
     : null;
   // 下書き・差し戻し中は、✅を外したものも含めて全部の候補を出す（外したものは画面で✅なし）
   const workLines: ComputedWorkLine[] = computed ? computed.allLines : (existing!.workLines as ComputedWorkLine[]);
-  const uncheckedShiftIds = computed ? computed.allLines.filter((l) => unchecked.has(l.shiftId)).map((l) => l.shiftId) : [];
+  const uncheckedShiftIds = computed ? computed.allLines.filter((l) => computed.unchecked.has(l.shiftId)).map((l) => l.shiftId) : [];
   // 提出した後に、まだ請求していない勤務が残っていれば「次の請求書を作る」を出す（週払いなど）
   const remainingAfterSubmit = !editable
     ? (await computeStaffInvoiceWorkLines({ companyId, staffUserId, targetMonth, periodEnd: null, excludeInvoiceId: null })).lines.length
@@ -273,6 +283,8 @@ export async function getStaffInvoiceForStaff(
     sequence,
     periodEnd: computed?.until ? computed.until.toISOString().slice(0, 10) : (existing?.periodEnd?.toISOString().slice(0, 10) ?? null),
     earlierCount: computed?.earlierCount ?? 0,
+    // この月の最初の日（これより前の勤務は「前の月以前の分」として分けて出す）
+    periodStart: computed?.periodStart ?? null,
     // 選んだ月の勤務が無く、前の月以前の分だけの時のその月（「◯月分にする」を出す）
     suggestedMonth: computed?.suggestedMonth ?? null,
     uncheckedShiftIds,
