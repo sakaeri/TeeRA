@@ -180,7 +180,12 @@ try {
 
   await admin.getByText("有給付与予定", { exact: true }).click();
   body = await admin.textContent("body");
-  log("有給付与ポップアップに対象スタッフが表示される", body.includes("有給スタッフ") && body.includes("2021-10-01"));
+  log("有給付与ポップアップに対象スタッフが表示される", body.includes("有給スタッフ") && body.includes("付与予定 2021/10/01"));
+  log("予定日を過ぎていると「過ぎています」と出る", (await admin.getByTestId("paid-leave-grant-row").innerText()).includes("過ぎています"));
+  await admin.setViewportSize({ width: 390, height: 844 });
+  await admin.waitForTimeout(300);
+  await admin.screenshot({ path: "/tmp/claude-0/-home-user-TeeRA/080a6f73-edd8-511c-aeae-9c93d46ffc7b/scratchpad/paid-leave-grant-popup.png" });
+  await admin.setViewportSize({ width: 1280, height: 720 });
 
   // 「付与しない」を押すと一覧から消え、次回予定日はクリアされる（自動での
   // 1年後再表示はしない — 見送る時点で退職・契約終了・対象外などの理由が
