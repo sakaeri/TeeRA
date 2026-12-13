@@ -77,10 +77,21 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
         token.userId = user.id;
       }
       if (typeof token.userId !== "string") return token;
-      const current = await prisma.user.findUnique({
-        where: { id: token.userId },
-        select: { sessionVersion: true },
-      });
+      // データベースが一瞬応答しない時（混雑・眠っていたサーバーの起動など）に例外のままにすると、
+      // Auth.jsがログインの記録（Cookie）ごと消してしまい、心当たりのないログアウトになる。
+      // その時は確認を見送ってログインを続ける（応答する時は毎回sessionVersionを確かめる）。
+      // ただしログイン直後は番号を覚える必要があるので、失敗したらログインさせない
+      let current: { sessionVersion: number } | null;
+      try {
+        current = await prisma.user.findUnique({
+          where: { id: token.userId },
+          select: { sessionVersion: true },
+        });
+      } catch (err) {
+        console.error("session check skipped: database unavailable", err);
+        if (user?.id) throw err;
+        return token;
+      }
       if (!current) return null;
       // ログイン直後は今の番号を覚える。それ以外で番号を合わせ直す道は作らない
       // （古い端末が自分で番号を更新して締め出しをすり抜けられないように）
