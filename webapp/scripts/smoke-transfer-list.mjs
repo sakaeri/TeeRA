@@ -72,7 +72,8 @@ try {
   issued(legacy, month, { staffName: "振込以前さん", net: 120000, paymentDay: `${month}-25`, bank: bank("以前銀行", "4444444") });
   // 初めての人
   const first = addStaff("振込初回さん", bank("初回銀行", "5555555"));
-  issued(first, month, { staffName: "振込初回さん", net: 80000, paymentDay: `${month}-25`, bank: bank("初回銀行", "5555555") });
+  // 発行した後に名前を直した人（PDFは今の名前で出る）
+  issued(first, month, { staffName: "振込旧名さん", net: 80000, paymentDay: `${month}-25`, bank: bank("初回銀行", "5555555") });
   // 業務委託：承認済みの請求書（初めて）
   const contractor = addStaff("振込委託さん", bank("委託銀行", "6666666"));
   psql(
@@ -98,6 +99,7 @@ try {
   log("初めての人は振込先が載る（給料・請求書とも）", flat.includes("初めて：初回銀行") && flat.includes("初めて：委託銀行"));
   log("前回と同じ人・前回の記録がない人は振込先を載せない", !flat.includes("同じ銀行") && !flat.includes("以前銀行"));
   log("まだ発行していない人は下に名前が出る", flat.includes("振込下書きさんさん") && !flat.includes("下書き銀行"));
+  log("名前は発行した時ではなく今の名前で出る", flat.includes("振込初回さん") && !flat.includes("振込旧名さん"));
   log("支払日が出る", flat.includes(`${Number(month.slice(5, 7))}/25`));
   log("チームを作っていない会社は1つの表のまま（小計・チームなしは出ない）", !flat.includes("小計") && !flat.includes("チームなし"));
 

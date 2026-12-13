@@ -124,10 +124,11 @@ export async function buildTransferList(params: {
       continue;
     }
     const latest = s.issues.reduce((a, b) => (b.issuedAt > a.issuedAt ? b : a));
-    const snap = latest.snapshot as { staffName?: string; net?: number; paymentDay?: string | null };
+    const snap = latest.snapshot as { net?: number; paymentDay?: string | null };
     rows.push({
       staffUserId: s.staffUserId,
-      name: snap.staffName ?? s.staff.name,
+      // 名前は発行した時ではなく今の名前（画面の一覧と見比べやすいように）
+      name: s.staff.name,
       kind: "SALARY",
       amount: snap.net ?? 0,
       paymentDay: snap.paymentDay ?? null,
