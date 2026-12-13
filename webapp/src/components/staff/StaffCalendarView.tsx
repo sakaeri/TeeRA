@@ -149,6 +149,7 @@ export function StaffCalendarView({
     year,
     month,
     goToMonth,
+    goToYearMonth,
     containerRef: swipeContainerRef,
     style: swipeStyle,
   } = useMonthSwipe({ year: dataYear, month: dataMonth, hrefFor: (y, m) => `?y=${y}&m=${m}` });
@@ -210,12 +211,14 @@ export function StaffCalendarView({
             <path d="M12.5 15L7.5 10L12.5 5" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
           </svg>
         </button>
-        <Link
-          href={`?y=${todayStr.slice(0, 4)}&m=${Number(todayStr.slice(5, 7))}`}
+        <button
+          type="button"
+          onClick={() => goToYearMonth(Number(todayStr.slice(0, 4)), Number(todayStr.slice(5, 7)))}
+          aria-label={`${year}年${month}月（押すと今月へ）`}
           className="rounded-lg px-2 py-1 font-serif-jp text-lg font-bold hover:bg-background"
         >
           {year}年{month}月
-        </Link>
+        </button>
         <button
           type="button"
           onClick={() => goToMonth(1)}

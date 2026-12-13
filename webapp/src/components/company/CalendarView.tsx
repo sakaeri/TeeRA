@@ -421,7 +421,7 @@ export function CalendarView({
       `?y=${y}&m=${m}${selectedTeamId ? `&team=${selectedTeamId}` : selectedRelationshipId ? `&rel=${selectedRelationshipId}` : selectedStaffId ? `&staff=${selectedStaffId}` : ""}`,
     prevBlockedAt: historyCutoff ?? null,
   });
-  const { year, month, containerRef: swipeContainerRef, style: swipeStyle, goToMonth } = swipe;
+  const { year, month, containerRef: swipeContainerRef, style: swipeStyle, goToMonth, goToYearMonth } = swipe;
 
   const todayStr = todayJst();
 
@@ -583,12 +583,14 @@ export function CalendarView({
               <path d="M12.5 15L7.5 10L12.5 5" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
             </svg>
           </button>
-          <Link
-            href={`?y=${todayStr.slice(0, 4)}&m=${Number(todayStr.slice(5, 7))}${filterQuery}`}
+          <button
+            type="button"
+            onClick={() => goToYearMonth(Number(todayStr.slice(0, 4)), Number(todayStr.slice(5, 7)))}
+            aria-label={`${year}年${month}月（押すと今月へ）`}
             className="whitespace-nowrap rounded-lg px-1 py-1 font-serif-jp text-lg font-bold hover:bg-background"
           >
             {year}年{month}月
-          </Link>
+          </button>
           <button
             type="button"
             onClick={() => goToMonth(1)}
