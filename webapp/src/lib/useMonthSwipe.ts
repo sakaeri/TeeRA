@@ -78,6 +78,16 @@ export function useMonthSwipe({
     }, 160);
   }
 
+  // 指定の月へ移る（年月の表示を押して今日の月に戻る時など）。‹ › で移った後の「移動中の月」が
+  // 残っていると、データは新しい月なのに表示が前の月のままになり、枠が空になってしまうので、
+  // 移り先をここで覚え直してから移る
+  function goToYearMonth(y: number, m: number) {
+    if (y === year && m === month) return;
+    keepScrollY.current = window.scrollY;
+    setPendingMonth({ y, m });
+    startTransition(() => router.push(hrefFor(y, m), { scroll: false }));
+  }
+
   // タッチの処理はネイティブのイベントで付ける（横スワイプ中に縦スクロールを
   // 止めるには、passive: false で preventDefault する必要があるため）
   const goRef = useRef(goToMonth);
@@ -144,5 +154,5 @@ export function useMonthSwipe({
     minHeight: lockedHeight ?? undefined,
   };
 
-  return { year, month, prev, next, canGoPrev, showingPending, goToMonth, containerRef, style };
+  return { year, month, prev, next, canGoPrev, showingPending, goToMonth, goToYearMonth, containerRef, style };
 }
