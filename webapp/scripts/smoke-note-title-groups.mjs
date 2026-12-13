@@ -27,8 +27,16 @@ const suffix = Date.now();
 const companyName = `メモ塊株式会社${suffix}`;
 const staffEmail = `notegroup-staff-${suffix}@example.com`;
 
+async function openGroup(panel, title) {
+  const header = panel.locator("[data-testid=note-group]", { hasText: title }).locator("button[aria-expanded]");
+  if ((await header.getAttribute("aria-expanded")) === "false") await header.click();
+}
+
 async function writeNote(panel, { title, content, viaContinue }) {
-  if (viaContinue) await panel.locator("[data-testid=note-group]", { hasText: viaContinue }).getByRole("button", { name: "＋ 続きを書く" }).click();
+  if (viaContinue) {
+    await openGroup(panel, viaContinue);
+    await panel.locator("[data-testid=note-group]", { hasText: viaContinue }).getByRole("button", { name: "＋ 続きを書く" }).click();
+  }
   else await panel.getByRole("button", { name: "＋メモ作成" }).click();
   const form = admin.locator("div.fixed.inset-0.z-40").last();
   if (title !== undefined) await form.getByTestId("note-title-input").fill(title);
@@ -87,6 +95,7 @@ try {
   );
 
   // 続きを書く：タイトルが入った状態で開く
+  await openGroup(panel, "請求書");
   await panel.locator("[data-testid=note-group]", { hasText: "請求書" }).getByRole("button", { name: "＋ 続きを書く" }).click();
   let form = admin.locator("div.fixed.inset-0.z-40").last();
   log("「＋ 続きを書く」はタイトル入りで開く", (await form.getByTestId("note-title-input").inputValue()) === "請求書");
@@ -137,6 +146,15 @@ try {
   log("塊は畳める", (await renamed.locator("[data-testid=note-group-entry]").count()) === 0);
   await renamed.locator("button[aria-expanded]").click();
   log("もう一度押すと開く", (await renamed.locator("[data-testid=note-group-entry]").count()) === 3);
+
+  // 開き直すと塊は閉じている（タイトルと件数だけ並ぶ）
+  await panel.getByRole("button", { name: "稼働履歴" }).click();
+  await panel.getByRole("button", { name: "社内メモ" }).click();
+  const reopened = panel.locator("[data-testid=note-group]", { hasText: "請求まわり" });
+  log(
+    "開き直すと塊は閉じている（タイトルと件数だけ）",
+    (await reopened.locator("button[aria-expanded]").getAttribute("aria-expanded")) === "false" && (await reopened.locator("[data-testid=note-group-entry]").count()) === 0 && (await reopened.innerText()).includes("3件"),
+  );
 
   // --- 依頼主の社内メモ ---
   const relId = `notegroup-rel-${suffix}`;

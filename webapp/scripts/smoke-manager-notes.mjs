@@ -67,7 +67,11 @@ try {
 
   async function write({ title, content, viaContinue }, page = admin) {
     const p = page.getByTestId("manager-notes");
-    if (viaContinue) await p.locator("[data-testid=note-group]", { hasText: viaContinue }).getByRole("button", { name: "＋ 続きを書く" }).click();
+    if (viaContinue) {
+      const g = p.locator("[data-testid=note-group]", { hasText: viaContinue });
+      if ((await g.locator("button[aria-expanded]").getAttribute("aria-expanded")) === "false") await g.locator("button[aria-expanded]").click();
+      await g.getByRole("button", { name: "＋ 続きを書く" }).click();
+    }
     else await p.getByRole("button", { name: "＋メモ作成" }).click();
     const form = page.locator("div.fixed.inset-0.z-40").last();
     if (title !== undefined) await form.getByTestId("note-title-input").fill(title);
@@ -110,6 +114,9 @@ try {
   // 削除
   await admin.reload();
   await admin.locator("[data-dashboard-tabs]").getByText("管理メモ", { exact: true }).click();
+  const closedGroup = panel.locator("[data-testid=note-group]", { hasText: "給与の締め" });
+  log("開き直すと塊は閉じている（タイトルと件数だけ）", (await closedGroup.locator("button[aria-expanded]").getAttribute("aria-expanded")) === "false" && (await closedGroup.locator("[data-testid=note-group-entry]").count()) === 0);
+  await closedGroup.locator("button[aria-expanded]").click();
   const target = panel.locator("[data-testid=note-group-entry]", { hasText: "マネージャーからの追記" });
   await target.getByRole("button", { name: "削除" }).click();
   await admin.getByRole("button", { name: "削除する" }).click();

@@ -82,7 +82,16 @@ export function GroupedNoteList<N extends GroupableNote>({
   onSetTitle: (notes: N[], title: string | null) => void;
   onContinue: (title: string) => void;
 }) {
-  const [closed, setClosed] = useState<Set<string>>(new Set());
+  // 開いている塊のタイトル。塊は最初は閉じておき、タイトルと件数だけを並べて探しやすくする
+  const [opened, setOpened] = useState<Set<string>>(new Set());
+  // 新しく書いたメモの塊は開く（書いたものがすぐ見えるように）。最初に表示した時のメモは閉じたまま
+  const [knownIds, setKnownIds] = useState<Set<string>>(() => new Set(notes.map((n) => n.id)));
+  const added = notes.filter((n) => !knownIds.has(n.id));
+  if (added.length > 0) {
+    setKnownIds(new Set(notes.map((n) => n.id)));
+    const titlesToOpen = added.map((n) => n.title).filter((t): t is string => Boolean(t));
+    if (titlesToOpen.some((t) => !opened.has(t))) setOpened(new Set([...opened, ...titlesToOpen]));
+  }
   // タイトルを編集中のもの（塊は "g:タイトル"、タイトルなしのメモはそのid）
   const [editingId, setEditingId] = useState<string | null>(null);
   const [titleDraft, setTitleDraft] = useState("");
@@ -91,12 +100,18 @@ export function GroupedNoteList<N extends GroupableNote>({
   const items = groupNotes(notes);
 
   function toggle(title: string) {
-    setClosed((prev) => {
+    setOpened((prev) => {
       const next = new Set(prev);
       if (next.has(title)) next.delete(title);
       else next.add(title);
       return next;
     });
+  }
+
+  // 書き足した・タイトルを付けた/変えた塊は開いておく（今さわったものがすぐ見えるように）
+  function keepOpen(title: string | null) {
+    if (!title) return;
+    setOpened((prev) => (prev.has(title) ? prev : new Set(prev).add(title)));
   }
 
   function titleEditor(key: string, targets: N[]) {
@@ -122,6 +137,7 @@ export function GroupedNoteList<N extends GroupableNote>({
           disabled={pending}
           onClick={() => {
             onSetTitle(targets, titleDraft.trim() || null);
+            keepOpen(titleDraft.trim() || null);
             setEditingId(null);
           }}
           className="rounded-md bg-primary px-2 py-1 font-semibold text-primary-foreground disabled:opacity-60"
@@ -185,7 +201,7 @@ export function GroupedNoteList<N extends GroupableNote>({
                 type="button"
                 onClick={() => toggle(it.title)}
                 className="flex w-full items-center justify-between gap-3 px-3 py-2.5 text-left"
-                aria-expanded={!closed.has(it.title)}
+                aria-expanded={opened.has(it.title)}
               >
                 <span className="min-w-0 truncate font-semibold text-primary">{it.title}</span>
                 <span className="flex shrink-0 items-center gap-2">
@@ -193,13 +209,13 @@ export function GroupedNoteList<N extends GroupableNote>({
                   <svg
                     viewBox="0 0 20 20"
                     aria-hidden="true"
-                    className={`h-4 w-4 text-muted transition-transform ${closed.has(it.title) ? "-rotate-90" : ""}`}
+                    className={`h-4 w-4 text-muted transition-transform ${opened.has(it.title) ? "" : "-rotate-90"}`}
                   >
                     <path d="M5 8l5 5 5-5" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
                   </svg>
                 </span>
               </button>
-              {closed.has(it.title) ? null : (
+              {!opened.has(it.title) ? null : (
                 <>
                   <ol className="divide-y divide-border/60 border-t border-border/60">
                     {it.notes.map((n) => (
@@ -223,7 +239,10 @@ export function GroupedNoteList<N extends GroupableNote>({
                         </button>
                         <button
                           type="button"
-                          onClick={() => onContinue(it.title)}
+                          onClick={() => {
+                            keepOpen(it.title);
+                            onContinue(it.title);
+                          }}
                           className="text-xs font-semibold text-primary hover:underline"
                         >
                           ＋ 続きを書く
