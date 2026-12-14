@@ -6,17 +6,18 @@ import { getStaffInvoiceForStaff, isValidTargetMonth, listContractorCompanies, l
 import { StaffInvoiceEditor } from "@/components/staff/StaffInvoiceEditor";
 import { listInvoiceItemOptions } from "@/lib/domain/allowances";
 import { MonthNavBar } from "@/components/company/MonthNavBar";
-import { CreateRecordButton } from "@/components/company/CreateRecordButton";
+import { redirect } from "next/navigation";
 import { PdfLink } from "@/components/PdfLink";
 
 const STATUS_CHIP: Record<string, { text: string; className: string }> = {
+  REQUESTED: { text: "確認してください", className: "bg-sky-100 text-sky-800" },
   RETURNED: { text: "差し戻し", className: "bg-red-100 text-red-800" },
   SUBMITTED: { text: "確認中", className: "bg-amber-100 text-amber-800" },
-  APPROVED: { text: "承認済み", className: "bg-emerald-100 text-emerald-800" },
+  APPROVED: { text: "発行済み", className: "bg-emerald-100 text-emerald-800" },
 };
 
-// 業務委託のスタッフが会社へ出す請求書。会社画面の「給料明細／請求書」と同じ並び
-// （月の切り替え → 下書き中＋「＋新しく作成」 → 提出済み）にして、開くと作成画面になる。
+// 業務委託のスタッフが会社へ出す請求書。会社が作って確認を依頼したものを、スタッフが確かめて発行する
+// （月の切り替え → 確認してください → 発行済み）。前の仕組みで出して差し戻された請求書も「確認してください」に出す。
 export default async function StaffInvoicesPage({ searchParams }: PageProps<"/staff/invoices">) {
   const { userId } = await requireCompanyStaffRole();
   const sp = await searchParams;
@@ -35,24 +36,23 @@ export default async function StaffInvoicesPage({ searchParams }: PageProps<"/st
   const lastMonthDate = new Date(Date.UTC(today.year, today.month - 2, 1));
   const lastMonth = `${lastMonthDate.getUTCFullYear()}-${String(lastMonthDate.getUTCMonth() + 1).padStart(2, "0")}`;
   const targetMonth = typeof sp.month === "string" && isValidTargetMonth(sp.month) ? sp.month : lastMonth;
-  // 「＋新しく作成」からは newFor（その会社の新しい1枚）、一覧からは company（＋何枚目か）で開く
-  const newFor = typeof sp.newFor === "string" && companies.some((c) => c.id === sp.newFor) ? sp.newFor : null;
-  const companyId = newFor ?? (typeof sp.company === "string" && companies.some((c) => c.id === sp.company) ? sp.company : null);
+  // 一覧からは company（＋何枚目か）で開く
+  const companyId = typeof sp.company === "string" && companies.some((c) => c.id === sp.company) ? sp.company : null;
 
   if (companyId) {
-    // 同じ月に何枚でも出せる（週払いなど）。何枚目かの指定が無ければ、下書き中のもの → 無ければ最後の1枚
-    // （「＋新しく作成」から来た時は、下書き中のもの → 無ければ新しい1枚）
-    const monthInvoices = await prisma.staffInvoice.findMany({
-      where: { staffUserId: userId, companyId, targetMonth },
-      select: { sequence: true, status: true },
-      orderBy: { sequence: "asc" },
-    });
+    // 同じ月に何枚もある時（週払いなど）。何枚目かの指定が無ければ、確認してほしいもの → 無ければ最後の1枚。
+    // 会社の下書き（まだ依頼されていないもの）は見せない
+    const monthInvoices = (
+      await prisma.staffInvoice.findMany({
+        where: { staffUserId: userId, companyId, targetMonth },
+        select: { sequence: true, status: true },
+        orderBy: { sequence: "asc" },
+      })
+    ).filter((i) => i.status !== "DRAFT");
     const seqParam = typeof sp.seq === "string" ? Number(sp.seq) : NaN;
-    const draftSeq = monthInvoices.find((i) => i.status === "DRAFT" || i.status === "RETURNED")?.sequence;
-    const nextSeq = (monthInvoices[monthInvoices.length - 1]?.sequence ?? 0) + 1;
-    const latestSeq = monthInvoices[monthInvoices.length - 1]?.sequence;
-    const sequence =
-      Number.isInteger(seqParam) && seqParam >= 1 ? seqParam : (draftSeq ?? (newFor ? nextSeq : (latestSeq ?? 1)));
+    const pendingSeq = monthInvoices.find((i) => i.status === "REQUESTED" || i.status === "RETURNED")?.sequence;
+    const sequence = monthInvoices.some((i) => i.sequence === seqParam) ? seqParam : (pendingSeq ?? monthInvoices[monthInvoices.length - 1]?.sequence);
+    if (sequence === undefined) redirect(`/staff/invoices?month=${targetMonth}`);
     const invoice = await getStaffInvoiceForStaff(userId, companyId, targetMonth, sequence);
     const companyName = companies.find((c) => c.id === companyId)!.name;
     const messages = invoice.id ? await listStaffInvoiceMessages(invoice.id, "STAFF", companyName) : [];
@@ -77,11 +77,6 @@ export default async function StaffInvoicesPage({ searchParams }: PageProps<"/st
           targetMonth={targetMonth}
           invoice={{ ...invoice, messages }}
           itemOptions={itemOptions}
-          nextHref={
-            invoice.remainingAfterSubmit > 0 && !draftSeq
-              ? `/staff/invoices?month=${targetMonth}&company=${companyId}&seq=${nextSeq}`
-              : null
-          }
         />
       </main>
     );
@@ -92,11 +87,8 @@ export default async function StaffInvoicesPage({ searchParams }: PageProps<"/st
     include: { company: { select: { name: true } } },
     orderBy: [{ createdAt: "asc" }, { sequence: "asc" }],
   });
-  const drafts = invoices.filter((i) => i.status === "DRAFT" || i.status === "RETURNED");
+  const drafts = invoices.filter((i) => i.status === "REQUESTED" || i.status === "RETURNED");
   const submitted = invoices.filter((i) => i.status === "SUBMITTED" || i.status === "APPROVED");
-  // 「＋新しく作成」は、この月に下書き中の請求書が無い会社（提出済みの後に2枚目を出す時も含む）
-  const companiesWithDraft = new Set(drafts.map((i) => i.companyId));
-  const availableCompanies = companies.filter((c) => !companiesWithDraft.has(c.id));
   const seqLabel = (i: { sequence: number }) => (i.sequence > 1 ? `（${i.sequence}枚目）` : "");
   const row = "flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border bg-white/60 px-4 py-2 text-sm";
 
@@ -106,20 +98,9 @@ export default async function StaffInvoicesPage({ searchParams }: PageProps<"/st
       <MonthNavBar basePath="/staff/invoices" targetMonth={targetMonth} minMonth={null} todayMonth={thisMonth} />
 
       <section data-testid="staff-invoice-drafts">
-        <div className="mb-3 flex items-center justify-between">
-          <h2 className="font-serif-jp text-lg font-bold text-primary">下書き中</h2>
-          {availableCompanies.length > 0 ? (
-            <CreateRecordButton
-              basePath="/staff/invoices"
-              targetMonth={targetMonth}
-              paramName="newFor"
-              label="請求先の会社"
-              options={availableCompanies.map((c) => ({ id: c.id, name: c.name }))}
-            />
-          ) : null}
-        </div>
+        <h2 className="mb-3 font-serif-jp text-lg font-bold text-primary">確認してください</h2>
         {drafts.length === 0 ? (
-          <p className="text-sm text-muted">下書き中の請求書はありません。</p>
+          <p className="text-sm text-muted">確認が必要な請求書はありません。会社が請求書を作ると、ここに出てお知らせが届きます。</p>
         ) : (
           <ul className="flex flex-col gap-1">
             {drafts.map((i) => (
@@ -142,9 +123,9 @@ export default async function StaffInvoicesPage({ searchParams }: PageProps<"/st
       </section>
 
       <section className="mt-10" data-testid="staff-invoice-submitted">
-        <h2 className="mb-3 font-serif-jp text-lg font-bold text-primary">提出済み</h2>
+        <h2 className="mb-3 font-serif-jp text-lg font-bold text-primary">発行済み</h2>
         {submitted.length === 0 ? (
-          <p className="text-sm text-muted">この月に提出した請求書はありません。</p>
+          <p className="text-sm text-muted">この月に発行した請求書はありません。</p>
         ) : (
           <ul className="flex flex-col gap-1">
             {submitted.map((i) => (

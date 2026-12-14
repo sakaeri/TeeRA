@@ -15,7 +15,10 @@ import Link from "next/link";
 import { PdfLink } from "@/components/PdfLink";
 import { IssueHistory } from "@/components/company/IssueHistory";
 import { DraftSlipActions } from "@/components/company/DraftSlipActions";
-import { approvedStaffInvoiceStaffIds, checkStaffInvoiceRates, hasContractorStaff, listReceivedStaffInvoices, listStaffInvoiceMessages, staffInvoiceOpenCost, sanitizeExpenses } from "@/lib/domain/staffInvoices";
+import { approvedStaffInvoiceStaffIds, checkStaffInvoiceRates, listReceivedStaffInvoices, listStaffInvoiceMessages, staffInvoiceOpenCost, sanitizeExpenses, listCompanyStaffInvoiceRows, companyStaffInvoiceSequence, companyStaffInvoiceRequestCost, getStaffInvoiceForStaff, isContractorOf } from "@/lib/domain/staffInvoices";
+import { listInvoiceItemOptions } from "@/lib/domain/allowances";
+import { StaffInvoiceEditor } from "@/components/staff/StaffInvoiceEditor";
+import { CompanyStaffInvoiceSection } from "@/components/company/CompanyStaffInvoiceSection";
 import type { ComputedWorkLine } from "@/lib/domain/payroll";
 import { ReceivedStaffInvoiceList, ReceivedStaffInvoiceView, type ReceivedInvoiceDetail } from "@/components/company/ReceivedStaffInvoices";
 
@@ -54,6 +57,8 @@ export default async function PayrollPage({
   const requestedMonth = typeof sp.month === "string" ? sp.month : previousMonth();
   const staffUserId = typeof sp.staff === "string" ? sp.staff : undefined;
   const staffInvoiceId = typeof sp.staffInvoice === "string" ? sp.staffInvoice : undefined;
+  // 業務委託のスタッフの請求書を会社が作る画面（スタッフのID）
+  const contractorInvoiceStaffId = typeof sp.contractorInvoice === "string" ? sp.contractorInvoice : undefined;
 
   const [allStaff, company] = await Promise.all([
     listStaff(membership.companyId),
@@ -261,8 +266,35 @@ export default async function PayrollPage({
     })),
   );
   const invoicedStaffIds = await approvedStaffInvoiceStaffIds(membership.companyId, targetMonth);
-  // 業務委託のスタッフがいる会社には、まだ届いていなくても「届いた請求書」の欄を出しておく
-  const showReceivedSection = receivedRows.length > 0 || (await hasContractorStaff(membership.companyId, [...accessibleStaffIds]));
+  // 前の仕組み（スタッフが作って出す）で届いた請求書がある時だけ「届いた請求書」の欄を出す
+  const showReceivedSection = receivedRows.length > 0;
+  // 業務委託の請求書（会社が下書きを作ってスタッフに確認を依頼する）
+  const companyInvoiceRows = await listCompanyStaffInvoiceRows(membership.companyId, targetMonth, [...accessibleStaffIds]);
+  const quotaFree = pdfQuota.unlimited || (pdfQuota.quota > 0 && pdfQuota.remaining > 0);
+  const costNoteFor = async (sid: string) =>
+    (await companyStaffInvoiceRequestCost(membership.companyId, sid, targetMonth)) === "free"
+      ? null
+      : quotaFree
+        ? "プランの無料枠を1件使います"
+        : "1Teeを使います";
+  // 会社が作る請求書の画面
+  const companyInvoice =
+    contractorInvoiceStaffId && accessibleStaffIds.has(contractorInvoiceStaffId) && (await isContractorOf(contractorInvoiceStaffId, membership.companyId))
+      ? await (async () => {
+          const sid = contractorInvoiceStaffId;
+          const sequence = await companyStaffInvoiceSequence(membership.companyId, sid, targetMonth);
+          const inv = await getStaffInvoiceForStaff(sid, membership.companyId, targetMonth, sequence, null, "COMPANY");
+          const messages = inv.id ? await listStaffInvoiceMessages(inv.id, "COMPANY", company.name) : [];
+          const itemOptions = inv.editable ? (await listInvoiceItemOptions(membership.companyId, sid)).map(({ archived: _a, ...o }) => (void _a, o)) : [];
+          return {
+            staffUserId: sid,
+            staffName: allStaff.find((s) => s.userId === sid)?.name ?? "",
+            invoice: { ...inv, messages },
+            itemOptions,
+            costNote: inv.editable ? await costNoteFor(sid) : null,
+          };
+        })()
+      : null;
   // 開いた（1件分を精算した）請求書だけ中身を見られる
   const openedInvoice = staffInvoiceId ? receivedInvoices.find((i) => i.id === staffInvoiceId && i.chargeSettledAt) : undefined;
   const openedWorkLines = openedInvoice ? (openedInvoice.workLines as ComputedWorkLine[]) : [];
@@ -328,7 +360,31 @@ export default async function PayrollPage({
 
       <MonthNavBar basePath="/company/payroll" targetMonth={targetMonth} minMonth={minMonth} todayMonth={currentMonth()} />
 
-      {invoiceDetail ? (
+      {companyInvoice ? (
+        <>
+          <Link href={`/company/payroll?month=${targetMonth}`} className="mb-4 inline-block text-sm text-primary underline">
+            ← 一覧に戻る
+          </Link>
+          <div className="mb-4">
+            <h2 className="font-serif-jp text-lg font-bold text-primary">
+              {companyInvoice.staffName}さんの請求書（{Number(targetMonth.slice(0, 4))}年{Number(targetMonth.slice(5, 7))}月分
+              {companyInvoice.invoice.sequence > 1 ? `・${companyInvoice.invoice.sequence}枚目` : ""}）
+            </h2>
+            {companyInvoice.invoice.periodRangeLabel ? <p className="text-xs text-muted">対象期間：{companyInvoice.invoice.periodRangeLabel}</p> : null}
+          </div>
+          <StaffInvoiceEditor
+            key={`${companyInvoice.staffUserId}-${targetMonth}-${companyInvoice.invoice.sequence}-${companyInvoice.invoice.status}`}
+            mode="company"
+            staffUserId={companyInvoice.staffUserId}
+            companyId={membership.companyId}
+            companyName={company.name}
+            targetMonth={targetMonth}
+            invoice={companyInvoice.invoice}
+            itemOptions={companyInvoice.itemOptions}
+            requestCostNote={companyInvoice.costNote}
+          />
+        </>
+      ) : invoiceDetail ? (
         <>
           <Link href={`/company/payroll?month=${targetMonth}`} className="mb-4 inline-block text-sm text-primary underline">
             ← 一覧に戻る
@@ -399,6 +455,13 @@ export default async function PayrollPage({
             )}
           </section>
 
+          {companyInvoiceRows.length > 0 ? (
+            <CompanyStaffInvoiceSection
+              rows={companyInvoiceRows}
+              targetMonth={targetMonth}
+              costNote={quotaFree ? "1人につき1件分（プランの無料枠）を使います。" : "1人につき1Teeを使います（同じ月に支払明細を発行済みの人などは無料）。"}
+            />
+          ) : null}
           {showReceivedSection ? (
             <ReceivedStaffInvoiceList
               rows={receivedRows}

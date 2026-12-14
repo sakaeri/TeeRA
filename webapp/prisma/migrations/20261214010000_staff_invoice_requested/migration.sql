@@ -1,0 +1,2 @@
+ALTER TYPE "StaffInvoiceStatus" ADD VALUE 'REQUESTED';
+ALTER TABLE "StaffInvoice" ADD COLUMN "requestedAt" TIMESTAMP(3);

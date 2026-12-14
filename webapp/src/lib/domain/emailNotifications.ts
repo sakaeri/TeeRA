@@ -1022,3 +1022,51 @@ export async function notifyStaffInvoiceMonthChanged(staffInvoiceId: string, fro
     url: `/staff/invoices?company=${invoice.companyId}&month=${invoice.targetMonth}&seq=${invoice.sequence}`,
   });
 }
+
+// 会社が業務委託のスタッフの請求書を作って確認を依頼したら、本人にお知らせとプッシュ通知で知らせる
+export async function notifyStaffInvoiceRequested(staffInvoiceId: string) {
+  const invoice = await prisma.staffInvoice.findUnique({
+    where: { id: staffInvoiceId },
+    include: { company: { select: { name: true } } },
+  });
+  if (!invoice || invoice.status !== "REQUESTED") return;
+  const [y, m] = invoice.targetMonth.split("-").map(Number);
+  const title = "請求書の確認をお願いします";
+  const body = `${invoice.company.name}が${y}年${m}月分の請求書を作りました`;
+  await prisma.staffNotice.create({
+    data: {
+      companyId: invoice.companyId,
+      staffUserId: invoice.staffUserId,
+      message: `【${title}】\n${body}\nメニューの「請求書」から内容を確かめて、「この内容で発行する」を押してください。`,
+    },
+  });
+  await sendPushToUser(invoice.staffUserId, {
+    title,
+    body,
+    url: `/staff/invoices?company=${invoice.companyId}&month=${invoice.targetMonth}&seq=${invoice.sequence}`,
+  });
+}
+
+// スタッフが会社の作った請求書を発行した・「直してほしい」と返したら、支払明細を発行できる人に知らせる
+export async function notifyCompanyOfStaffInvoiceAnswered(staffInvoiceId: string, answer: "issued" | "fix") {
+  const invoice = await prisma.staffInvoice.findUnique({
+    where: { id: staffInvoiceId },
+    include: { staff: { select: { name: true } } },
+  });
+  if (!invoice) return;
+  const teams = await prisma.teamMembership.findMany({
+    where: { userId: invoice.staffUserId, team: { companyId: invoice.companyId } },
+    select: { teamId: true },
+  });
+  const managers = await prisma.teamMembership.findMany({
+    where: { teamId: { in: teams.map((t) => t.teamId) }, role: "TEAM_MANAGER" },
+    select: { userId: true },
+  });
+  const targets = [...new Set([...(await companyAdminUserIds(invoice.companyId)), ...managers.map((m) => m.userId)])];
+  const [y, m] = invoice.targetMonth.split("-").map(Number);
+  await sendPushToUsers(targets, {
+    title: answer === "issued" ? "請求書が発行されました" : "請求書を直してほしいと返ってきました",
+    body: `${invoice.staff.name}さんの${y}年${m}月分`,
+    url: `/company/payroll?month=${invoice.targetMonth}`,
+  });
+}
