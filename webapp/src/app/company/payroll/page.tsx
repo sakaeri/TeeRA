@@ -16,7 +16,7 @@ import { PdfLink } from "@/components/PdfLink";
 import { listAllowances } from "@/lib/domain/allowances";
 import { IssueHistory } from "@/components/company/IssueHistory";
 import { DraftSlipActions } from "@/components/company/DraftSlipActions";
-import { approvedStaffInvoiceStaffIds, checkStaffInvoiceRates, listReceivedStaffInvoices, listStaffInvoiceMessages, staffInvoiceOpenCost, sanitizeExpenses, salarySlipRequestCost } from "@/lib/domain/staffInvoices";
+import { approvedStaffInvoiceStaffIds, checkStaffInvoiceRates, listReceivedStaffInvoices, listStaffInvoiceMessages, staffInvoiceOpenCost, sanitizeExpenses, salarySlipRequestCost, usesStaffConfirmation } from "@/lib/domain/staffInvoices";
 import type { ComputedWorkLine } from "@/lib/domain/payroll";
 import { ReceivedStaffInvoiceList, ReceivedStaffInvoiceView, type ReceivedInvoiceDetail } from "@/components/company/ReceivedStaffInvoices";
 
@@ -121,6 +121,8 @@ export default async function PayrollPage({
     invoicedShiftCount: number;
     contractNotice: SalaryContractNotice | null;
     excludedShifts: (Awaited<ReturnType<typeof listExcludedSalaryShifts>>[number] & { earlier?: boolean })[];
+    // 業務委託の契約の仮スタッフ（確認を依頼せず、会社が支払明細を発行する）
+    proxyContractor: boolean;
     // 前の月までに明細に入っていない承認済みの勤務（入れる／❌）
     missedShifts: Awaited<ReturnType<typeof listMissedEarlierShifts>>;
     excludedLines: ReturnType<typeof excludedLineItems>;
@@ -161,8 +163,10 @@ export default async function PayrollPage({
       select: { paidLeaveBalance: true, nextPaidLeaveGrantDate: true, contractorTaxExclusive: true },
     });
     const isContractorSlip = (await getEmploymentType(slip.companyId, slip.staffUserId, slip.targetMonth)) === "CONTRACTOR";
-    const linkedInvoice = isContractorSlip ? await prisma.staffInvoice.findUnique({ where: { sourceSalarySlipId: slip.id } }) : null;
-    const slipQuota = isContractorSlip ? await pdfQuotaRemaining(membership.companyId, targetMonth) : null;
+    // 仮スタッフ（ログインできない）は確認できないので、会社が支払明細を発行する
+    const staffConfirms = isContractorSlip && (await usesStaffConfirmation(slip));
+    const linkedInvoice = staffConfirms ? await prisma.staffInvoice.findUnique({ where: { sourceSalarySlipId: slip.id } }) : null;
+    const slipQuota = staffConfirms ? await pdfQuotaRemaining(membership.companyId, targetMonth) : null;
     // 残業の行がある勤務（勤務の行は残業の前までなので、「丸めて計算」は出さない）
     const overtimeShiftIds = new Set(slip.lines.filter((l) => l.kind === "OVERTIME" && l.shiftId).map((l) => l.shiftId!));
     // 時給の行で、丸める前の実働（分）。丸めで時間が変わった行に「実働 7:53 を丸めて計算」と出す
@@ -251,7 +255,8 @@ export default async function PayrollPage({
       // この月のキャンセル（まだキャンセル補償を明細に入れていないもの）
       monthCancellations:
         slip.status === "DRAFT" ? await listPayrollCancellations({ companyId: slip.companyId, staffUserId: slip.staffUserId, targetMonth: slip.targetMonth, excludedShiftIds: slip.excludedShiftIds }) : [],
-      staffRequest: isContractorSlip
+      proxyContractor: isContractorSlip && !staffConfirms,
+      staffRequest: staffConfirms
         ? {
             state:
               slip.status === "REQUESTED" ? "REQUESTED" : slip.status === "INVOICED" ? "INVOICED" : linkedInvoice?.returnReason && slip.status === "DRAFT" ? "FIX" : "NONE",

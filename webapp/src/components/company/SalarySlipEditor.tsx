@@ -100,6 +100,8 @@ export function SalarySlipEditor({
     contractNotice?: SalaryContractNotice | null;
     // ×で外した勤務（「明細に戻す」で戻せる）
     excludedShifts?: { shiftId: string; date: string; taskName: string | null; workplace: string | null; cancelled?: boolean; earlier?: boolean }[];
+    // 業務委託の契約の仮スタッフ（確認を依頼せず、会社が支払明細を発行する）
+    proxyContractor?: boolean;
     // 前の月までに明細に入っていない承認済みの勤務（入れる／❌）
     missedShifts?: { shiftId: string; date: string; description: string; amount: number }[];
     // ✕で外した手当・残業・月給・勤務から入る控除
@@ -242,6 +244,11 @@ export function SalarySlipEditor({
       <p className="-mt-2 text-sm text-muted">
         対象スタッフ：<span className="font-semibold text-foreground">{staffName}</span>
       </p>
+      {slip.proxyContractor && isEditable ? (
+        <p className="-mt-4 text-xs text-muted" data-testid="proxy-contractor-note">
+          仮スタッフなので、スタッフの確認なしで会社が支払明細を発行します。本登録すると「スタッフに確認を依頼」に変わります。
+        </p>
+      ) : null}
       {staffRequest?.state === "REQUESTED" ? (
         <div className="rounded-2xl bg-amber-50 px-4 py-3 text-sm text-amber-900" data-testid="slip-request-pending">
           <p>スタッフに確認を依頼しています。スタッフが「この内容で発行する」を押すと、請求書になって発行履歴に入ります。</p>

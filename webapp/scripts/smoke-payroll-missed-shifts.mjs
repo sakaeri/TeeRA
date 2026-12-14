@@ -7,6 +7,7 @@ import { extractMagicLinkFromLog } from "./_lib/magicLinkAuth.mjs";
 // ・「入れる」でこの明細に入る（開き直しても残る）。入れた行を✕で消すと入れ忘れに戻る
 // ・「❌」で払わない：この月の「✕で外した勤務」に（前の月の勤務）として残り、「戻す」で入れ忘れに戻る
 // ・入れた・❌にした勤務は、翌月の明細には出ない
+// ・業務委託の仮スタッフは、確認を依頼せず会社が支払明細を発行する
 
 function log(label, ok) {
   console.log(`${ok ? "OK  " : "FAIL"} ${label}`);
@@ -150,6 +151,18 @@ try {
   psql(`update "SalarySlip" set status='ISSUED' where id='${slip1}';`);
   await openSlip(m0);
   log("翌月には、入れた・❌にした勤務は出ない", (await box.count()) === 0);
+
+  // 業務委託の仮スタッフ：確認を依頼せず、会社が支払明細を発行する
+  await openSlip(m0);
+  log("業務委託の人（本登録）には「スタッフに確認を依頼」が出る", (await admin.getByTestId("slip-request").count()) === 1);
+  psql(`update "User" set "isProxy"=true where id='${staffId}';`);
+  await openSlip(m0);
+  log(
+    "仮スタッフなら「PDFで明細を発行する」が出て、確認の依頼は出ない",
+    (await admin.getByTestId("proxy-contractor-note").count()) === 1 &&
+      (await admin.getByTestId("slip-request").count()) === 0 &&
+      (await admin.getByRole("button", { name: "PDFで明細を発行する", exact: true }).count()) === 1,
+  );
 
   console.log(process.exitCode ? "PAYROLL MISSED SHIFTS SMOKE TEST FAILED" : "PAYROLL MISSED SHIFTS SMOKE TEST PASSED");
 } catch (e) {
