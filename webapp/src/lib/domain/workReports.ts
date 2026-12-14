@@ -534,22 +534,33 @@ export async function countUnsubmittedReports(staffUserId: string, companyIds: s
 // approved report, 2pt for 301st-600th, 3pt for 601st+. Shared between
 // approveWorkReport and confirmCorrectedWorkReport (both are "this report
 // is now finalized as APPROVED" events).
-async function awardApprovalPoints(tx: Tx, report: { id: string; staffUserId: string; outcome: string }) {
+// ポイントの対象になる承認済みの報告の件数（ランクと1件あたりのポイントを決める）。
+// 会社が代わりに入力した報告はポイントを付けないので数えない（ただし、この扱いを始める前に
+// ポイントが付いた会社入力の報告は、付いたものとして数える）
+export async function countPointEligibleApprovedReports(db: Tx | typeof prisma, staffUserId: string, excludeReportId?: string) {
+  const base = { staffUserId, outcome: "WORKED" as const, approvalStatus: "APPROVED" as const, ...(excludeReportId ? { id: { not: excludeReportId } } : {}) };
+  const [own, companyEntered] = await Promise.all([
+    db.workReport.count({ where: { ...base, enteredByCompanyUserId: null } }),
+    db.workReport.findMany({ where: { ...base, enteredByCompanyUserId: { not: null } }, select: { id: true } }),
+  ]);
+  if (companyEntered.length === 0) return own;
+  const earned = await db.staffPointsLedgerEntry.count({
+    where: { type: "EARN_REPORT_APPROVAL", relatedWorkReportId: { in: companyEntered.map((r) => r.id) } },
+  });
+  return own + earned;
+}
+
+async function awardApprovalPoints(tx: Tx, report: { id: string; staffUserId: string; outcome: string; enteredByCompanyUserId?: string | null }) {
   if (report.outcome !== "WORKED") return;
+  // ポイントはスタッフが自分で報告したことへのお礼なので、会社が代わりに入力した報告には付けない
+  if (report.enteredByCompanyUserId) return;
   // 承認を取り消して承認し直した時に、同じ報告でポイントを2回付けない
   const alreadyEarned = await tx.staffPointsLedgerEntry.findFirst({
     where: { relatedWorkReportId: report.id, type: "EARN_REPORT_APPROVAL" },
   });
   if (alreadyEarned) return;
 
-  const priorApprovedCount = await tx.workReport.count({
-    where: {
-      staffUserId: report.staffUserId,
-      outcome: "WORKED",
-      approvalStatus: "APPROVED",
-      id: { not: report.id },
-    },
-  });
+  const priorApprovedCount = await countPointEligibleApprovedReports(tx, report.staffUserId, report.id);
   const cumulativeIndex = priorApprovedCount + 1;
   const points = cumulativeIndex <= 300 ? 1 : cumulativeIndex <= 600 ? 2 : 3;
 

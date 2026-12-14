@@ -73,6 +73,7 @@ try {
   const rowA = psql(`select "approvalStatus"||'|'||"computedMinutes"||'|'||("enteredByCompanyUserId" is not null) from "WorkReport" where "shiftId"='${shiftA}';`);
   log("入力するとそのまま承認済みになる（8時間−休憩60分＝420分）", rowA === "APPROVED|420|true");
   log("経緯に「会社が入力」と出る", (await dialog.innerText()).includes("会社が入力"));
+  log("会社が入力した報告は、承認されてもスタッフのポイントにならない", psql(`select count(*) from "StaffPointsLedgerEntry" where "staffUserId"='${staffId}';`) === "0");
   log("本アカウントのスタッフにお知らせが届く", psql(`select count(*) from "StaffNotice" where "staffUserId"='${staffId}' and message like '%業務報告を会社が入力しました%';`) === "1");
   await dialog.getByRole("button", { name: "閉じる" }).click();
 
@@ -89,6 +90,7 @@ try {
   await bulk.getByRole("button", { name: /件を入力する/ }).click();
   await bulk.getByTestId("bulk-entry-result").waitFor({ timeout: 15000 });
   log("まとめて入力すると2件とも承認済みになる", psql(`select count(*) from "WorkReport" where "shiftId" in ('${shiftB}','${shiftC}') and "approvalStatus"='APPROVED';`) === "2");
+  log("まとめて入力した分もポイントにならない", psql(`select count(*) from "StaffPointsLedgerEntry" where "staffUserId"='${staffId}';`) === "0");
   await bulk.getByRole("button", { name: "閉じる" }).click();
 
   // --- 過去の勤務を追加（シフトが無い日） ---

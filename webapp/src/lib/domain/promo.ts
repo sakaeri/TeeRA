@@ -1,6 +1,7 @@
 import "server-only";
 import { prisma } from "@/lib/prisma";
 import { promoImageColumns } from "@/lib/promoImages";
+import { countPointEligibleApprovedReports } from "@/lib/domain/workReports";
 
 export async function listPromoItems(companyId: string) {
   return prisma.promoItem.findMany({ where: { companyId }, orderBy: PROMO_ORDER });
@@ -110,9 +111,8 @@ const RANKS = [
 // WORKED report, 2pt for 301st-600th, 3pt for 601st+ — permission-rules-memo
 // item ④). This tracks report count, not point balance.
 export async function getStaffTierProgress(staffUserId: string) {
-  const approvedCount = await prisma.workReport.count({
-    where: { staffUserId, outcome: "WORKED", approvalStatus: "APPROVED" },
-  });
+  // 会社が代わりに入力した報告（ポイントが付かない分）は数えない
+  const approvedCount = await countPointEligibleApprovedReports(prisma, staffUserId);
 
   const rankIndex = approvedCount < 300 ? 0 : approvedCount < 600 ? 1 : 2;
   const rank = RANKS[rankIndex];
