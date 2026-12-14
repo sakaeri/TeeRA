@@ -4,7 +4,8 @@ import { extractMagicLinkFromLog } from "./_lib/magicLinkAuth.mjs";
 
 // 業務委託のスタッフから会社へ出す請求書：
 // ・業務委託の契約がある人だけメニューに「請求書」が出る
-// ・承認済みの業務報告から勤務の行が自動で入り、「その他の項目」（交通費など）を足して提出できる
+// ・前の仕組み（スタッフが作って提出した）で届いている請求書を、今までどおり確認・承認できる
+//   （新しい仕組み＝会社が下書きを作る流れは smoke-company-staff-invoices.mjs）
 // ・会社の一覧には金額を出さず、開く時に1件分（無料枠が無ければ1Tee）使う。開く前はPDFも見られない
 // ・源泉徴収・消費税は会社がスタッフごとに決め、確認待ちの請求書の金額も計算し直す
 // ・差し戻し→スタッフが直して再提出→もう一度開いても追加はかからない→承認
@@ -94,58 +95,28 @@ try {
     psql(
       `insert into "WorkReport" (id, "shiftId", "staffUserId", outcome, "approvalStatus", "computedMinutes", "submittedAt", "createdAt", "updatedAt") values (gen_random_uuid()::text, '${shiftId}', '${staffId}', 'WORKED', '${approved ? "APPROVED" : "PENDING"}', ${minutes}, now(), now(), now());`,
     );
+    return shiftId;
   };
-  addShift("05", 480);
-  addShift("12", 270);
+  const shift05 = addShift("05", 480);
+  const shift12 = addShift("12", 270);
   addShift("20", 300, false); // 未承認は入らない
 
-  // --- スタッフ：請求書を作って提出 ---
+  // --- 前の仕組み（スタッフが作って提出した）の請求書：提出済みのものがある状態から始める ---
+  // （新しい仕組みではスタッフは作れないので、提出済みの請求書を直接用意する）
   await staff.goto("http://localhost:3000/staff/contracts");
   log("業務委託の契約がある人には「請求書」が出る", (await staff.locator('a[href="/staff/invoices"]').count()) > 0);
-  // 一覧（会社画面の給料明細と同じ並び）から「＋新しく作成」で会社を選んで開く
+  const workLines = JSON.stringify([
+    { shiftId: shift05, description: `${month}-05 勤務（キャディ）`, hours: 8, rate: 1200, amount: 9600 },
+    { shiftId: shift12, description: `${month}-12 勤務（キャディ）`, hours: 4.5, rate: 1200, amount: 5400 },
+  ]);
+  const expenses = JSON.stringify([{ label: "交通費（電車）", quantity: 2, unitPrice: 440, amount: 880 }]);
+  const invoiceId = psql(
+    `insert into "StaffInvoice" (id, "companyId", "staffUserId", "targetMonth", sequence, status, "workLines", expenses, "issuerName", "issuerAddress", "registrationNumber", "bankName", "branchName", "accountType", "accountNumber", "accountHolderName", "workSubtotal", "expensesTotal", total, "submittedAt", "updatedAt") values (gen_random_uuid()::text, '${companyId}', '${staffId}', '${month}', 1, 'SUBMITTED', '${workLines}'::jsonb, '${expenses}'::jsonb, '委託 太郎', '東京都千代田区1-1', 'T1234567890123', 'テスト銀行', '本店', '普通', '1234567', 'イタク タロウ', 15000, 880, 15880, now(), now()) returning id;`,
+  );
   await staff.goto(`http://localhost:3000/staff/invoices?month=${month}`);
-  await staff.getByTestId("staff-invoice-drafts").waitFor();
-  await staff.getByRole("button", { name: "＋新しく作成" }).click();
-  await staff.getByRole("button", { name: companyName }).click();
-  await staff.getByRole("button", { name: "作成へ進む" }).click();
-  const editor = staff.getByTestId("staff-invoice-editor");
-  await editor.waitFor();
-  const editorText = await editor.innerText();
-  log("承認済みの勤務2件が自動で入る（8時間・4.5時間）", editorText.includes("8時間 × 1,200円") && editorText.includes("4.5時間 × 1,200円"));
-  log("未承認の業務報告があることを知らせる", editorText.includes("まだ会社が承認していない業務報告が1件"));
-  log("契約書の名前・住所と振込先が入っている", (await editor.locator("input:not([type=date]):not([type=checkbox])").first().inputValue()) === "委託 太郎" && editorText.includes("テスト銀行"));
-  log("合計（9,600＋5,400＝15,000円）", (await staff.getByTestId("staff-invoice-total").innerText()) === "15,000円");
-  await staff.getByRole("button", { name: "＋その他の項目を足す" }).click();
-  const itemForm = staff.getByTestId("staff-invoice-item-form");
-  await itemForm.getByLabel("項目名").fill("交通費（電車）");
-  await itemForm.getByLabel("数量").fill("2");
-  await itemForm.getByLabel("単価（円）").fill("440");
-  log("ポップアップで数量×単価の金額が出る", (await itemForm.innerText()).includes("880円"));
-  await itemForm.getByRole("button", { name: "追加する" }).click();
-  log("その他の項目を足すと合計に入る（2×440円）", (await staff.getByTestId("staff-invoice-total").innerText()) === "15,880円" && (await editor.innerText()).includes("2 × 440円"));
-  // 住所は必須
-  await editor.getByLabel("住所").fill("");
-  staff.once("dialog", (d) => d.accept());
-  await staff.getByRole("button", { name: "提出する", exact: true }).click();
-  await staff.getByText("住所を入力してください").waitFor();
-  log("住所が空だと提出できない", psql(`select count(*) from "StaffInvoice" where "staffUserId"='${staffId}' and status='SUBMITTED';`) === "0");
-  await editor.getByLabel("住所").fill("東京都千代田区1-1");
-  await editor.locator('input[placeholder="無ければ空欄のまま"]').fill("T123");
-  staff.once("dialog", (d) => d.accept());
-  await staff.getByRole("button", { name: "提出する", exact: true }).click();
-  await staff.getByText("登録番号は「T」と13桁").waitFor();
-  log("登録番号の形が違うと提出できない", psql(`select count(*) from "StaffInvoice" where "staffUserId"='${staffId}';`) === "0");
-  await editor.locator('input[placeholder="無ければ空欄のまま"]').fill("T1234567890123");
-  staff.once("dialog", (d) => d.accept());
-  await staff.getByRole("button", { name: "提出する", exact: true }).click();
-  await staff.getByText("請求書を提出しました").waitFor();
-  const inv = psql(`select id||'|'||status||'|'||total||'|'||"expensesTotal" from "StaffInvoice" where "staffUserId"='${staffId}';`).split("|");
-  const invoiceId = inv[0];
-  log("提出すると確認待ちになり、金額が保存される", inv[1] === "SUBMITTED" && inv[2] === "15880" && inv[3] === "880");
-  await staff.goto(`http://localhost:3000/staff/invoices?month=${month}`);
-  log("一覧の「提出済み」に会社名・確認中・金額が出る", /請求書受取株式会社[\s\S]*確認中[\s\S]*15,880円/.test(await staff.getByTestId("staff-invoice-submitted").innerText()));
+  log("一覧の「発行済み」に会社名・確認中・金額が出る", /請求書受取株式会社[\s\S]*確認中[\s\S]*15,880円/.test(await staff.getByTestId("staff-invoice-submitted").innerText()));
   await staff.goto(`http://localhost:3000/staff/invoices?company=${companyId}&month=${month}`);
-  log("登録番号を覚えておく", psql(`select "invoiceRegistrationNumber" from "User" where id='${staffId}';`) === "T1234567890123");
+  const editor = staff.getByTestId("staff-invoice-editor");
   await staff.getByText("提出済みです。会社が確認するまでお待ちください。").waitFor();
   log("提出後は直せない（入力欄が無効）", await editor.locator('input[placeholder="無ければ空欄のまま"]').isDisabled());
 
@@ -274,9 +245,8 @@ try {
   log("承認すると承認済みになる", psql(`select status from "StaffInvoice" where id='${invoiceId}';`) === "APPROVED");
   log("スタッフに承認のお知らせが届く", psql(`select count(*) from "StaffNotice" where "staffUserId"='${staffId}' and message like '%請求書が承認されました%';`) === "1");
   await admin.goto(`http://localhost:3000/company/payroll?month=${month}`);
-  const receivedAfter = await admin.getByTestId("received-staff-invoices").innerText();
   log("承認するとメニューの数字が消える", (await admin.getByTestId("nav-badge").count()) === 0);
-  log("承認した請求書は「届いた請求書」の欄から消え、業務委託のスタッフがいるので欄は「まだ届いていません」で残る", !receivedAfter.includes("委託太郎") && receivedAfter.includes("まだ届いていません"));
+  log("承認した請求書は「届いた請求書」の欄から消える（ほかに届いていなければ欄ごと出さない）", (await admin.getByTestId("received-staff-invoices").count()) === 0);
   await admin.goto("http://localhost:3000/company");
   log("承認するとやることから消える", (await admin.locator("li", { hasText: `請求書（${monthLabel}）が届いています` }).count()) === 0);
   await admin.goto(`http://localhost:3000/company/payroll?month=${month}`);

@@ -160,6 +160,11 @@ try {
     "依頼中の請求書に入れた勤務・キャンセル補償は、支払明細に載らない（外した4.5時間の勤務だけ残る）",
     psql(`select string_agg(l.kind||':'||l.amount, ',' order by l.amount) from "SalarySlipLine" l join "SalarySlip" s on s.id=l."salarySlipId" where s."staffUserId"='${staffId}';`) === "SHIFT:5400",
   );
+  // 収支：確認待ちの請求書も、下書きの扱いで人件費に入る（報酬12,600＋交通費880＝13,480円）
+  await admin.goto(`http://localhost:3000/company/finance?month=${month}`);
+  await admin.locator("tbody tr").first().waitFor();
+  const finRow = (await admin.locator("tbody tr").first().textContent()).replace(/\s+/g, "");
+  log("収支：確認待ちの請求書の金額が人件費に入り、「未発行あり」と出る", finRow.includes("¥13,480") && finRow.includes("未発行あり"), finRow);
   // 支払明細の下書きは片付ける（発行履歴の確認を分かりやすくするため）
   psql(`delete from "SalarySlip" where "staffUserId"='${staffId}';`);
 
@@ -260,6 +265,18 @@ try {
   );
   log("勤務が残っていない人（委託太郎）には2枚目を作らない", psql(`select count(*) from "StaffInvoice" where "staffUserId"='${staffId}';`) === "1");
   log("まとめて依頼した人にもお知らせが届く", psql(`select count(*) from "StaffNotice" where "staffUserId"='${staff2}' and message like '%請求書の確認をお願いします%';`) === "1");
+
+  // --- 前の仕組みでスタッフが作りかけていた下書き：スタッフには出ず、会社の下書きとして開ける ---
+  psql(
+    `insert into "StaffInvoice" (id, "companyId", "staffUserId", "targetMonth", sequence, status, "issuerName", note, "updatedAt") values (gen_random_uuid()::text, '${companyId}', '${staffId}', '${month}', 2, 'DRAFT', '委託 太郎', 'スタッフが書いたメモ', now());`,
+  );
+  await staff.goto(`http://localhost:3000/staff/invoices?month=${month}`);
+  log("作りかけの下書きはスタッフの一覧に出ない", (await staff.getByTestId("staff-invoice-drafts").innerText()).includes("確認が必要な請求書はありません"));
+  await admin.goto(`http://localhost:3000/company/payroll?month=${month}`);
+  log("会社の一覧では「下書き」と出る", /委託太郎\s*下書き/.test(await section.innerText()));
+  await admin.goto(`http://localhost:3000/company/payroll?month=${month}&contractorInvoice=${staffId}`);
+  await editor.waitFor();
+  log("会社の下書きとして開ける（2枚目・メモもそのまま）", (await admin.locator("main").innerText()).includes("2枚目") && (await editor.locator("textarea").inputValue()) === "スタッフが書いたメモ");
 
   console.log(process.exitCode ? "COMPANY STAFF INVOICES SMOKE TEST HAD FAILURES" : "COMPANY STAFF INVOICES SMOKE TEST PASSED");
 } catch (e) {

@@ -126,7 +126,8 @@ export async function computeTeamFinance(params: {
       },
     }),
     prisma.staffInvoice.findMany({
-      where: { companyId, targetMonth: { in: months }, status: { in: ["SUBMITTED", "APPROVED"] } },
+      // スタッフの確認待ち（会社が作って依頼した請求書）も、下書きの扱いで人件費に入れる（その勤務は支払明細から外れるため）
+      where: { companyId, targetMonth: { in: months }, status: { in: ["SUBMITTED", "APPROVED", "REQUESTED"] } },
       include: { staff: { select: { name: true } } },
     }),
     prisma.teamExpense.findMany({
@@ -261,10 +262,12 @@ export async function computeTeamFinance(params: {
     const assigned = unlinkedKeyFor(si.staffUserId, si.targetMonth);
     const byTeam = weights.size > 0 ? allocate(si.workSubtotal, weights) : new Map([[assigned ?? HQ_KEY, si.workSubtotal]]);
     if (si.expensesTotal !== 0) addTo(byTeam, assigned ?? mainKey(weights), si.expensesTotal);
+    const draft = si.status === "REQUESTED";
     for (const [key, amount] of byTeam) {
       if (amount === 0) continue;
       addTo(labor, key, amount);
-      addStaff(key, si.staffUserId, si.staff.name ?? "スタッフ", amount, false, true);
+      if (draft) drafts.add(key);
+      addStaff(key, si.staffUserId, si.staff.name ?? "スタッフ", amount, draft, true);
     }
   }
 
