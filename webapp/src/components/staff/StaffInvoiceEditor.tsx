@@ -468,7 +468,7 @@ export function StaffInvoiceEditor({
       {editable && suggestedHref ? (
         <div className="rounded-2xl border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-900" data-testid="staff-invoice-suggest-month">
           <p>
-            {tm}月の勤務はありません。入っているのは前の月以前の勤務だけなので、{suggestedLabel}として{isCompany ? "作る" : "出す"}のが普通です。
+            {tm}月の勤務はなく、前の月の勤務だけが入っています。{suggestedLabel}にする場合は、下のボタンから切り替えられます。
           </p>
           <a href={suggestedHref} className="mt-2 inline-block rounded-lg bg-primary px-3 py-1.5 text-sm font-semibold text-white">
             {suggestedLabel}にする
