@@ -13,12 +13,10 @@ import { todayJstParts, earliestAllowedMonth, cutoffMonthString } from "@/lib/da
 import { redirect } from "next/navigation";
 import Link from "next/link";
 import { PdfLink } from "@/components/PdfLink";
+import { listAllowances } from "@/lib/domain/allowances";
 import { IssueHistory } from "@/components/company/IssueHistory";
 import { DraftSlipActions } from "@/components/company/DraftSlipActions";
-import { approvedStaffInvoiceStaffIds, checkStaffInvoiceRates, listReceivedStaffInvoices, listStaffInvoiceMessages, staffInvoiceOpenCost, sanitizeExpenses, listCompanyStaffInvoiceRows, companyStaffInvoiceSequence, companyStaffInvoiceRequestCost, getStaffInvoiceForStaff, isContractorOf } from "@/lib/domain/staffInvoices";
-import { listInvoiceItemOptions } from "@/lib/domain/allowances";
-import { StaffInvoiceEditor } from "@/components/staff/StaffInvoiceEditor";
-import { CompanyStaffInvoiceSection } from "@/components/company/CompanyStaffInvoiceSection";
+import { approvedStaffInvoiceStaffIds, checkStaffInvoiceRates, listReceivedStaffInvoices, listStaffInvoiceMessages, staffInvoiceOpenCost, sanitizeExpenses, salarySlipRequestCost } from "@/lib/domain/staffInvoices";
 import type { ComputedWorkLine } from "@/lib/domain/payroll";
 import { ReceivedStaffInvoiceList, ReceivedStaffInvoiceView, type ReceivedInvoiceDetail } from "@/components/company/ReceivedStaffInvoices";
 
@@ -58,7 +56,6 @@ export default async function PayrollPage({
   const staffUserId = typeof sp.staff === "string" ? sp.staff : undefined;
   const staffInvoiceId = typeof sp.staffInvoice === "string" ? sp.staffInvoice : undefined;
   // 業務委託のスタッフの請求書を会社が作る画面（スタッフのID）
-  const contractorInvoiceStaffId = typeof sp.contractorInvoice === "string" ? sp.contractorInvoice : undefined;
 
   const [allStaff, company] = await Promise.all([
     listStaff(membership.companyId),
@@ -126,6 +123,17 @@ export default async function PayrollPage({
     excludedShifts: Awaited<ReturnType<typeof listExcludedSalaryShifts>>;
     excludedLines: ReturnType<typeof excludedLineItems>;
     monthCancellations: Awaited<ReturnType<typeof listPayrollCancellations>>;
+    // 業務委託の人：支払明細の内容でスタッフに確認してもらい、請求書にする（雇用の人は null）
+    staffRequest: {
+      state: "NONE" | "REQUESTED" | "INVOICED" | "FIX";
+      fixReason: string | null;
+      messages: Awaited<ReturnType<typeof listStaffInvoiceMessages>>;
+      invoiceId: string | null;
+      costNote: string | null;
+      taxExclusive: boolean;
+      // 会社が決めた項目（設定＞手当の「業務委託の請求書で選ぶ」）。＋追加で選べる
+      presets: { name: string; unitPrice: number | null; isDeduction: boolean }[];
+    } | null;
   };
 
   let slipData: SlipData | null = null;
@@ -148,8 +156,11 @@ export default async function PayrollPage({
     });
     const staffMembership = await prisma.companyMembership.findFirstOrThrow({
       where: { companyId: membership.companyId, userId: staffUserId },
-      select: { paidLeaveBalance: true, nextPaidLeaveGrantDate: true },
+      select: { paidLeaveBalance: true, nextPaidLeaveGrantDate: true, contractorTaxExclusive: true },
     });
+    const isContractorSlip = (await getEmploymentType(slip.companyId, slip.staffUserId, slip.targetMonth)) === "CONTRACTOR";
+    const linkedInvoice = isContractorSlip ? await prisma.staffInvoice.findUnique({ where: { sourceSalarySlipId: slip.id } }) : null;
+    const slipQuota = isContractorSlip ? await pdfQuotaRemaining(membership.companyId, targetMonth) : null;
     // 残業の行がある勤務（勤務の行は残業の前までなので、「丸めて計算」は出さない）
     const overtimeShiftIds = new Set(slip.lines.filter((l) => l.kind === "OVERTIME" && l.shiftId).map((l) => l.shiftId!));
     // 時給の行で、丸める前の実働（分）。丸めで時間が変わった行に「実働 7:53 を丸めて計算」と出す
@@ -220,7 +231,7 @@ export default async function PayrollPage({
         slip.paidLeaveDaysUsed === 0 &&
         staffMembership.paidLeaveBalance === 0 &&
         !staffMembership.nextPaidLeaveGrantDate &&
-        (await getEmploymentType(slip.companyId, slip.staffUserId, slip.targetMonth)) === "CONTRACTOR",
+        isContractorSlip,
       totals,
       issues: issues.map((i) => ({ id: i.id, issuedAt: i.issuedAt.toISOString(), chargedTee: i.chargedTee, hidden: i.hiddenAt !== null })),
       unresolved: slip.unresolved,
@@ -231,6 +242,25 @@ export default async function PayrollPage({
       // この月のキャンセル（まだキャンセル補償を明細に入れていないもの）
       monthCancellations:
         slip.status === "DRAFT" ? await listPayrollCancellations({ companyId: slip.companyId, staffUserId: slip.staffUserId, targetMonth: slip.targetMonth, excludedShiftIds: slip.excludedShiftIds }) : [],
+      staffRequest: isContractorSlip
+        ? {
+            state:
+              slip.status === "REQUESTED" ? "REQUESTED" : slip.status === "INVOICED" ? "INVOICED" : linkedInvoice?.returnReason && slip.status === "DRAFT" ? "FIX" : "NONE",
+            fixReason: linkedInvoice?.returnReason ?? null,
+            messages: linkedInvoice ? await listStaffInvoiceMessages(linkedInvoice.id, "COMPANY", company.name) : [],
+            invoiceId: linkedInvoice?.id ?? null,
+            costNote:
+              (await salarySlipRequestCost({ ...slip, staffInvoice: linkedInvoice })) === "free"
+                ? null
+                : slipQuota && (slipQuota.unlimited || (slipQuota.quota > 0 && slipQuota.remaining > 0))
+                  ? "プランの無料枠を1件使います"
+                  : "1Teeを使います",
+            taxExclusive: staffMembership.contractorTaxExclusive,
+            presets: (await listAllowances(slip.companyId, { allUsages: true }))
+              .filter((a) => a.usage === "INVOICE" && (a.staffUserIds.length === 0 || a.staffUserIds.includes(slip.staffUserId)))
+              .map((a) => ({ name: a.name, unitPrice: a.amountType === "FIXED" ? a.staffAmount : null, isDeduction: a.isDeduction })),
+          }
+        : null,
     };
   }
 
@@ -242,7 +272,8 @@ export default async function PayrollPage({
     accessibleStaffIds.has(s.staffUserId),
   );
   const pdfQuota = await pdfQuotaRemaining(membership.companyId, targetMonth);
-  const draftSlips = slipsThisMonth.filter((s) => s.status !== "ISSUED");
+  // スタッフが請求書として発行した支払明細は、請求書の方を発行履歴に出す
+  const draftSlips = slipsThisMonth.filter((s) => s.status === "DRAFT" || s.status === "REQUESTED");
   const issuedSlips = slipsThisMonth.filter((s) => s.status === "ISSUED");
   // ＋新しく作成の選択肢は、この月にまだ何も無いスタッフだけに絞る
   // （既にある人は下書き中/発行履歴の行から直接開けるため）。
@@ -268,33 +299,6 @@ export default async function PayrollPage({
   const invoicedStaffIds = await approvedStaffInvoiceStaffIds(membership.companyId, targetMonth);
   // 前の仕組み（スタッフが作って出す）で届いた請求書がある時だけ「届いた請求書」の欄を出す
   const showReceivedSection = receivedRows.length > 0;
-  // 業務委託の請求書（会社が下書きを作ってスタッフに確認を依頼する）
-  const companyInvoiceRows = await listCompanyStaffInvoiceRows(membership.companyId, targetMonth, [...accessibleStaffIds]);
-  const quotaFree = pdfQuota.unlimited || (pdfQuota.quota > 0 && pdfQuota.remaining > 0);
-  const costNoteFor = async (sid: string) =>
-    (await companyStaffInvoiceRequestCost(membership.companyId, sid, targetMonth)) === "free"
-      ? null
-      : quotaFree
-        ? "プランの無料枠を1件使います"
-        : "1Teeを使います";
-  // 会社が作る請求書の画面
-  const companyInvoice =
-    contractorInvoiceStaffId && accessibleStaffIds.has(contractorInvoiceStaffId) && (await isContractorOf(contractorInvoiceStaffId, membership.companyId))
-      ? await (async () => {
-          const sid = contractorInvoiceStaffId;
-          const sequence = await companyStaffInvoiceSequence(membership.companyId, sid, targetMonth);
-          const inv = await getStaffInvoiceForStaff(sid, membership.companyId, targetMonth, sequence, null, "COMPANY");
-          const messages = inv.id ? await listStaffInvoiceMessages(inv.id, "COMPANY", company.name) : [];
-          const itemOptions = inv.editable ? (await listInvoiceItemOptions(membership.companyId, sid)).map(({ archived: _a, ...o }) => (void _a, o)) : [];
-          return {
-            staffUserId: sid,
-            staffName: allStaff.find((s) => s.userId === sid)?.name ?? "",
-            invoice: { ...inv, messages },
-            itemOptions,
-            costNote: inv.editable ? await costNoteFor(sid) : null,
-          };
-        })()
-      : null;
   // 開いた（1件分を精算した）請求書だけ中身を見られる
   const openedInvoice = staffInvoiceId ? receivedInvoices.find((i) => i.id === staffInvoiceId && i.chargeSettledAt) : undefined;
   const openedWorkLines = openedInvoice ? (openedInvoice.workLines as ComputedWorkLine[]) : [];
@@ -360,31 +364,7 @@ export default async function PayrollPage({
 
       <MonthNavBar basePath="/company/payroll" targetMonth={targetMonth} minMonth={minMonth} todayMonth={currentMonth()} />
 
-      {companyInvoice ? (
-        <>
-          <Link href={`/company/payroll?month=${targetMonth}`} className="mb-4 inline-block text-sm text-primary underline">
-            ← 一覧に戻る
-          </Link>
-          <div className="mb-4">
-            <h2 className="font-serif-jp text-lg font-bold text-primary">
-              {companyInvoice.staffName}さんの請求書（{Number(targetMonth.slice(0, 4))}年{Number(targetMonth.slice(5, 7))}月分
-              {companyInvoice.invoice.sequence > 1 ? `・${companyInvoice.invoice.sequence}枚目` : ""}）
-            </h2>
-            {companyInvoice.invoice.periodRangeLabel ? <p className="text-xs text-muted">対象期間：{companyInvoice.invoice.periodRangeLabel}</p> : null}
-          </div>
-          <StaffInvoiceEditor
-            key={`${companyInvoice.staffUserId}-${targetMonth}-${companyInvoice.invoice.sequence}-${companyInvoice.invoice.status}`}
-            mode="company"
-            staffUserId={companyInvoice.staffUserId}
-            companyId={membership.companyId}
-            companyName={company.name}
-            targetMonth={targetMonth}
-            invoice={companyInvoice.invoice}
-            itemOptions={companyInvoice.itemOptions}
-            requestCostNote={companyInvoice.costNote}
-          />
-        </>
-      ) : invoiceDetail ? (
+      {invoiceDetail ? (
         <>
           <Link href={`/company/payroll?month=${targetMonth}`} className="mb-4 inline-block text-sm text-primary underline">
             ← 一覧に戻る
@@ -439,7 +419,11 @@ export default async function PayrollPage({
                     >
                       {/* 名前と札を1行にそろえる（長い名前は…で切る） */}
                       <span className="min-w-0 flex-1 truncate font-medium">{slip.staff.name}</span>
-                      {slip.issues.length > 0 ? (
+                      {slip.status === "REQUESTED" ? (
+                        <span className="shrink-0 whitespace-nowrap rounded-full bg-amber-100 px-2 py-0.5 text-[11px] text-amber-900">スタッフの確認待ち</span>
+                      ) : slip.staffInvoice?.returnReason ? (
+                        <span className="shrink-0 whitespace-nowrap rounded-full bg-red-100 px-2 py-0.5 text-[11px] text-red-800">直してほしい</span>
+                      ) : slip.issues.length > 0 ? (
                         <span className="shrink-0 whitespace-nowrap rounded-full bg-accent/20 px-2 py-0.5 text-[11px] text-accent">修正中</span>
                       ) : null}
                       {invoicedStaffIds.has(slip.staffUserId) ? (
@@ -448,20 +432,13 @@ export default async function PayrollPage({
                         </span>
                       ) : null}
                     </Link>
-                    <DraftSlipActions slipId={slip.id} staffName={slip.staff.name} revising={slip.issues.length > 0} />
+                    {slip.status === "DRAFT" ? <DraftSlipActions slipId={slip.id} staffName={slip.staff.name} revising={slip.issues.length > 0} /> : null}
                   </li>
                 ))}
               </ul>
             )}
           </section>
 
-          {companyInvoiceRows.length > 0 ? (
-            <CompanyStaffInvoiceSection
-              rows={companyInvoiceRows}
-              targetMonth={targetMonth}
-              costNote={quotaFree ? "1人につき1件分（プランの無料枠）を使います。" : "1人につき1Teeを使います（同じ月に支払明細を発行済みの人などは無料）。"}
-            />
-          ) : null}
           {showReceivedSection ? (
             <ReceivedStaffInvoiceList
               rows={receivedRows}
@@ -497,7 +474,12 @@ export default async function PayrollPage({
                 {approvedInvoices.map((inv) => (
                   <li key={inv.id} className={ISSUED_ROW_CLASS}>
                     <Link
-                      href={`/company/payroll?month=${targetMonth}&staffInvoice=${inv.id}`}
+                      href={
+                        // 支払明細から作った請求書は、その支払明細の画面で見る
+                        inv.sourceSalarySlipId
+                          ? `/company/payroll?month=${targetMonth}&staff=${inv.staffUserId}`
+                          : `/company/payroll?month=${targetMonth}&staffInvoice=${inv.id}`
+                      }
                       className="flex min-w-0 flex-1 items-center gap-1.5 font-medium text-primary underline"
                     >
                       <span className="truncate">{inv.staff.name}</span>

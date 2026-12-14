@@ -1,20 +1,58 @@
 import "server-only";
 import { renderToBuffer } from "@react-pdf/renderer";
-import { buildSalarySlipPdfLines, resolveWorkplaceNamesByShiftId, type ComputedWorkLine } from "@/lib/domain/payroll";
+import { buildSalarySlipPdfLines, orderSalarySlipPdfLines, resolveWorkplaceNamesByShiftId, type ComputedWorkLine } from "@/lib/domain/payroll";
+import { prisma } from "@/lib/prisma";
 import { sanitizeExpenses } from "@/lib/staffInvoiceTotals";
 import { StaffInvoiceDocument } from "@/lib/pdf/staffInvoice";
 import type { StaffInvoice } from "@/generated/prisma/client";
 
-const STATUS_LABEL: Record<string, string | null> = { SUBMITTED: "確認中", RETURNED: "差し戻し", APPROVED: null };
+const STATUS_LABEL: Record<string, string | null> = { SUBMITTED: "確認中", RETURNED: "差し戻し", APPROVED: null, REQUESTED: null, DRAFT: null };
 
 // スタッフの請求書のPDFを作る（1枚ずつのPDFと、給料明細の一括PDFの両方で使う）
-export async function renderStaffInvoicePdf(invoice: StaffInvoice & { company: { name: string }; submittedAt: Date }) {
+// watermarked：見本（確認を依頼している間・支払明細の下書き）。保存・共有はさせない
+export type StaffInvoicePdfSource = Pick<
+  StaffInvoice,
+  | "workLines"
+  | "showWorkplace"
+  | "targetMonth"
+  | "periodRangeLabel"
+  | "status"
+  | "issuerName"
+  | "issuerAddress"
+  | "registrationNumber"
+  | "expenses"
+  | "workSubtotal"
+  | "taxExclusive"
+  | "taxAmount"
+  | "withholding"
+  | "withholdingAmount"
+  | "expensesTotal"
+  | "total"
+  | "bankName"
+  | "branchName"
+  | "accountType"
+  | "accountNumber"
+  | "accountHolderName"
+  | "note"
+> & { company: { name: string }; submittedAt: Date; sourceSalarySlipId?: string | null };
+
+export async function renderStaffInvoicePdf(
+  invoice: StaffInvoicePdfSource,
+  opts: { watermarked?: boolean } = {},
+) {
   const workLines = invoice.workLines as ComputedWorkLine[];
   const workplaceMap = await resolveWorkplaceNamesByShiftId(workLines.map((l) => l.shiftId));
-  const grouped = buildSalarySlipPdfLines(
-    workLines.map((l) => ({ ...l, kind: l.kind ?? "SHIFT" })),
-    workplaceMap,
-    { groupShiftLines: true, showWorkplace: invoice.showWorkplace },
+  // 支払明細から作った請求書は、支払明細で選んだ載せ方（まとめる／1件ずつ・並び順）にそろえる
+  const layout = invoice.sourceSalarySlipId
+    ? await prisma.salarySlip.findUnique({ where: { id: invoice.sourceSalarySlipId }, select: { groupShiftLines: true, lineOrder: true } })
+    : null;
+  const groupShiftLines = layout?.groupShiftLines ?? true;
+  const grouped = orderSalarySlipPdfLines(
+    buildSalarySlipPdfLines(workLines.map((l) => ({ ...l, kind: l.kind ?? (l.shiftId ? "SHIFT" : "CUSTOM") })), workplaceMap, {
+      groupShiftLines,
+      showWorkplace: invoice.showWorkplace,
+    }),
+    layout && groupShiftLines ? layout.lineOrder : [],
   );
   return renderToBuffer(
     <StaffInvoiceDocument
@@ -52,6 +90,7 @@ export async function renderStaffInvoicePdf(invoice: StaffInvoice & { company: {
           accountHolderName: invoice.accountHolderName,
         },
         note: invoice.note,
+        watermarked: opts.watermarked ?? false,
       }}
     />,
   );

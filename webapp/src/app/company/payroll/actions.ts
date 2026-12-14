@@ -9,13 +9,10 @@ import {
   updateContractorSettings,
   updateContractorShowWorkplace,
   StaffInvoiceError,
-  saveCompanyStaffInvoice,
-  cancelStaffInvoiceRequest,
-  deleteCompanyStaffInvoiceDraft,
-  requestAllCompanyStaffInvoices,
-  type StaffInvoiceExpense,
+  requestSalarySlipToStaff,
+  cancelSalarySlipRequest,
+  setContractorTaxExclusive,
 } from "@/lib/domain/staffInvoices";
-import { listStaff } from "@/lib/domain/roster";
 import { revalidatePath } from "next/cache";
 import { requireCompanyAdminOrEditor } from "@/lib/auth/session";
 import { canManageAny } from "@/lib/auth/permissions";
@@ -48,14 +45,16 @@ import {
   cancelSalarySlipRevision,
 } from "@/lib/domain/payroll";
 
-async function assertAccess(salarySlipId: string) {
-  const { membership } = await requireCompanyAdminOrEditor();
+async function assertAccess(salarySlipId: string, opts: { allowLocked?: boolean } = {}) {
+  const { userId, membership } = await requireCompanyAdminOrEditor();
   const slip = await prisma.salarySlip.findUniqueOrThrow({ where: { id: salarySlipId } });
   const staffTeamIds = await getStaffTeamIds(slip.staffUserId);
   if (slip.companyId !== membership.companyId || !canManageAny(membership, staffTeamIds)) {
     throw new Error("forbidden");
   }
-  return { membership, slip };
+  // スタッフに確認を依頼している間・スタッフが請求書として発行した後は、支払明細を直せない
+  if (!opts.allowLocked && (slip.status === "REQUESTED" || slip.status === "INVOICED")) throw new Error("slip_locked");
+  return { userId, membership, slip };
 }
 
 export async function addCustomLineAction(salarySlipId: string, description: string, hours: number, rate: number) {
@@ -356,26 +355,14 @@ export async function restoreExcludedLineKeyAction(salarySlipId: string, key: st
   revalidatePath("/company/payroll");
 }
 
-// ---- 会社が作る業務委託の請求書（下書き → スタッフに確認を依頼） ----
+// ---- 業務委託の人の支払明細を、スタッフに確認してもらって請求書にする ----
 
-async function assertStaffAccess(staffUserId: string) {
-  const { userId, membership } = await requireCompanyAdminOrEditor();
-  if (!canManageAny(membership, await getStaffTeamIds(staffUserId))) throw new Error("forbidden");
-  return { userId, membership };
-}
-
-// 下書きの保存（request=true ならスタッフに確認を依頼する）
-export async function saveCompanyStaffInvoiceAction(params: {
-  staffUserId: string;
-  targetMonth: string;
-  sequence: number;
-  input: { expenses: StaffInvoiceExpense[]; uncheckedShiftIds: string[]; note: string; withholding: boolean; taxExclusive: boolean };
-  request: boolean;
-}): Promise<{ ok: true; charged: "tee" | "quota" | "none" } | { ok: false; message: string }> {
-  const { userId, membership } = await assertStaffAccess(params.staffUserId);
+// 支払明細の内容で、スタッフに確認を依頼する（この時に1件分を使う）
+export async function requestSalarySlipToStaffAction(salarySlipId: string): Promise<{ ok: true; charged: "tee" | "quota" | "none" } | { ok: false; message: string }> {
+  const { userId, membership } = await assertAccess(salarySlipId);
   let result;
   try {
-    result = await saveCompanyStaffInvoice({ companyId: membership.companyId, userId, ...params });
+    result = await requestSalarySlipToStaff({ companyId: membership.companyId, salarySlipId, userId });
   } catch (e) {
     if (e instanceof StaffInvoiceError) return { ok: false, message: e.message };
     if (e instanceof Error && e.message === "insufficient_tee_balance") {
@@ -383,16 +370,16 @@ export async function saveCompanyStaffInvoiceAction(params: {
     }
     throw e;
   }
-  if (params.request) await notifyStaffInvoiceRequested(result.invoice.id).catch((err) => console.error("[notify] staff invoice requested failed", err));
+  await notifyStaffInvoiceRequested(result.invoice.id).catch((err) => console.error("[notify] staff invoice requested failed", err));
   revalidatePath("/company/payroll");
   return { ok: true, charged: result.charged };
 }
 
-// 確認の依頼を取り消して下書きに戻す
-export async function cancelStaffInvoiceRequestAction(invoiceId: string): Promise<{ ok: true } | { ok: false; message: string }> {
-  const { membership } = await assertStaffInvoiceAccess(invoiceId);
+// 確認の依頼を取り消して、支払明細を下書きに戻す
+export async function cancelSalarySlipRequestAction(salarySlipId: string): Promise<{ ok: true } | { ok: false; message: string }> {
+  const { membership } = await assertAccess(salarySlipId, { allowLocked: true });
   try {
-    await cancelStaffInvoiceRequest({ companyId: membership.companyId, invoiceId });
+    await cancelSalarySlipRequest({ companyId: membership.companyId, salarySlipId });
   } catch (e) {
     if (e instanceof StaffInvoiceError) return { ok: false, message: e.message };
     throw e;
@@ -401,33 +388,9 @@ export async function cancelStaffInvoiceRequestAction(invoiceId: string): Promis
   return { ok: true };
 }
 
-// まだ依頼していない下書きを消す
-export async function deleteCompanyStaffInvoiceDraftAction(invoiceId: string): Promise<{ ok: true } | { ok: false; message: string }> {
-  const { membership } = await assertStaffInvoiceAccess(invoiceId);
-  try {
-    await deleteCompanyStaffInvoiceDraft({ companyId: membership.companyId, invoiceId });
-  } catch (e) {
-    if (e instanceof StaffInvoiceError) return { ok: false, message: e.message };
-    throw e;
-  }
+// 請求書に消費税（10%）を上乗せするか（スタッフごとの設定。次からの請求書にも使う）
+export async function setContractorTaxExclusiveAction(salarySlipId: string, taxExclusive: boolean) {
+  const { membership, slip } = await assertAccess(salarySlipId);
+  await setContractorTaxExclusive({ companyId: membership.companyId, staffUserId: slip.staffUserId, taxExclusive });
   revalidatePath("/company/payroll");
-  return { ok: true };
-}
-
-// その月の業務委託のスタッフに、まとめて確認を依頼する（自分が扱えるスタッフの分だけ）
-export async function requestAllCompanyStaffInvoicesAction(
-  targetMonth: string,
-): Promise<{ ok: true; requested: number; skipped: number; stoppedForTee: boolean } | { ok: false; message: string }> {
-  const { userId, membership } = await requireCompanyAdminOrEditor();
-  const staff = await listStaff(membership.companyId);
-  const accessible = [];
-  for (const s of staff) {
-    if (canManageAny(membership, await getStaffTeamIds(s.userId))) accessible.push(s.userId);
-  }
-  const result = await requestAllCompanyStaffInvoices({ companyId: membership.companyId, targetMonth, staffUserIds: accessible, userId });
-  for (const id of result.requested) {
-    await notifyStaffInvoiceRequested(id).catch((err) => console.error("[notify] staff invoice requested failed", err));
-  }
-  revalidatePath("/company/payroll");
-  return { ok: true, requested: result.requested.length, skipped: result.skipped, stoppedForTee: result.stoppedForTee };
 }

@@ -1384,6 +1384,10 @@ model StaffContractWageVersion {
 enum SalarySlipStatus {
   DRAFT
   ISSUED // 発行 — 1 Tee charged (first time), PDF generated
+  // 業務委託の人の支払明細を、スタッフに確認を依頼している（スタッフが発行すると請求書になる）
+  REQUESTED
+  // スタッフが確認して請求書として発行した（請求書は StaffInvoice.sourceSalarySlipId で結ぶ）
+  INVOICED
 }
 
 model SalarySlip {
@@ -1425,6 +1429,8 @@ model SalarySlip {
   staff   User              @relation(fields: [staffUserId], references: [id], onDelete: Cascade)
   lines   SalarySlipLine[]
   issues  SalarySlipIssue[]
+  // スタッフに確認を依頼した時に作る請求書（業務委託の人）
+  staffInvoice StaffInvoice?
 
   @@unique([companyId, staffUserId, targetMonth])
 }
@@ -1533,6 +1539,9 @@ model StaffInvoice {
   submittedAt        DateTime?
   // 会社がスタッフに確認を依頼した日時
   requestedAt        DateTime?
+  // 会社の支払明細から作った請求書なら、その支払明細（中身は支払明細と同じ）
+  sourceSalarySlipId String?            @unique
+  sourceSalarySlip   SalarySlip?        @relation(fields: [sourceSalarySlipId], references: [id], onDelete: SetNull)
   openedAt           DateTime?
   openedByUserId     String?
   chargeSettledAt    DateTime?

@@ -7,6 +7,8 @@ import { getStaffTeamIds } from "@/lib/domain/teams";
 import { getTotals, getEmploymentType, payrollPeriod, buildSalarySlipPdfLines, orderSalarySlipPdfLines, resolveWorkplaceNamesByShiftId } from "@/lib/domain/payroll";
 import { todayJst } from "@/lib/date";
 import { SalarySlipDocument, type SalarySlipPdfData } from "@/lib/pdf/salarySlip";
+import { previewInvoiceFromSlip } from "@/lib/domain/staffInvoices";
+import { renderStaffInvoicePdf } from "@/lib/pdf/renderStaffInvoicePdf";
 
 export async function GET(request: Request, { params }: RouteContext<"/api/salary-slips/[id]/pdf">) {
   const { id } = await params;
@@ -41,6 +43,15 @@ export async function GET(request: Request, { params }: RouteContext<"/api/salar
     const latest = await prisma.salarySlipIssue.findFirst({ where: { salarySlipId: slip.id }, orderBy: { issuedAt: "desc" } });
     if (!latest) return new Response("not found", { status: 404 });
     if (!effectiveIssueId) effectiveIssueId = latest.id;
+  }
+
+  // 業務委託の人の見本は、スタッフが発行する請求書の形で出す（会社の画面だけ。保存・共有のボタンは出さない）
+  if (!effectiveIssueId && slip.status !== "ISSUED" && (await getEmploymentType(slip.companyId, slip.staffUserId, slip.targetMonth)) === "CONTRACTOR") {
+    const preview = await previewInvoiceFromSlip(slip.id);
+    const buffer = await renderStaffInvoicePdf(preview, { watermarked: slip.status !== "INVOICED" });
+    return new Response(new Uint8Array(buffer), {
+      headers: { "Content-Type": "application/pdf", "Content-Disposition": `inline; filename="invoice-${slip.targetMonth}.pdf"` },
+    });
   }
 
   let data: SalarySlipPdfData;

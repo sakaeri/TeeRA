@@ -126,7 +126,7 @@ export async function computeTeamFinance(params: {
       },
     }),
     prisma.staffInvoice.findMany({
-      // スタッフの確認待ち（会社が作って依頼した請求書）も、下書きの扱いで人件費に入れる（その勤務は支払明細から外れるため）
+      // スタッフの確認待ち（会社が支払明細から作って依頼した請求書）も、下書きの扱いで人件費に入れる（その支払明細は数えないため）
       where: { companyId, targetMonth: { in: months }, status: { in: ["SUBMITTED", "APPROVED", "REQUESTED"] } },
       include: { staff: { select: { name: true } } },
     }),
@@ -261,7 +261,8 @@ export async function computeTeamFinance(params: {
     // 勤務の分は勤務のチームの割合で、その他の項目（交通費など）は勤務に結びつかない分として分ける
     const assigned = unlinkedKeyFor(si.staffUserId, si.targetMonth);
     const byTeam = weights.size > 0 ? allocate(si.workSubtotal, weights) : new Map([[assigned ?? HQ_KEY, si.workSubtotal]]);
-    if (si.expensesTotal !== 0) addTo(byTeam, assigned ?? mainKey(weights), si.expensesTotal);
+    // 支払明細から作った請求書の「その他の項目」は控除（源泉など）なので、支払明細と同じく人件費からは引かない
+    if (si.expensesTotal !== 0 && !si.sourceSalarySlipId) addTo(byTeam, assigned ?? mainKey(weights), si.expensesTotal);
     const draft = si.status === "REQUESTED";
     for (const [key, amount] of byTeam) {
       if (amount === 0) continue;

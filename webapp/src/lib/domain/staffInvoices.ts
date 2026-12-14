@@ -1,6 +1,6 @@
 import "server-only";
 import { prisma } from "@/lib/prisma";
-import { computeApprovedWorkLines, payrollPeriod, staffInvoicedLineShiftIds, type ComputedWorkLine } from "@/lib/domain/payroll";
+import { computeApprovedWorkLines, getEmploymentType, payrollPeriod, staffInvoicedLineShiftIds, type ComputedWorkLine } from "@/lib/domain/payroll";
 import { hasRemainingPdfQuota } from "@/lib/domain/plans";
 import { postLedgerEntry } from "@/lib/domain/wallet";
 import { monthContaining } from "@/lib/closingPeriod";
@@ -634,6 +634,7 @@ export async function unapproveStaffInvoice(params: { invoiceId: string; company
   const invoice = await prisma.staffInvoice.findUniqueOrThrow({ where: { id: params.invoiceId } });
   if (invoice.companyId !== params.companyId) throw new Error("forbidden");
   if (invoice.status !== "APPROVED") throw new StaffInvoiceError("この請求書は承認済みではありません。");
+  if (invoice.sourceSalarySlipId) throw new StaffInvoiceError("スタッフが発行した請求書は、取り消せません。");
   return prisma.staffInvoice.update({
     where: { id: invoice.id },
     data: { status: "SUBMITTED", reviewedAt: null, reviewedByUserId: null },
@@ -769,18 +770,10 @@ export async function changeStaffInvoiceMonth(params: { invoiceId: string; compa
   return { invoice: updated, fromMonth: invoice.targetMonth };
 }
 
-// ---- 会社が作る請求書：会社が下書き → スタッフに確認を依頼 → スタッフが「この内容で発行する」 ----
-
-// 会社の画面で開く1枚の番号：この月の下書き・確認待ちのもの → 無ければ新しい1枚（週払いなどで2枚目以降もある）
-export async function companyStaffInvoiceSequence(companyId: string, staffUserId: string, targetMonth: string) {
-  const rows = await prisma.staffInvoice.findMany({
-    where: { companyId, staffUserId, targetMonth },
-    select: { sequence: true, status: true },
-    orderBy: { sequence: "asc" },
-  });
-  const open = rows.find((r) => r.status === "DRAFT" || r.status === "REQUESTED");
-  return open?.sequence ?? (rows[rows.length - 1]?.sequence ?? 0) + 1;
-}
+// ---- 業務委託の人の支払明細を、スタッフに確認してもらって請求書にする ----
+// 会社は支払明細（数量・単価・手当・控除など）を作り、「スタッフに確認を依頼」する。
+// その時に支払明細の中身を写した請求書（StaffInvoice.sourceSalarySlipId）を作り、スタッフは中身を見て
+// 「この内容で発行する」か「直してほしい」を押す。発行すると、その請求書が会社の発行履歴・振込一覧に入る。
 
 // 請求する人の名前・住所の最初の値（前に出した請求書 → 契約書 → 登録した名前・住所）
 async function issuerDefaults(companyId: string, staffUserId: string, targetMonth: string) {
@@ -804,123 +797,194 @@ async function issuerDefaults(companyId: string, staffUserId: string, targetMont
   };
 }
 
-// 会社が請求書の下書きを保存する（request=true ならスタッフに確認を依頼する。その時に1件分を精算する）
-export async function saveCompanyStaffInvoice(params: {
+type SlipLineRow = { kind: string; shiftId: string | null; description: string; hours: number; rate: number; amount: number; autoKey: string | null };
+
+// 支払明細の行を、画面と同じ並び（月給 → 日付順の勤務・残業・手当 → 手で足した行）にする
+function sortSlipLines<T extends SlipLineRow>(lines: T[]) {
+  const rank = (l: SlipLineRow) => (l.autoKey ? -1 : l.kind === "CUSTOM" ? 1 : 0);
+  const sub = (k: string) => (k === "OVERTIME" ? 1 : k === "ALLOWANCE" || k === "CANCEL_PAY" ? 2 : 0);
+  return [...lines].sort((x, y) => {
+    if (rank(x) !== rank(y)) return rank(x) - rank(y);
+    if (x.kind === "CUSTOM") return 0;
+    const d = x.description.slice(0, 10).localeCompare(y.description.slice(0, 10));
+    return d !== 0 ? d : sub(x.kind) - sub(y.kind);
+  });
+}
+
+// 支払明細の中身を、請求書の行にする（報酬の行・その他の項目＝控除はマイナスの行）
+async function invoiceContentFromSlip(slip: {
   companyId: string;
   staffUserId: string;
   targetMonth: string;
-  sequence: number;
-  userId: string;
-  input: { expenses: StaffInvoiceExpense[]; uncheckedShiftIds?: string[]; note: string; withholding?: boolean; taxExclusive?: boolean } | null;
-  request: boolean;
+  lines: SlipLineRow[];
+  deductions: unknown;
+  paidLeaveDaysUsed: number;
+  paidLeaveDailyRate: number;
 }) {
-  const { companyId, staffUserId, targetMonth } = params;
-  const sequence = Number.isInteger(params.sequence) && params.sequence >= 1 && params.sequence <= 99 ? params.sequence : 1;
-  if (!isValidTargetMonth(targetMonth)) throw new StaffInvoiceError("対象月が正しくありません。");
-  if (!(await isContractorOf(staffUserId, companyId))) throw new StaffInvoiceError("業務委託の契約のスタッフにだけ請求書を作れます。");
-  const existing = await prisma.staffInvoice.findUnique({
-    where: { companyId_staffUserId_targetMonth_sequence: { companyId, staffUserId, targetMonth, sequence } },
-  });
-  if (existing && existing.status !== "DRAFT") {
-    throw new StaffInvoiceError(
-      existing.status === "REQUESTED" ? "スタッフに確認を依頼中です。直す時は「依頼を取り消す」を押してください。" : "この請求書はもう直せません。",
-    );
-  }
-  let membership = await prisma.companyMembership.findUniqueOrThrow({ where: { userId_companyId: { userId: staffUserId, companyId } } });
-  // 源泉徴収・消費税は会社がスタッフごとに決める（次からの請求書にも使う）
-  if (
-    params.input &&
-    typeof params.input.withholding === "boolean" &&
-    typeof params.input.taxExclusive === "boolean" &&
-    (params.input.withholding !== membership.contractorWithholding || params.input.taxExclusive !== membership.contractorTaxExclusive)
-  ) {
-    membership = await prisma.companyMembership.update({
-      where: { id: membership.id },
-      data: { contractorWithholding: params.input.withholding, contractorTaxExclusive: params.input.taxExclusive },
+  const workLines: ComputedWorkLine[] = sortSlipLines(slip.lines).map((l) => ({
+    shiftId: l.shiftId ?? "",
+    description: l.description,
+    hours: l.hours,
+    rate: l.rate,
+    amount: l.amount,
+    ...(l.kind === "ALLOWANCE" || l.kind === "CANCEL_PAY" || l.kind === "OVERTIME" ? { kind: l.kind } : {}),
+  }));
+  if (slip.paidLeaveDaysUsed > 0 && slip.paidLeaveDailyRate > 0) {
+    workLines.push({
+      shiftId: "",
+      description: "有給休暇",
+      hours: slip.paidLeaveDaysUsed,
+      rate: slip.paidLeaveDailyRate,
+      amount: slip.paidLeaveDaysUsed * slip.paidLeaveDailyRate,
     });
   }
-  // input=null（まとめて依頼）：保存してある下書きの中身のまま／まだ無ければ自動で入る中身のまま
-  const input = params.input ?? {
-    expenses: sanitizeExpenses(existing?.expenses ?? []),
-    uncheckedShiftIds: existing ? ((existing.excludedShiftIds as string[]) ?? []) : undefined,
-    note: existing?.note ?? "",
-  };
-  const expenses = await applyInvoiceItemOptions(companyId, staffUserId, sanitizeExpenses(input.expenses));
-  const note = input.note.trim().slice(0, 500);
-  const computed = await computeStaffInvoiceWorkLines({
-    companyId,
-    staffUserId,
-    targetMonth,
-    periodEnd: null,
-    excludeInvoiceId: existing?.id ?? null,
-    uncheckedShiftIds: new Set((input.uncheckedShiftIds ?? []).filter((id) => typeof id === "string").slice(0, 1000)),
-    // まだ作っていない請求書は、前の月以前の分を最初は入れない（画面で開いた時と同じ）
-    uncheckEarlierByDefault: !existing && input.uncheckedShiftIds === undefined,
+  const expenses: StaffInvoiceExpense[] = ((slip.deductions as { label: string; amount: number }[]) ?? [])
+    .filter((d) => d && d.amount)
+    .map((d) => ({ label: d.label, quantity: 1, unitPrice: -d.amount, amount: -d.amount }));
+  const period = await payrollPeriod(slip.companyId, slip.targetMonth);
+  return { workLines, expenses, periodRangeLabel: period.rangeLabel };
+}
+
+export async function salarySlipRequestCost(slip: { companyId: string; staffUserId: string; targetMonth: string; staffInvoice: { chargeSettledAt: Date | null } | null }) {
+  return staffInvoiceOpenCost({
+    companyId: slip.companyId,
+    staffUserId: slip.staffUserId,
+    targetMonth: slip.targetMonth,
+    chargeSettledAt: slip.staffInvoice?.chargeSettledAt ?? null,
   });
-  const workLines = computed.lines;
-  if (params.request && workLines.length === 0 && expenses.length === 0) {
-    throw new StaffInvoiceError("請求書に入れる勤務がありません。");
+}
+
+// 請求書に消費税（10%）を上乗せするか（スタッフごとの設定）
+export async function setContractorTaxExclusive(params: { companyId: string; staffUserId: string; taxExclusive: boolean }) {
+  await prisma.companyMembership.update({
+    where: { userId_companyId: { userId: params.staffUserId, companyId: params.companyId } },
+    data: { contractorTaxExclusive: params.taxExclusive },
+  });
+}
+
+// 業務委託の人の支払明細の見本（請求書の形）。確認を依頼した後なら、その請求書の中身を使う
+export async function previewInvoiceFromSlip(salarySlipId: string) {
+  const slip = await prisma.salarySlip.findUniqueOrThrow({
+    where: { id: salarySlipId },
+    include: { lines: true, staffInvoice: true, company: { select: { name: true } } },
+  });
+  if (slip.staffInvoice && slip.status !== "DRAFT") {
+    return { ...slip.staffInvoice, company: slip.company, submittedAt: slip.staffInvoice.submittedAt ?? new Date() };
   }
+  const membership = await prisma.companyMembership.findUniqueOrThrow({
+    where: { userId_companyId: { userId: slip.staffUserId, companyId: slip.companyId } },
+  });
+  const content = await invoiceContentFromSlip(slip);
+  const totals = computeStaffInvoiceTotals({ workLines: content.workLines, expenses: content.expenses, withholding: false, taxExclusive: membership.contractorTaxExclusive });
+  const issuer = slip.staffInvoice?.issuerName
+    ? { issuerName: slip.staffInvoice.issuerName, issuerAddress: slip.staffInvoice.issuerAddress, registrationNumber: slip.staffInvoice.registrationNumber }
+    : await issuerDefaults(slip.companyId, slip.staffUserId, slip.targetMonth);
+  return {
+    company: slip.company,
+    submittedAt: new Date(),
+    sourceSalarySlipId: slip.id,
+    status: "DRAFT" as const,
+    targetMonth: slip.targetMonth,
+    periodRangeLabel: content.periodRangeLabel,
+    workLines: content.workLines,
+    expenses: content.expenses,
+    showWorkplace: slip.showWorkplace,
+    note: slip.note,
+    withholding: false,
+    taxExclusive: membership.contractorTaxExclusive,
+    ...totals,
+    ...issuer,
+    bankName: membership.bankName,
+    branchName: membership.branchName,
+    accountType: membership.accountType,
+    accountNumber: membership.accountNumber,
+    accountHolderName: membership.accountHolderName,
+  };
+}
+
+// 支払明細の内容で、スタッフに確認を依頼する。その時に1件分を精算する（同じ人・同じ月で2回目以降は無料）
+export async function requestSalarySlipToStaff(params: { companyId: string; salarySlipId: string; userId: string }) {
+  const slip = await prisma.salarySlip.findUnique({
+    where: { id: params.salarySlipId },
+    include: { lines: true, staffInvoice: true },
+  });
+  if (!slip || slip.companyId !== params.companyId) throw new StaffInvoiceError("支払明細が見つかりません。");
+  if (slip.status !== "DRAFT") throw new StaffInvoiceError("下書きの支払明細だけ、確認を依頼できます。");
+  if ((await getEmploymentType(slip.companyId, slip.staffUserId, slip.targetMonth)) !== "CONTRACTOR") {
+    throw new StaffInvoiceError("業務委託の契約の人だけ、確認を依頼できます。");
+  }
+  const membership = await prisma.companyMembership.findUniqueOrThrow({
+    where: { userId_companyId: { userId: slip.staffUserId, companyId: slip.companyId } },
+  });
+  const content = await invoiceContentFromSlip(slip);
+  if (content.workLines.length === 0 && content.expenses.length === 0) throw new StaffInvoiceError("支払明細に行がありません。");
   const totals = computeStaffInvoiceTotals({
-    workLines,
-    expenses,
-    withholding: membership.contractorWithholding,
+    workLines: content.workLines,
+    expenses: content.expenses,
+    withholding: false,
     taxExclusive: membership.contractorTaxExclusive,
   });
-  if (params.request && totals.total < 0) throw new StaffInvoiceError("請求金額がマイナスになっています。引く項目の金額を確かめてください。");
-  const issuer = existing?.issuerName ? null : await issuerDefaults(companyId, staffUserId, targetMonth);
+  if (totals.total < 0) throw new StaffInvoiceError("請求金額がマイナスになっています。控除の金額を確かめてください。");
+  const existing = slip.staffInvoice;
+  const issuer = existing?.issuerName ? null : await issuerDefaults(slip.companyId, slip.staffUserId, slip.targetMonth);
   const now = new Date();
   const data = {
-    workLines,
-    expenses,
-    note: note || null,
+    workLines: content.workLines,
+    expenses: content.expenses,
+    note: slip.note,
     ...(issuer ?? {}),
-    withholding: membership.contractorWithholding,
+    withholding: false,
     taxExclusive: membership.contractorTaxExclusive,
-    showWorkplace: membership.contractorInvoiceShowWorkplace,
+    showWorkplace: slip.showWorkplace,
     ...totals,
-    periodRangeLabel: computed.rangeLabel,
-    periodEnd: computed.until,
-    excludedShiftIds: computed.allLines.filter((l) => !workLines.includes(l)).map((l) => l.shiftId),
-    ...(params.request ? { status: "REQUESTED" as const, requestedAt: now, returnReason: null } : {}),
+    periodRangeLabel: content.periodRangeLabel,
+    periodEnd: null,
+    excludedShiftIds: [],
+    status: "REQUESTED" as const,
+    requestedAt: now,
+    returnReason: null,
   };
   return prisma.$transaction(async (tx) => {
-    const row = existing
-      ? await tx.staffInvoice.update({ where: { id: existing.id }, data })
-      : await tx.staffInvoice.create({ data: { companyId, staffUserId, targetMonth, sequence, ...data } });
-    let charged: "tee" | "quota" | "none" = "none";
-    if (params.request) {
-      // 1件分の精算は依頼した時（同じ人・同じ月で2回目以降・支払明細を発行済みなら無料）
-      if (!row.chargeSettledAt) charged = await settleStaffInvoiceCharge(tx, row, params.userId);
-      await tx.staffInvoiceMessage.create({
-        data: { staffInvoiceId: row.id, author: "COMPANY", kind: "REQUEST", body: "確認を依頼しました", userId: params.userId, createdAt: now },
+    let row;
+    if (existing) {
+      row = await tx.staffInvoice.update({ where: { id: existing.id }, data });
+    } else {
+      const last = await tx.staffInvoice.aggregate({
+        where: { companyId: slip.companyId, staffUserId: slip.staffUserId, targetMonth: slip.targetMonth },
+        _max: { sequence: true },
+      });
+      row = await tx.staffInvoice.create({
+        data: {
+          companyId: slip.companyId,
+          staffUserId: slip.staffUserId,
+          targetMonth: slip.targetMonth,
+          sequence: (last._max.sequence ?? 0) + 1,
+          sourceSalarySlipId: slip.id,
+          ...data,
+        },
       });
     }
+    let charged: "tee" | "quota" | "none" = "none";
+    if (!row.chargeSettledAt) charged = await settleStaffInvoiceCharge(tx, row, params.userId);
+    await tx.salarySlip.update({ where: { id: slip.id }, data: { status: "REQUESTED" } });
+    await tx.staffInvoiceMessage.create({
+      data: { staffInvoiceId: row.id, author: "COMPANY", kind: "REQUEST", body: "確認を依頼しました", userId: params.userId, createdAt: now },
+    });
     return { invoice: row, charged };
   });
 }
 
-// 確認を依頼した時に1件分使うかどうか（画面の確認メッセージ用）
-export async function companyStaffInvoiceRequestCost(companyId: string, staffUserId: string, targetMonth: string) {
-  return staffInvoiceOpenCost({ companyId, staffUserId, targetMonth, chargeSettledAt: null });
-}
-
-// 確認の依頼を取り消して、下書きに戻す（スタッフが発行する前だけ）
-export async function cancelStaffInvoiceRequest(params: { companyId: string; invoiceId: string }) {
-  const invoice = await prisma.staffInvoice.findUnique({ where: { id: params.invoiceId } });
-  if (!invoice || invoice.companyId !== params.companyId) throw new StaffInvoiceError("請求書が見つかりません。");
-  if (invoice.status !== "REQUESTED") throw new StaffInvoiceError("スタッフがもう発行したか、確認を依頼していない請求書です。");
-  return prisma.staffInvoice.update({ where: { id: invoice.id }, data: { status: "DRAFT", requestedAt: null } });
-}
-
-// 会社が下書きを消す（まだ依頼していない下書きだけ）。入っていた勤務は未請求に戻る
-export async function deleteCompanyStaffInvoiceDraft(params: { companyId: string; invoiceId: string }) {
-  const invoice = await prisma.staffInvoice.findUnique({ where: { id: params.invoiceId } });
-  if (!invoice || invoice.companyId !== params.companyId) throw new StaffInvoiceError("請求書が見つかりません。");
-  if (invoice.status !== "DRAFT") throw new StaffInvoiceError("下書きだけ消せます。");
-  // 依頼した時に精算した記録（無料枠・Teeの数え方）は残す
-  if (invoice.chargeSettledAt) throw new StaffInvoiceError("一度確認を依頼した請求書は消せません。直してもう一度依頼してください。");
-  await prisma.staffInvoice.delete({ where: { id: invoice.id } });
+// 確認の依頼を取り消して、支払明細を下書きに戻す（スタッフが発行する前だけ）
+export async function cancelSalarySlipRequest(params: { companyId: string; salarySlipId: string }) {
+  const slip = await prisma.salarySlip.findUnique({ where: { id: params.salarySlipId }, include: { staffInvoice: true } });
+  if (!slip || slip.companyId !== params.companyId) throw new StaffInvoiceError("支払明細が見つかりません。");
+  if (slip.status !== "REQUESTED" || slip.staffInvoice?.status !== "REQUESTED") {
+    throw new StaffInvoiceError("スタッフがもう発行したか、確認を依頼していない支払明細です。");
+  }
+  await prisma.$transaction([
+    prisma.staffInvoice.update({ where: { id: slip.staffInvoice.id }, data: { status: "DRAFT", requestedAt: null } }),
+    prisma.salarySlip.update({ where: { id: slip.id }, data: { status: "DRAFT" } }),
+  ]);
 }
 
 // スタッフが会社の作った請求書を確かめて発行する（名前・住所・登録番号だけ直せる。振込先は今の登録を写す）
@@ -966,6 +1030,8 @@ export async function issueStaffInvoiceByStaff(params: {
         returnReason: null,
       },
     });
+    // 会社の支払明細から作った請求書なら、その支払明細は「請求書になった」にする
+    if (invoice.sourceSalarySlipId) await tx.salarySlip.update({ where: { id: invoice.sourceSalarySlipId }, data: { status: "INVOICED" } });
     await tx.staffInvoiceMessage.create({
       data: { staffInvoiceId: invoice.id, author: "STAFF", kind: "ISSUE", body: "この内容で発行しました", userId: params.staffUserId, createdAt: now },
     });
@@ -985,76 +1051,11 @@ export async function askStaffInvoiceFix(params: { staffUserId: string; invoiceI
       where: { id: invoice.id },
       data: { status: "DRAFT", requestedAt: null, returnReason: reason },
     });
+    // 会社の支払明細から作った請求書なら、支払明細を下書きに戻して直せるようにする
+    if (invoice.sourceSalarySlipId) await tx.salarySlip.update({ where: { id: invoice.sourceSalarySlipId }, data: { status: "DRAFT" } });
     await tx.staffInvoiceMessage.create({
       data: { staffInvoiceId: invoice.id, author: "STAFF", kind: "FIX_REQUEST", body: reason, userId: params.staffUserId, snapshot: staffInvoiceSnapshot(invoice) },
     });
     return updated;
   });
-}
-
-// その月の業務委託のスタッフに、まとめて確認を依頼する（下書きはそのまま、まだ作っていない人は自動で入る中身で）。
-// 入れる勤務が無い人は飛ばす。Teeが足りなくなったら、そこで止める。
-export async function requestAllCompanyStaffInvoices(params: { companyId: string; targetMonth: string; staffUserIds: string[]; userId: string }) {
-  const contractorIds = await listContractorStaffIds(params.companyId, params.staffUserIds);
-  const requested: string[] = [];
-  let skipped = 0;
-  let stoppedForTee = false;
-  for (const staffUserId of contractorIds) {
-    const sequence = await companyStaffInvoiceSequence(params.companyId, staffUserId, params.targetMonth);
-    const existing = await prisma.staffInvoice.findUnique({
-      where: { companyId_staffUserId_targetMonth_sequence: { companyId: params.companyId, staffUserId, targetMonth: params.targetMonth, sequence } },
-      select: { status: true },
-    });
-    if (existing?.status === "REQUESTED") continue;
-    try {
-      const { invoice } = await saveCompanyStaffInvoice({
-        companyId: params.companyId,
-        staffUserId,
-        targetMonth: params.targetMonth,
-        sequence,
-        userId: params.userId,
-        input: null,
-        request: true,
-      });
-      requested.push(invoice.id);
-    } catch (e) {
-      if (e instanceof Error && e.message === "insufficient_tee_balance") {
-        stoppedForTee = true;
-        break;
-      }
-      if (e instanceof StaffInvoiceError) {
-        skipped += 1;
-        continue;
-      }
-      throw e;
-    }
-  }
-  return { requested, skipped, stoppedForTee };
-}
-
-// 会社の画面の「業務委託の請求書」の欄：業務委託のスタッフごとの、この月の請求書の様子
-export async function listCompanyStaffInvoiceRows(companyId: string, targetMonth: string, staffUserIds: string[]) {
-  const contractorIds = await listContractorStaffIds(companyId, staffUserIds);
-  if (contractorIds.size === 0) return [];
-  const [users, invoices] = await Promise.all([
-    prisma.user.findMany({ where: { id: { in: [...contractorIds] } }, select: { id: true, name: true } }),
-    prisma.staffInvoice.findMany({
-      where: { companyId, targetMonth, staffUserId: { in: [...contractorIds] }, status: { in: ["DRAFT", "REQUESTED", "SUBMITTED", "APPROVED"] } },
-      select: { id: true, staffUserId: true, status: true, sequence: true, returnReason: true },
-    }),
-  ]);
-  const byStaff = new Map(invoices.filter((i) => i.status === "DRAFT" || i.status === "REQUESTED").map((i) => [i.staffUserId, i]));
-  const issued = new Set(invoices.filter((i) => i.status === "SUBMITTED" || i.status === "APPROVED").map((i) => i.staffUserId));
-  return users
-    .map((u) => {
-      const inv = byStaff.get(u.id);
-      return {
-        staffUserId: u.id,
-        staffName: u.name,
-        status: inv ? (inv.status as "DRAFT" | "REQUESTED") : issued.has(u.id) ? ("ISSUED" as const) : null,
-        // スタッフから「直してほしい」と返ってきた下書き
-        fixRequested: Boolean(inv && inv.status === "DRAFT" && inv.returnReason),
-      };
-    })
-    .sort((a, b) => a.staffName.localeCompare(b.staffName, "ja"));
 }

@@ -1341,7 +1341,7 @@ export function getTotals(slip: { lines: { amount: number }[]; deductions: unkno
 export async function listSalarySlipsForCompany(companyId: string, targetMonth: string) {
   return prisma.salarySlip.findMany({
     where: { companyId, targetMonth },
-    include: { staff: true, lines: { orderBy: [{ sortOrder: "asc" }, { id: "asc" }] }, issues: true },
+    include: { staff: true, lines: { orderBy: [{ sortOrder: "asc" }, { id: "asc" }] }, issues: true, staffInvoice: { select: { status: true, returnReason: true } } },
     orderBy: { createdAt: "asc" },
   });
 }

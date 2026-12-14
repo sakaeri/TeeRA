@@ -1,13 +1,13 @@
 import { chromium } from "playwright-core";
 import { execSync } from "node:child_process";
 import { extractMagicLinkFromLog } from "./_lib/magicLinkAuth.mjs";
-import { openCompanyInvoice, requestFromCompanyEditor, issueAsStaff } from "./_lib/companyStaffInvoice.mjs";
+import { openSlip, requestSlipToStaff, issueAsStaff } from "./_lib/companyStaffInvoice.mjs";
 
 // 前の仕組み（スタッフが作って提出した）の請求書の取り下げ（スタッフ）：
 // ・確認待ちの請求書に「この請求書を取り下げる」が出る
 // ・会社がまだ開いていなければ消える（会社の一覧にも出ない）
 // ・会社が開いた後なら「取り下げ」として残り、会社の一覧に「取り下げ」と出る。勤務は未請求に戻る
-// ・未請求に戻った勤務は、会社が作る請求書に入る。スタッフが発行した請求書は取り下げられない
+// ・未請求に戻った勤務は、支払明細に入る（スタッフに確認を依頼して請求書にできる）。スタッフが発行した請求書は取り下げられない
 
 function log(label, ok) {
   console.log(`${ok ? "OK  " : "FAIL"} ${label}`);
@@ -144,10 +144,13 @@ try {
   log("会社の一覧に「取り下げ」と出る", (await admin.getByTestId("received-staff-invoices").innerText()).includes("取り下げ"));
   log("スタッフの一覧からは消える", !(await staff.getByTestId("staff-invoice-submitted").innerText()).includes(companyName));
 
-  // 3) 勤務は未請求に戻り、会社が作る請求書に入る。発行済みは取り下げられない
-  await openCompanyInvoice(admin, month, staffId);
-  log("取り下げた勤務は、会社が作る請求書に入る（2件）", (await admin.getByTestId("staff-invoice-line-check").count()) === 2);
-  await requestFromCompanyEditor(admin);
+  // 3) 勤務は未請求に戻り、支払明細に入る（スタッフに確認を依頼して請求書に）。発行済みは取り下げられない
+  await openSlip(admin, month, staffId);
+  log(
+    "取り下げた勤務は、支払明細に入る（2件）",
+    psql(`select count(*) from "SalarySlipLine" l join "SalarySlip" s on s.id=l."salarySlipId" where s."staffUserId"='${staffId}' and l.kind='SHIFT';`) === "2",
+  );
+  await requestSlipToStaff(admin);
   await issueAsStaff(staff, { companyId, month, sequence: 2 });
   log("スタッフが発行した請求書には「取り下げる」が出ない", (await staff.getByRole("button", { name: "この請求書を取り下げる" }).count()) === 0);
 
