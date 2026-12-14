@@ -389,7 +389,7 @@ export function ReceivedStaffInvoiceView({ invoice }: { invoice: ReceivedInvoice
                 {l.label}
                 {l.isAllowance ? null : (
                   <span className="ml-2 text-xs text-muted">
-                    {l.isDaily ? "1日" : `${l.hours}時間`} × {yen(l.rate)}
+                    {l.isDaily ? 1 : Math.round(l.hours * 100) / 100} × {yen(l.rate)}
                   </span>
                 )}
               </span>
