@@ -8,11 +8,14 @@ import { renderStaffInvoicePdf } from "@/lib/pdf/renderStaffInvoicePdf";
 
 // 業務委託のスタッフの請求書のPDF。見られるのは、本人と、その請求書を開いた（1件分を精算した）会社の
 // 支払明細を扱える人（本部の管理者・編集者と、そのスタッフのチームのマネージャー）だけ。下書きは出さない。
+// 確認を依頼している間（スタッフが発行する前）は「見本」の透かしを入れる。
 export async function GET(_request: Request, { params }: RouteContext<"/api/staff-invoices/[id]/pdf">) {
   const { id } = await params;
   const { userId } = await verifySession();
   const invoice = await prisma.staffInvoice.findUnique({ where: { id }, include: { company: { select: { name: true } } } });
-  if (!invoice || invoice.status === "DRAFT" || !invoice.submittedAt) return new Response("not found", { status: 404 });
+  if (!invoice || invoice.status === "DRAFT") return new Response("not found", { status: 404 });
+  const sample = invoice.status === "REQUESTED";
+  if (!sample && !invoice.submittedAt) return new Response("not found", { status: 404 });
 
   if (invoice.staffUserId !== userId) {
     const membership = await getActiveMembership(userId);
@@ -23,7 +26,7 @@ export async function GET(_request: Request, { params }: RouteContext<"/api/staf
     if (await isMonthHiddenByFreePlan(invoice.companyId, invoice.targetMonth)) return freePlanHiddenResponse();
   }
 
-  const buffer = await renderStaffInvoicePdf({ ...invoice, submittedAt: invoice.submittedAt });
+  const buffer = await renderStaffInvoicePdf({ ...invoice, submittedAt: invoice.submittedAt ?? new Date() }, { watermarked: sample });
   return new Response(new Uint8Array(buffer), {
     headers: {
       "Content-Type": "application/pdf",

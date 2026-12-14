@@ -1,11 +1,11 @@
 import { chromium } from "playwright-core";
 import { execSync } from "node:child_process";
 import { extractMagicLinkFromLog } from "./_lib/magicLinkAuth.mjs";
-import { openCompanyInvoice, requestFromCompanyEditor, issueAsStaff } from "./_lib/companyStaffInvoice.mjs";
+import { openSlip, requestSlipToStaff, issueAsStaff } from "./_lib/companyStaffInvoice.mjs";
 
-// 業務委託の請求書（会社が下書き）の「その他の項目」で「請求から引く」（家賃控除など）：
-// ・引く項目はマイナスで入り、合計から引かれる（消費税・源泉はかけない）
-// ・請求金額がマイナスになるとスタッフに確認を依頼できない
+// 業務委託の人の支払明細の「控除」（家賃控除など）→ スタッフに確認を依頼して請求書にする：
+// ・控除は請求書でマイナスの行として入り、合計から引かれる
+// ・請求金額がマイナスになるとスタッフに確認を依頼できない（Teeも減らない）
 // ・スタッフの画面でも引く項目が分かり、そのまま発行できる
 
 function log(label, ok) {
@@ -19,6 +19,14 @@ function psql(sql) {
     .filter((line) => !/^(INSERT|UPDATE|DELETE)\s/.test(line))
     .join("\n")
     .trim();
+}
+async function waitDb(sql, expected, ms = 8000) {
+  const until = Date.now() + ms;
+  while (Date.now() < until) {
+    if (psql(sql) === expected) return true;
+    await new Promise((r) => setTimeout(r, 300));
+  }
+  return false;
 }
 function prevMonth() {
   const d = new Date(Date.now() + 9 * 3600e3);
@@ -94,25 +102,20 @@ try {
   addShift("12", 270);
   addShift("20", 300, false); // 未承認は入らない
 
-  // --- 会社：請求書の下書きを作る ---
-  await openCompanyInvoice(admin, month, staffId);
-  log("勤務の分は15,000円", (await admin.getByTestId("staff-invoice-total").innerText()) === "15,000円");
-  const addItem = async (minus, label, price, qty) => {
-    await admin.getByRole("button", { name: "＋その他の項目を足す" }).click();
-    const form = admin.getByTestId("staff-invoice-item-form");
-    if (minus) await form.getByRole("radio", { name: "請求から引く" }).click();
-    await form.getByLabel("項目名").fill(label);
-    if (qty) await form.getByLabel("数量").fill(qty);
-    await form.getByLabel(minus ? "引く金額（円）" : "単価（円）").fill(price);
-    return form;
-  };
+  // --- 会社：支払明細に控除を入れる ---
+  await openSlip(admin, month, staffId);
+  const main = admin.locator("main");
+  const slipId = psql(`select id from "SalarySlip" where "staffUserId"='${staffId}';`);
+  log("勤務の分は15,000円", psql(`select sum(amount) from "SalarySlipLine" where "salarySlipId"='${slipId}';`) === "15000");
+  const section = (name) => main.locator("section").filter({ has: admin.getByRole("heading", { name, exact: true }) });
   // 引きすぎると確認を依頼できない
-  let form = await addItem(true, "家賃控除（12月分）", "20000");
-  log("引く項目は数量の欄が出ず、金額がマイナスで出る", !(await form.getByLabel("数量").isVisible()) && (await form.innerText()).includes("-20,000円"));
-  await admin.screenshot({ path: "/tmp/claude-0/-home-user-TeeRA/080a6f73-edd8-511c-aeae-9c93d46ffc7b/scratchpad/sinv-minus-form.png" });
-  await form.getByRole("button", { name: "追加する" }).click();
-  log("引くと合計が減る（15,000−20,000）", (await admin.getByTestId("staff-invoice-total").innerText()) === "-5,000円");
-  await admin.getByTestId("company-invoice-request").click();
+  await section("控除").getByRole("button", { name: "＋追加", exact: true }).click();
+  await admin.getByLabel("項目名").fill("家賃控除（12月分）");
+  await admin.getByLabel("単価").fill("20000");
+  await admin.getByRole("button", { name: "追加する" }).click();
+  await waitDb(`select deductions::text like '%家賃控除%' from "SalarySlip" where id='${slipId}';`, "t");
+  await admin.reload();
+  await admin.getByTestId("slip-request").click();
   await admin.getByRole("button", { name: "確認を依頼する" }).click();
   await admin.getByText("請求金額がマイナスになっています").waitFor();
   log(
@@ -120,13 +123,17 @@ try {
     psql(`select count(*) from "StaffInvoice" where "staffUserId"='${staffId}' and status='REQUESTED';`) === "0" &&
       psql(`select "teeBalance" from "Company" where id='${companyId}';`) === "5",
   );
-  form = await addItem(false, "SNS投稿", "25000", "1");
-  await form.getByRole("button", { name: "追加する" }).click();
-  log("足す項目と引く項目が両方入る（15,000＋25,000−20,000）", (await admin.getByTestId("staff-invoice-total").innerText()) === "20,000円");
-  await admin.screenshot({ path: "/tmp/claude-0/-home-user-TeeRA/080a6f73-edd8-511c-aeae-9c93d46ffc7b/scratchpad/sinv-minus-editor.png", fullPage: true });
-  await requestFromCompanyEditor(admin);
+  await section("勤務内訳").getByRole("button", { name: "＋追加", exact: true }).click();
+  await admin.getByLabel("内容").fill("SNS投稿");
+  await admin.getByLabel("数量").fill("1");
+  await admin.getByLabel("単価").fill("25000");
+  await admin.getByRole("button", { name: "追加する" }).click();
+  await waitDb(`select count(*) from "SalarySlipLine" where "salarySlipId"='${slipId}' and description='SNS投稿';`, "1");
+  await admin.reload();
+  await admin.screenshot({ path: "/tmp/claude-0/-home-user-TeeRA/080a6f73-edd8-511c-aeae-9c93d46ffc7b/scratchpad/slip-contractor-editor.png", fullPage: true });
+  await requestSlipToStaff(admin);
   const inv = psql(`select id||'|'||total||'|'||"expensesTotal" from "StaffInvoice" where "staffUserId"='${staffId}';`).split("|");
-  log("依頼すると合計20,000円・その他の項目5,000円で保存される", inv[1] === "20000" && inv[2] === "5000");
+  log("依頼すると合計20,000円（15,000＋25,000−20,000）・控除は−20,000円で入る", inv[1] === "20000" && inv[2] === "-20000");
 
   // --- スタッフ：引く項目が分かる形で確認して発行 ---
   await staff.goto(`http://localhost:3000/staff/invoices?month=${month}&company=${companyId}&seq=1`);

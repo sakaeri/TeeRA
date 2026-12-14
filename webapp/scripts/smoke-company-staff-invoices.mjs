@@ -1,15 +1,15 @@
 import { chromium } from "playwright-core";
 import { execSync } from "node:child_process";
 import { extractMagicLinkFromLog } from "./_lib/magicLinkAuth.mjs";
+import { openSlip, requestSlipToStaff } from "./_lib/companyStaffInvoice.mjs";
 
-// 業務委託のスタッフの請求書（会社が下書きを作る → スタッフが確かめて発行する）：
-// ・会社の給与/請求に「業務委託の請求書」の欄が出て、承認済みの勤務・キャンセル補償が自動で入る
-// ・会社が✅を外す・その他の項目を足す・源泉徴収を決めて、スタッフに確認を依頼する（その時に1Tee）
-// ・スタッフには「＋新しく作成」が無く、依頼された請求書が「確認してください」に出る（勤務・金額は直せない）
-// ・スタッフの「直してほしい」→会社に理由が出る→会社が直してもう一度依頼（追加のTeeはかからない）
-// ・スタッフが名前・住所・登録番号を確かめて「この内容で発行する」→会社の発行履歴に入る・支払明細には載らない
-// ・まとめて確認を依頼
-
+// 業務委託のスタッフの請求書（会社が支払明細を作る → スタッフに確認を依頼 → スタッフが発行する）：
+// ・給与/請求には「下書き中」「発行履歴」だけ（「業務委託の請求書」の欄は無い）
+// ・業務委託の人の支払明細：数量を直せる・設定の「業務委託の請求書で選ぶ」項目を＋追加で選べる・見本のPDF（請求書の形）が見られる
+// ・「PDFで明細を発行する」は無く「スタッフに確認を依頼」（その時に1Tee）。依頼中は支払明細を直せない
+// ・依頼を取り消して直し、もう一度依頼（追加のTeeはかからない）
+// ・スタッフの「直してほしい」→会社に理由が出る→直してもう一度依頼
+// ・スタッフが名前・住所・登録番号を確かめて「この内容で発行する」→会社の発行履歴に入る
 function log(label, ok) {
   console.log(`${ok ? "OK  " : "FAIL"} ${label}`);
   if (!ok) process.exitCode = 1;
@@ -21,6 +21,15 @@ function psql(sql) {
     .filter((line) => !/^(INSERT|UPDATE|DELETE)\s/.test(line))
     .join("\n")
     .trim();
+}
+// 画面の保存が終わるまで待つ（DBの値が期待どおりになるまで）
+async function waitDb(sql, expected, ms = 8000) {
+  const until = Date.now() + ms;
+  while (Date.now() < until) {
+    if (psql(sql) === expected) return true;
+    await new Promise((r) => setTimeout(r, 300));
+  }
+  return false;
 }
 function prevMonth() {
   const d = new Date(Date.now() + 9 * 3600e3);
@@ -95,7 +104,7 @@ try {
     return shiftId;
   };
   addShift("05", 480);
-  const shift12 = addShift("12", 270);
+  addShift("12", 270);
   addShift("20", 300, false); // 未承認は入らない
   // キャンセルになった勤務：会社がキャンセル補償3,000円に決めた
   const cancelShift = psql(
@@ -103,70 +112,82 @@ try {
   );
   psql(`insert into "ShiftCancellation" (id, "shiftId", "cancelledByCompanyId", source, "feeAmount", "staffPayAmount") values (gen_random_uuid()::text, '${cancelShift}', '${companyId}', 'CLIENT_APP', 0, 3000);`);
 
+  // 会社が決めた項目（設定＞手当の「業務委託の請求書で選ぶ」）：SNS投稿 1つ5,000円
+  psql(
+    `insert into "Allowance" (id, "companyId", name, usage, "amountType", "staffAmount", "isDeduction", "billToClient", "staffCanReport") values (gen_random_uuid()::text, '${companyId}', 'SNS投稿', 'INVOICE', 'FIXED', 5000, false, false, false);`,
+  );
+
   // --- スタッフ：自分では作れない ---
   await staff.goto(`http://localhost:3000/staff/invoices?month=${month}`);
   await staff.getByTestId("staff-invoice-drafts").waitFor();
   log("スタッフの請求書の画面に「＋新しく作成」が無い", (await staff.getByRole("button", { name: "＋新しく作成" }).count()) === 0);
   log("確認が必要な請求書が無い時はそう出る", (await staff.getByTestId("staff-invoice-drafts").innerText()).includes("確認が必要な請求書はありません"));
 
-  // --- 会社：業務委託の請求書の欄から下書きを作る ---
+  // --- 会社：支払明細を開く ---
   await admin.goto(`http://localhost:3000/company/payroll?month=${month}`);
-  const section = admin.getByTestId("company-staff-invoices");
-  await section.waitFor();
-  log("「業務委託の請求書」の欄に業務委託のスタッフが「未作成」で出る", /委託太郎[\s\S]*未作成/.test(await section.innerText()));
-  await section.getByTestId("company-invoice-row").first().click();
-  const editor = admin.getByTestId("staff-invoice-editor");
-  await editor.waitFor();
-  const t1 = await editor.innerText();
-  log("承認済みの勤務2件とキャンセル補償が自動で入る", t1.includes("8時間 × 1,200円") && t1.includes("4.5時間 × 1,200円") && t1.includes("キャンセル補償"));
-  log("合計（9,600＋5,400＋3,000＝18,000円）", (await admin.getByTestId("staff-invoice-total").innerText()) === "18,000円");
-  log("会社の画面では名前・住所は直せない（スタッフが確認する時に直す）", await editor.getByLabel("住所").isDisabled());
-  // 4.5時間の勤務の✅を外す・交通費を足す・源泉徴収する
-  await editor.getByRole("checkbox", { name: /12の勤務をこの請求書に入れる/ }).uncheck();
-  await editor.getByRole("button", { name: "＋その他の項目を足す" }).click();
-  const itemForm = admin.getByTestId("staff-invoice-item-form");
-  await itemForm.getByLabel("項目名").fill("交通費（電車）");
-  await itemForm.getByLabel("数量").fill("2");
-  await itemForm.getByLabel("単価（円）").fill("440");
-  await itemForm.getByRole("button", { name: "追加する" }).click();
-  await editor.getByLabel("源泉徴収する（報酬から引く）").check();
-  // 報酬12,600円の源泉（10.21%）＝1,286円 → 12,600−1,286＋880＝12,194円
-  log("✅を外す・その他の項目・源泉徴収が合計に入る（12,194円）", (await admin.getByTestId("staff-invoice-total").innerText()) === "12,194円");
-  await editor.getByRole("button", { name: "下書きを保存" }).click();
-  await admin.getByText("下書きを保存しました").waitFor();
-  log("下書きを保存できる（スタッフには見えない状態）", psql(`select status||'|'||total from "StaffInvoice" where "staffUserId"='${staffId}';`) === "DRAFT|12194");
-  log("源泉徴収はスタッフの設定として残る", psql(`select "contractorWithholding" from "CompanyMembership" where "userId"='${staffId}';`) === "t");
-  await staff.goto(`http://localhost:3000/staff/invoices?month=${month}`);
-  log("下書きの間はスタッフの一覧に出ない", (await staff.getByTestId("staff-invoice-drafts").innerText()).includes("確認が必要な請求書はありません"));
+  await admin.locator("main").waitFor();
+  log("「業務委託の請求書」の欄は無い", (await admin.getByTestId("company-staff-invoices").count()) === 0 && !(await admin.locator("main").innerText()).includes("業務委託の請求書"));
+  await openSlip(admin, month, staffId);
+  const main = admin.locator("main");
+  log("「PDFで明細を発行する」は無く「スタッフに確認を依頼」が出る", (await admin.getByRole("button", { name: "PDFで明細を発行する", exact: true }).count()) === 0 && (await admin.getByTestId("slip-request").isVisible()));
+  log("見本のPDF（請求書の形）が見られる", await main.getByText("見本のPDFを見る（請求書の形）").isVisible());
+  const slipId = psql(`select id from "SalarySlip" where "staffUserId"='${staffId}';`);
+  log(
+    "承認済みの勤務2件とキャンセル補償が自動で入る",
+    psql(`select string_agg(kind||':'||amount, ',' order by amount) from "SalarySlipLine" where "salarySlipId"='${slipId}';`) === "CANCEL_PAY:3000,SHIFT:5400,SHIFT:9600",
+  );
+  // 1件ずつにして、4.5時間の勤務を4時間に直す
+  await main.getByRole("radio", { name: "1件ずつ" }).click();
+  await waitDb(`select "groupShiftLines" from "SalarySlip" where id='${slipId}';`, "f");
+  await admin.reload();
+  const hoursInput = main.locator('tr:has(input[value="4.5"]) input[type=number]').first();
+  await hoursInput.fill("4");
+  await hoursInput.blur();
+  log("勤務の数量を直せる（4.5→4時間 4,800円）", await waitDb(`select string_agg(amount::text, ',' order by amount) from "SalarySlipLine" where "salarySlipId"='${slipId}' and kind='SHIFT';`, "4800,9600"));
+  // ＋追加で、設定の項目（SNS投稿）を選ぶ
+  await admin.reload();
+  await main.locator("section").filter({ has: admin.getByRole("heading", { name: "勤務内訳", exact: true }) }).getByRole("button", { name: "＋追加", exact: true }).click();
+  await admin.getByTestId("item-presets").getByRole("button", { name: /SNS投稿/ }).click();
+  await admin.getByRole("button", { name: "追加する" }).click();
+  log("設定の項目を選んで足せる（SNS投稿 1×5,000円）", await waitDb(`select count(*) from "SalarySlipLine" where "salarySlipId"='${slipId}' and description='SNS投稿' and amount=5000;`, "1"));
+  // 控除に源泉所得税 1,000円
+  await admin.reload();
+  await main.locator("section").filter({ has: admin.getByRole("heading", { name: "控除", exact: true }) }).getByRole("button", { name: "＋追加", exact: true }).click();
+  await admin.getByLabel("項目名").fill("源泉所得税");
+  await admin.getByLabel("単価").fill("1000");
+  await admin.getByRole("button", { name: "追加する" }).click();
+  await waitDb(`select deductions::text like '%源泉所得税%' from "SalarySlip" where id='${slipId}';`, "t");
+  const sample = await admin.request.get(`http://localhost:3000/api/salary-slips/${slipId}/pdf`);
+  log("見本のPDFが開ける", sample.status() === 200 && (sample.headers()["content-type"] ?? "").includes("pdf"));
 
   // 確認を依頼（1Tee）
-  await admin.goto(`http://localhost:3000/company/payroll?month=${month}&contractorInvoice=${staffId}`);
-  await editor.waitFor();
-  log("保存した下書きは✅・その他の項目がそのまま", (await admin.getByTestId("staff-invoice-total").innerText()) === "12,194円");
-  await admin.getByTestId("company-invoice-request").click();
-  const dialogText = await admin.locator("[role=dialog], .fixed").filter({ hasText: "確認を依頼しますか" }).first().innerText();
+  await admin.reload();
+  await admin.getByTestId("slip-request").click();
+  const dialogText = await admin.locator(".fixed").filter({ hasText: "確認を依頼しますか" }).first().innerText();
   log("依頼する前に「1Teeを使います」と出る", dialogText.includes("1Teeを使います"));
   await admin.getByRole("button", { name: "確認を依頼する" }).click();
-  await admin.getByTestId("company-invoice-requested").waitFor();
+  await admin.getByTestId("slip-request-pending").waitFor();
   const invoiceId = psql(`select id from "StaffInvoice" where "staffUserId"='${staffId}';`);
-  log("依頼するとスタッフの確認待ちになる", psql(`select status from "StaffInvoice" where id='${invoiceId}';`) === "REQUESTED");
+  // 9,600＋4,800＋3,000＋5,000＝22,400円から源泉所得税1,000円を引いて21,400円
+  log("依頼すると支払明細の内容で請求書（確認待ち）ができる（21,400円）", psql(`select status||'|'||total||'|'||"sourceSalarySlipId" from "StaffInvoice" where id='${invoiceId}';`) === `REQUESTED|21400|${slipId}`);
+  log("支払明細は「スタッフの確認待ち」になる", psql(`select status from "SalarySlip" where id='${slipId}';`) === "REQUESTED");
   log("依頼すると1Tee減る", psql(`select "teeBalance" from "Company" where id='${companyId}';`) === "4");
   log("スタッフにお知らせが届く", psql(`select count(*) from "StaffNotice" where "staffUserId"='${staffId}' and message like '%請求書の確認をお願いします%';`) === "1");
+  log("依頼中は数量を直せない", (await main.locator('tr input[type=number]').count()) === 0);
   await admin.goto(`http://localhost:3000/company/payroll?month=${month}`);
-  log("一覧に「スタッフの確認待ち」と出る", (await section.innerText()).includes("スタッフの確認待ち"));
-  await admin.goto(`http://localhost:3000/company/payroll?month=${month}&staff=${staffId}`);
-  await admin.locator("main").waitFor();
-  log(
-    "依頼中の請求書に入れた勤務・キャンセル補償は、支払明細に載らない（外した4.5時間の勤務だけ残る）",
-    psql(`select string_agg(l.kind||':'||l.amount, ',' order by l.amount) from "SalarySlipLine" l join "SalarySlip" s on s.id=l."salarySlipId" where s."staffUserId"='${staffId}';`) === "SHIFT:5400",
-  );
-  // 収支：確認待ちの請求書も、下書きの扱いで人件費に入る（報酬12,600＋交通費880＝13,480円）
-  await admin.goto(`http://localhost:3000/company/finance?month=${month}`);
-  await admin.locator("tbody tr").first().waitFor();
-  const finRow = (await admin.locator("tbody tr").first().textContent()).replace(/\s+/g, "");
-  log("収支：確認待ちの請求書の金額が人件費に入り、「未発行あり」と出る", finRow.includes("¥13,480") && finRow.includes("未発行あり"), finRow);
-  // 支払明細の下書きは片付ける（発行履歴の確認を分かりやすくするため）
-  psql(`delete from "SalarySlip" where "staffUserId"='${staffId}';`);
+  log("下書き中に「スタッフの確認待ち」と出る", /委託太郎[\s\S]*スタッフの確認待ち/.test(await admin.locator("main").innerText()));
+
+  // 依頼を取り消して直し、もう一度依頼（Teeはかからない）
+  await openSlip(admin, month, staffId);
+  await admin.getByTestId("slip-request-cancel").click();
+  await admin.getByTestId("slip-request").waitFor();
+  log("依頼を取り消すと下書きに戻る", psql(`select s.status||'|'||i.status from "SalarySlip" s join "StaffInvoice" i on i."sourceSalarySlipId"=s.id where s.id='${slipId}';`) === "DRAFT|DRAFT");
+  await admin.getByTestId("slip-request").click();
+  const dialog2 = await admin.locator(".fixed").filter({ hasText: "確認を依頼しますか" }).first().innerText();
+  log("2回目の依頼はTeeを使うと出ない", !dialog2.includes("Tee"));
+  await admin.getByRole("button", { name: "確認を依頼する" }).click();
+  await admin.getByTestId("slip-request-pending").waitFor();
+  log("2回目の依頼ではTeeは減らない", psql(`select "teeBalance" from "Company" where id='${companyId}';`) === "4");
 
   // --- スタッフ：直してほしい ---
   await staff.goto(`http://localhost:3000/staff/invoices?month=${month}`);
@@ -175,30 +196,29 @@ try {
   const sEditor = staff.getByTestId("staff-invoice-editor");
   await sEditor.waitFor();
   await staff.getByTestId("staff-invoice-review-help").waitFor();
-  log("スタッフの画面に会社が作った金額が出る（12,194円）", (await staff.getByTestId("staff-invoice-total").innerText()) === "12,194円");
-  log("スタッフは勤務の✅・その他の項目を直せない", (await sEditor.getByRole("checkbox").count()) === 0 && (await sEditor.getByRole("button", { name: "＋その他の項目を足す" }).count()) === 0);
+  log("スタッフの画面に会社が作った金額が出る（21,400円）", (await staff.getByTestId("staff-invoice-total").innerText()) === "21,400円");
+  const sText = await sEditor.innerText();
+  log("スタッフの画面に設定の項目・源泉所得税が出る", sText.includes("SNS投稿") && sText.includes("源泉所得税"));
   log("名前・住所は前の値（契約書）が入っていて直せる", (await sEditor.getByLabel("名前").inputValue()) === "委託 太郎" && !(await sEditor.getByLabel("住所").isDisabled()));
   await staff.getByRole("button", { name: "直してほしい" }).click();
-  await staff.getByTestId("staff-invoice-fix-form").locator("textarea").fill("12日の勤務も入れてください");
+  await staff.getByTestId("staff-invoice-fix-form").locator("textarea").fill("SNS投稿は2つです");
   await staff.getByRole("button", { name: "会社に送る" }).click();
   await staff.getByText("会社に「直してほしい」と送りました").waitFor();
-  log("「直してほしい」で会社の下書きに戻る", psql(`select status||'|'||"returnReason" from "StaffInvoice" where id='${invoiceId}';`) === "DRAFT|12日の勤務も入れてください");
+  log("「直してほしい」で支払明細が下書きに戻る", psql(`select s.status||'|'||i."returnReason" from "SalarySlip" s join "StaffInvoice" i on i."sourceSalarySlipId"=s.id where s.id='${slipId}';`) === "DRAFT|SNS投稿は2つです");
 
-  // --- 会社：理由を見て直し、もう一度依頼（追加のTeeはかからない） ---
+  // --- 会社：理由を見て直し、もう一度依頼 ---
   await admin.goto(`http://localhost:3000/company/payroll?month=${month}`);
-  log("一覧に「直してほしい」と出る", (await section.innerText()).includes("直してほしい"));
-  await admin.goto(`http://localhost:3000/company/payroll?month=${month}&contractorInvoice=${staffId}`);
-  await admin.getByTestId("company-invoice-fix-requested").waitFor();
-  log("会社の画面にスタッフの理由が出る", (await admin.getByTestId("company-invoice-fix-requested").innerText()).includes("12日の勤務も入れてください"));
-  await editor.getByRole("checkbox", { name: /12の勤務をこの請求書に入れる/ }).check();
-  await admin.getByTestId("company-invoice-request").click();
-  const dialog2 = await admin.locator(".fixed").filter({ hasText: "確認を依頼しますか" }).first().innerText();
-  log("2回目の依頼はTeeを使うと出ない", !dialog2.includes("Tee"));
-  await admin.getByRole("button", { name: "確認を依頼する" }).click();
-  await admin.getByTestId("company-invoice-requested").waitFor();
-  // 報酬18,000円の源泉1,837円 → 18,000−1,837＋880＝17,043円
-  log("直してもう一度依頼できる（17,043円）", psql(`select status||'|'||total from "StaffInvoice" where id='${invoiceId}';`) === "REQUESTED|17043");
-  log("2回目の依頼ではTeeは減らない", psql(`select "teeBalance" from "Company" where id='${companyId}';`) === "4");
+  log("下書き中に「直してほしい」と出る", /委託太郎[\s\S]*直してほしい/.test(await admin.locator("main").innerText()));
+  await openSlip(admin, month, staffId);
+  log("支払明細の画面にスタッフの理由が出る", (await admin.getByTestId("slip-request-fix").innerText()).includes("SNS投稿は2つです"));
+  const snsQty = main.locator('tr:has-text("SNS投稿") input[type=number]').first();
+  await snsQty.fill("2");
+  await snsQty.blur();
+  await waitDb(`select amount from "SalarySlipLine" where "salarySlipId"='${slipId}' and description='SNS投稿';`, "10000");
+  await admin.reload();
+  await requestSlipToStaff(admin);
+  log("直してもう一度依頼できる（26,400円）", psql(`select status||'|'||total from "StaffInvoice" where id='${invoiceId}';`) === "REQUESTED|26400");
+  log("同じ請求書のまま（2枚目を作らない）", psql(`select count(*) from "StaffInvoice" where "staffUserId"='${staffId}';`) === "1");
 
   // --- スタッフ：確かめて発行 ---
   await staff.goto(`http://localhost:3000/staff/invoices?month=${month}&company=${companyId}`);
@@ -216,67 +236,25 @@ try {
   log(
     "発行すると請求書になる（名前・住所・登録番号・振込先が入る）",
     psql(`select status||'|'||"issuerAddress"||'|'||"registrationNumber"||'|'||"bankName"||'|'||total from "StaffInvoice" where id='${invoiceId}';`) ===
-      "APPROVED|東京都千代田区2-2|T1234567890123|テスト銀行|17043",
+      "APPROVED|東京都千代田区2-2|T1234567890123|テスト銀行|26400",
   );
+  log("支払明細は「請求書を発行済み」になる", psql(`select status from "SalarySlip" where id='${slipId}';`) === "INVOICED");
   log("登録番号を覚えておく", psql(`select "invoiceRegistrationNumber" from "User" where id='${staffId}';`) === "T1234567890123");
   await staff.goto(`http://localhost:3000/staff/invoices?month=${month}`);
-  log("スタッフの一覧の「発行済み」に出る", /請求書作成株式会社[\s\S]*発行済み[\s\S]*17,043円/.test(await staff.getByTestId("staff-invoice-submitted").innerText()));
+  log("スタッフの一覧の「発行済み」に出る", /請求書作成株式会社[\s\S]*発行済み[\s\S]*26,400円/.test(await staff.getByTestId("staff-invoice-submitted").innerText()));
   const sPdf = await staff.request.get(`http://localhost:3000/api/staff-invoices/${invoiceId}/pdf`);
   log("スタッフはPDFを見られる", sPdf.status() === 200);
 
   // --- 会社：発行履歴に入る ---
   await admin.goto(`http://localhost:3000/company/payroll?month=${month}`);
   const history = await admin.locator("section", { hasText: "発行履歴" }).last().innerText();
-  log("発行した請求書は会社の「発行履歴」に入る", history.includes("委託太郎") && history.includes("17,043円"));
-  log("一覧では「発行済み」になる", (await section.innerText()).includes("発行済み"));
+  log("発行した請求書は会社の「発行履歴」に入る", history.includes("委託太郎") && history.includes("26,400円"));
+  log("下書き中には残らない", (await admin.getByTestId("draft-slip-row").count()) === 0);
   const cPdf = await admin.request.get(`http://localhost:3000/api/staff-invoices/${invoiceId}/pdf`);
   log("会社もPDFを見られる", cPdf.status() === 200);
-  await admin.goto(`http://localhost:3000/company/payroll?month=${month}&staff=${staffId}`);
-  await admin.locator("main").waitFor();
-  log(
-    "発行した請求書の勤務・キャンセル補償は支払明細に載らない",
-    psql(`select count(*) from "SalarySlipLine" l join "SalarySlip" s on s.id=l."salarySlipId" where s."staffUserId"='${staffId}';`) === "0",
-  );
-
-  // --- まとめて確認を依頼 ---
-  // 2人目の業務委託のスタッフ（承認済みの勤務1件）
-  const staff2 = psql(
-    `with ins as (insert into "User" (id, email, name, "updatedAt") values (gen_random_uuid()::text, 'csinv-staff2-${suffix}@example.com', '委託次郎', now()) returning id) select id from ins;`,
-  );
-  psql(`insert into "CompanyMembership" (id, "userId", "companyId", role) values (gen_random_uuid()::text, '${staff2}', '${companyId}', 'STAFF');`);
-  const c2 = psql(
-    `insert into "StaffContract" (id, "templateId", "staffUserId", "wageAmountSnapshot", "contractStartDate", status, "consentedAt", "partyName", "partyAddress", "updatedAt") values (gen_random_uuid()::text, '${tpl}', '${staff2}', 1200, '2026-01-01', 'ACTIVE', now(), '委託 次郎', '大阪府', now()) returning id;`,
-  );
-  psql(`insert into "StaffContractWageVersion" (id, "staffContractId", "wageAmount", "effectiveFrom") values (gen_random_uuid()::text, '${c2}', 1200, '2026-01-01');`);
-  const s2shift = psql(
-    `insert into "Shift" (id, "companyId", "staffUserId", source, "taskName", date, "startTime", "endTime", "isAllDay", "isUndecided", status, "createdVia", "createdAt", "updatedAt") values (gen_random_uuid()::text, '${companyId}', '${staff2}', 'INHOUSE', 'キャディ', '${month}-07', '08:00', '17:00', false, false, 'CONFIRMED', 'ASSIGN', now(), now()) returning id;`,
-  );
-  psql(
-    `insert into "WorkReport" (id, "shiftId", "staffUserId", outcome, "approvalStatus", "computedMinutes", "submittedAt", "createdAt", "updatedAt") values (gen_random_uuid()::text, '${s2shift}', '${staff2}', 'WORKED', 'APPROVED', 480, now(), now(), now());`,
-  );
-  await admin.goto(`http://localhost:3000/company/payroll?month=${month}`);
-  await section.waitFor();
-  await admin.getByTestId("company-invoice-request-all").click();
-  await admin.getByRole("button", { name: "まとめて依頼する" }).click();
-  await admin.getByText(/人に確認を依頼しました/).waitFor();
-  log(
-    "まとめて依頼すると、まだ作っていない人も自動の中身で依頼される（委託次郎 9,600円）",
-    psql(`select status||'|'||total from "StaffInvoice" where "staffUserId"='${staff2}';`) === "REQUESTED|9600",
-  );
-  log("勤務が残っていない人（委託太郎）には2枚目を作らない", psql(`select count(*) from "StaffInvoice" where "staffUserId"='${staffId}';`) === "1");
-  log("まとめて依頼した人にもお知らせが届く", psql(`select count(*) from "StaffNotice" where "staffUserId"='${staff2}' and message like '%請求書の確認をお願いします%';`) === "1");
-
-  // --- 前の仕組みでスタッフが作りかけていた下書き：スタッフには出ず、会社の下書きとして開ける ---
-  psql(
-    `insert into "StaffInvoice" (id, "companyId", "staffUserId", "targetMonth", sequence, status, "issuerName", note, "updatedAt") values (gen_random_uuid()::text, '${companyId}', '${staffId}', '${month}', 2, 'DRAFT', '委託 太郎', 'スタッフが書いたメモ', now());`,
-  );
-  await staff.goto(`http://localhost:3000/staff/invoices?month=${month}`);
-  log("作りかけの下書きはスタッフの一覧に出ない", (await staff.getByTestId("staff-invoice-drafts").innerText()).includes("確認が必要な請求書はありません"));
-  await admin.goto(`http://localhost:3000/company/payroll?month=${month}`);
-  log("会社の一覧では「下書き」と出る", /委託太郎\s*下書き/.test(await section.innerText()));
-  await admin.goto(`http://localhost:3000/company/payroll?month=${month}&contractorInvoice=${staffId}`);
-  await editor.waitFor();
-  log("会社の下書きとして開ける（2枚目・メモもそのまま）", (await admin.locator("main").innerText()).includes("2枚目") && (await editor.locator("textarea").inputValue()) === "スタッフが書いたメモ");
+  await openSlip(admin, month, staffId);
+  log("支払明細の画面に「請求書のPDFを見る」が出る", await admin.getByTestId("slip-request-invoiced").getByText("請求書のPDFを見る").isVisible());
+  log("発行後は「内容を修正する」も出ない", (await admin.getByRole("button", { name: "内容を修正する" }).count()) === 0);
 
   console.log(process.exitCode ? "COMPANY STAFF INVOICES SMOKE TEST HAD FAILURES" : "COMPANY STAFF INVOICES SMOKE TEST PASSED");
 } catch (e) {

@@ -6,6 +6,8 @@ import { RateFixList } from "@/components/company/RateFixList";
 import { ContractNotice } from "@/components/company/SalaryContractNotice";
 import type { SalaryContractNotice } from "@/lib/domain/payroll";
 import { PdfLink } from "@/components/PdfLink";
+import { ConfirmDialog } from "@/components/ConfirmDialog";
+import { WorkReportThread, type WorkReportThreadMessage } from "@/components/WorkReportThread";
 import { applyLineOrder } from "@/lib/invoiceLineGrouping";
 import { isFixedAmountRow } from "@/lib/quantityUnit";
 import { useEffect, useState, useTransition } from "react";
@@ -29,6 +31,9 @@ import {
   restoreExcludedLineKeyAction,
   excludeAutoDeductionAction,
   setSalarySlipLineOrderAction,
+  requestSalarySlipToStaffAction,
+  cancelSalarySlipRequestAction,
+  setContractorTaxExclusiveAction,
 } from "@/app/company/payroll/actions";
 
 // rawMinutes：時給の行の、丸める前の実働（分）。丸めで時間が変わった時に出す
@@ -101,6 +106,17 @@ export function SalarySlipEditor({
     // この月のキャンセル（金額を入れて「明細に入れる」でキャンセル補償の行が入る）
     monthCancellations?: MonthCancellation[];
     issues: { id: string }[];
+    // 業務委託の人：この支払明細の内容でスタッフに確認してもらい、請求書にする（雇用の人は null）
+    staffRequest?: {
+      state: "NONE" | "REQUESTED" | "INVOICED" | "FIX";
+      fixReason: string | null;
+      messages: WorkReportThreadMessage[];
+      invoiceId: string | null;
+      // 確認を依頼する時に1件分使うかの説明（「1Teeを使います」など。無料ならnull）
+      costNote: string | null;
+      taxExclusive: boolean;
+      presets?: { name: string; unitPrice: number | null; isDeduction: boolean }[];
+    } | null;
   };
   staffName: string;
   willUseFreeQuota: boolean;
@@ -111,6 +127,31 @@ export function SalarySlipEditor({
   const [showIssueConfirm, setShowIssueConfirm] = useState(false);
 
   const isEditable = slip.status === "DRAFT";
+  const staffRequest = slip.staffRequest ?? null;
+  const [taxExclusive, setTaxExclusive] = useState(staffRequest?.taxExclusive ?? false);
+  const [confirmRequest, setConfirmRequest] = useState(false);
+  const [requestMessage, setRequestMessage] = useState<{ ok: boolean; text: string } | null>(null);
+  // 請求書にした時の金額（報酬に消費税10%を上乗せする人は、その分を足す）
+  const invoiceTax = taxExclusive ? Math.floor(slip.totals.gross * 0.1) : 0;
+  function requestToStaff() {
+    setConfirmRequest(false);
+    setRequestMessage(null);
+    if (slip.unresolved.length > 0) {
+      const names = [...new Set(slip.unresolved.map((u) => `${u.workplaceName ? `${u.workplaceName}の` : ""}${u.taskName}`))].join("・");
+      if (!confirm(`${names}の単価が未確認です。基本給で計算したまま確認を依頼しますか？`)) return;
+    }
+    startTransition(async () => {
+      const result = await requestSalarySlipToStaffAction(slip.id);
+      setRequestMessage(result.ok ? { ok: true, text: "スタッフに確認を依頼しました ✓ スタッフが発行すると「発行履歴」に入ります。" } : { ok: false, text: result.message });
+    });
+  }
+  function cancelRequest() {
+    setRequestMessage(null);
+    startTransition(async () => {
+      const result = await cancelSalarySlipRequestAction(slip.id);
+      if (!result.ok) setRequestMessage({ ok: false, text: result.message });
+    });
+  }
   // 押したらすぐ切り替わって見えるように、画面側でも持っておく
   const [groupShiftLines, setGroupShiftLines] = useState(slip.groupShiftLines);
   const [showWorkplace, setShowWorkplace] = useState(slip.showWorkplace);
@@ -197,6 +238,39 @@ export function SalarySlipEditor({
       <p className="-mt-2 text-sm text-muted">
         対象スタッフ：<span className="font-semibold text-foreground">{staffName}</span>
       </p>
+      {staffRequest?.state === "REQUESTED" ? (
+        <div className="rounded-2xl bg-amber-50 px-4 py-3 text-sm text-amber-900" data-testid="slip-request-pending">
+          <p>スタッフに確認を依頼しています。スタッフが「この内容で発行する」を押すと、請求書になって発行履歴に入ります。</p>
+          <button
+            type="button"
+            disabled={pending}
+            onClick={cancelRequest}
+            className="mt-2 rounded-lg border border-amber-400 bg-white px-3 py-1.5 text-xs font-semibold text-amber-900 disabled:opacity-60"
+            data-testid="slip-request-cancel"
+          >
+            依頼を取り消して直す
+          </button>
+        </div>
+      ) : staffRequest?.state === "INVOICED" ? (
+        <div className="rounded-2xl bg-emerald-50 px-4 py-3 text-sm text-emerald-900" data-testid="slip-request-invoiced">
+          <p>スタッフが確認して、請求書を発行しました ✓</p>
+          {staffRequest.invoiceId ? (
+            <PdfLink href={`/api/staff-invoices/${staffRequest.invoiceId}/pdf`} className="mt-1 inline-block font-semibold text-primary underline">
+              請求書のPDFを見る
+            </PdfLink>
+          ) : null}
+        </div>
+      ) : staffRequest?.state === "FIX" ? (
+        <div className="rounded-2xl bg-red-50 px-4 py-3 text-sm text-red-900" data-testid="slip-request-fix">
+          <p className="font-semibold">スタッフから「直してほしい」と返ってきました。</p>
+          <p className="mt-1 whitespace-pre-wrap wrap-anywhere">{staffRequest.fixReason}</p>
+          {staffRequest.messages.length > 0 ? (
+            <div className="mt-2">
+              <WorkReportThread messages={staffRequest.messages} viewer="COMPANY" />
+            </div>
+          ) : null}
+        </div>
+      ) : null}
 
       {slip.invoicedShiftCount ? (
         <p className="rounded-lg bg-emerald-50 px-3 py-2 text-xs text-emerald-900" data-testid="invoiced-shift-note">
@@ -212,7 +286,7 @@ export function SalarySlipEditor({
         <div className="mb-3 flex items-center justify-between">
           <h2 className="font-serif-jp text-lg font-bold text-primary">勤務内訳</h2>
           <span className="rounded-full bg-accent/20 px-2 py-0.5 text-xs text-accent">
-            {slip.status === "DRAFT" ? "下書き" : "発行済み"}
+            {slip.status === "DRAFT" ? "下書き" : slip.status === "REQUESTED" ? "スタッフの確認待ち" : slip.status === "INVOICED" ? "請求書を発行済み" : "発行済み"}
           </span>
         </div>
         {/* PDFへの載せ方を先に選び、下の内訳はPDFと同じ行・同じ順で並べる（請求書と同じ） */}
@@ -306,6 +380,7 @@ export function SalarySlipEditor({
       {showAddLineModal ? (
         <AddLineModal
           title="勤務内訳に行を追加"
+          presets={(staffRequest?.presets ?? []).filter((p) => !p.isDeduction)}
           onClose={() => setShowAddLineModal(false)}
           onSubmit={(desc, hours, rate) =>
             startTransition(async () => {
@@ -360,9 +435,9 @@ export function SalarySlipEditor({
           翌月の明細も、ここで選んだ載せ方で始まります。
         </p>
 
-        {isEditable ? (
+        {isEditable || slip.status === "REQUESTED" ? (
           <PdfLink sample href={`/api/salary-slips/${slip.id}/pdf`} className="mt-3 inline-block text-sm font-semibold text-primary underline">
-            見本のPDFを見る
+            見本のPDFを見る{staffRequest ? "（請求書の形）" : ""}
           </PdfLink>
         ) : null}
       </section>
@@ -374,8 +449,54 @@ export function SalarySlipEditor({
           </span>
           <span className="text-lg font-bold text-primary">差引支給額 {slip.totals.net.toLocaleString()}円</span>
         </div>
+        {staffRequest ? (
+          <div className="mt-3 flex flex-col gap-1.5 border-t border-border pt-3 text-sm">
+            <label className="flex items-center gap-2">
+              <input
+                type="checkbox"
+                checked={taxExclusive}
+                disabled={!isEditable || pending}
+                onChange={(e) => {
+                  setTaxExclusive(e.target.checked);
+                  startTransition(() => setContractorTaxExclusiveAction(slip.id, e.target.checked));
+                }}
+                data-testid="slip-tax-exclusive"
+              />
+              請求書で報酬に消費税（10%）を上乗せする
+            </label>
+            {taxExclusive ? (
+              <p className="text-xs text-muted" data-testid="slip-invoice-total">
+                請求書の金額：{(slip.totals.net + invoiceTax).toLocaleString()}円（消費税{invoiceTax.toLocaleString()}円を含む）
+              </p>
+            ) : null}
+          </div>
+        ) : null}
 
-        {isEditable ? (
+        {staffRequest && (isEditable || slip.status === "REQUESTED" || slip.status === "INVOICED") ? (
+          isEditable ? (
+            <div className="mt-4 flex flex-col gap-2">
+              {pdfQuota ? (
+                <p className="text-xs text-muted">
+                  {pdfQuota.unlimited
+                    ? "PDF発行は無制限です（エンタープライズプラン）"
+                    : `${pdfQuota.monthLabel ?? "今月"}の無料発行枠（会社全体・給与明細と請求書の合算）：残り${pdfQuota.remaining}/${pdfQuota.quota}件`}
+                </p>
+              ) : null}
+              <p className="text-xs text-muted">業務委託の人は、この内容をスタッフに確認してもらい、スタッフが「この内容で発行する」を押すと請求書になります。</p>
+              <div className="flex gap-2">
+                <button
+                  type="button"
+                  disabled={pending}
+                  onClick={() => setConfirmRequest(true)}
+                  className="rounded-lg bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground disabled:opacity-60"
+                  data-testid="slip-request"
+                >
+                  スタッフに確認を依頼
+                </button>
+              </div>
+            </div>
+          ) : null
+        ) : isEditable ? (
           <div className="mt-4 flex flex-col gap-2">
             {pdfQuota ? (
               <p className="text-xs text-muted">
@@ -395,7 +516,7 @@ export function SalarySlipEditor({
               </button>
             </div>
           </div>
-        ) : (
+        ) : slip.status !== "ISSUED" ? null : (
           // 発行済みのPDFは下の発行履歴から直接開けるため、何も編集して
           // いない状態での「再発行する」ボタンは、同じ内容の重複PDFが
           // 増えるだけで実質的な意味が無く、紛らわしいので置かない。
@@ -412,6 +533,18 @@ export function SalarySlipEditor({
           </div>
         )}
 
+        {requestMessage ? (
+          <p className={`mt-3 rounded-xl px-4 py-2 text-sm ${requestMessage.ok ? "bg-emerald-50 text-emerald-900" : "bg-red-50 text-red-800"}`}>{requestMessage.text}</p>
+        ) : null}
+        {confirmRequest ? (
+          <ConfirmDialog
+            message={`この内容でスタッフに確認を依頼しますか？${staffRequest?.costNote ? `（${staffRequest.costNote}）` : ""}スタッフが「この内容で発行する」を押すと、請求書になります。`}
+            confirmLabel="確認を依頼する"
+            pending={pending}
+            onConfirm={requestToStaff}
+            onCancel={() => setConfirmRequest(false)}
+          />
+        ) : null}
         {showIssueConfirm ? (
           <div className="mt-4 rounded-lg border border-accent bg-accent/10 p-4 text-sm">
             {/* willUseFreeQuotaの時はissueOrConfirmが確認を挟まず即発行する
@@ -446,12 +579,36 @@ export function SalarySlipEditor({
   );
 }
 
+type ItemPreset = { name: string; unitPrice: number | null };
+
+// 会社が決めた項目（設定＞手当の「業務委託の請求書で選ぶ」）を押すと、名前と単価が入る
+function PresetChips({ presets, onPick }: { presets: ItemPreset[]; onPick: (p: ItemPreset) => void }) {
+  if (presets.length === 0) return null;
+  return (
+    <div className="flex flex-wrap gap-1.5" data-testid="item-presets">
+      {presets.map((p) => (
+        <button
+          key={p.name}
+          type="button"
+          onClick={() => onPick(p)}
+          className="rounded-full border border-sky-300 bg-sky-50 px-2.5 py-1 text-xs text-sky-800"
+        >
+          {p.name}
+          {p.unitPrice !== null ? ` ${p.unitPrice.toLocaleString()}円` : ""}
+        </button>
+      ))}
+    </div>
+  );
+}
+
 function AddLineModal({
   title,
+  presets = [],
   onClose,
   onSubmit,
 }: {
   title: string;
+  presets?: ItemPreset[];
   onClose: () => void;
   onSubmit: (desc: string, hours: number, rate: number) => void;
 }) {
@@ -470,6 +627,14 @@ function AddLineModal({
           </button>
         </div>
         <div className="flex flex-col gap-3">
+          <PresetChips
+            presets={presets}
+            onPick={(p) => {
+              setDesc(p.name);
+              if (!hours) setHours("1");
+              setRate(p.unitPrice !== null ? String(p.unitPrice) : "");
+            }}
+          />
           <label className="flex flex-col gap-1 text-xs">
             内容
             <input
@@ -710,7 +875,7 @@ function DeductionsSection({
   isEditable,
   startTransition,
 }: {
-  slip: { id: string; deductions: Deduction[]; removedDeductions?: Deduction[] };
+  slip: { id: string; deductions: Deduction[]; removedDeductions?: Deduction[]; staffRequest?: { presets?: (ItemPreset & { isDeduction: boolean })[] } | null };
   gross: number;
   isEditable: boolean;
   startTransition: (fn: () => void | Promise<void>) => void;
@@ -892,6 +1057,7 @@ function DeductionsSection({
 
       {showAddModal ? (
         <AddDeductionModal
+          presets={(slip.staffRequest?.presets ?? []).filter((p) => p.isDeduction)}
           onClose={() => setShowAddModal(false)}
           onSubmit={(label, quantity, unitPrice) => {
             save([
@@ -982,9 +1148,11 @@ function PaymentInfoSection({
 }
 
 function AddDeductionModal({
+  presets = [],
   onClose,
   onSubmit,
 }: {
+  presets?: ItemPreset[];
   onClose: () => void;
   onSubmit: (label: string, quantity: number, unitPrice: number) => void;
 }) {
@@ -1003,6 +1171,13 @@ function AddDeductionModal({
           </button>
         </div>
         <div className="flex flex-col gap-3">
+          <PresetChips
+            presets={presets}
+            onPick={(p) => {
+              setLabel(p.name);
+              setUnitPrice(p.unitPrice !== null ? String(p.unitPrice) : "");
+            }}
+          />
           <label className="flex flex-col gap-1 text-xs">
             項目名
             <input

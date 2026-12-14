@@ -24,10 +24,15 @@ export type StaffInvoicePdfData = {
   total: number;
   bank: { bankName: string | null; branchName: string | null; accountType: string | null; accountNumber: string | null; accountHolderName: string | null };
   note: string | null;
+  // 見本（下書き・確認中）は「ーTeeRA見本ー」の透かしを入れる
+  watermarked?: boolean;
 };
 
 const styles = StyleSheet.create({
   page: { padding: 40, fontFamily: "Noto Sans JP", fontSize: 10, color: "#1c2b26" },
+  // 見本だと分かるように濃いめに出す（給料明細の見本と同じ）
+  watermark: { position: "absolute", top: 0, left: 0, right: 0, bottom: 0, display: "flex", flexDirection: "row", flexWrap: "wrap", opacity: 0.14 },
+  watermarkText: { fontSize: 22, color: "#0b3d2e", marginVertical: 34, marginHorizontal: 18, transform: "rotate(-30deg)" },
   title: { fontSize: 20, fontWeight: 700, color: "#0b3d2e", marginBottom: 14, textAlign: "center" },
   status: { fontSize: 9, color: "#a33", textAlign: "center", marginBottom: 8 },
   headerRow: { flexDirection: "row", justifyContent: "space-between", alignItems: "flex-start" },
@@ -73,6 +78,15 @@ export function StaffInvoiceDocument({ data }: { data: StaffInvoicePdfData }) {
   return (
     <Document title={`請求書 ${y}年${m}月分`}>
       <Page size="A4" style={styles.page}>
+        {data.watermarked ? (
+          <View style={styles.watermark} fixed>
+            {Array.from({ length: 30 }).map((_, i) => (
+              <Text key={i} style={styles.watermarkText}>
+                ーTeeRA見本ー
+              </Text>
+            ))}
+          </View>
+        ) : null}
         <Text style={styles.title}>請求書</Text>
         {data.statusLabel ? <Text style={styles.status}>（{data.statusLabel}）</Text> : null}
         <View style={styles.headerRow}>

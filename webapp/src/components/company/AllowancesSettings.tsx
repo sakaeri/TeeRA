@@ -215,7 +215,7 @@ export function AllowancesSettings({ allowances, targets }: { allowances: Allowa
           <InfoPopupButton title="手当・給料から引くもの">
             帯同手当・チップなど勤務に上乗せするもの（給料明細・スタッフの請求書に入ります）と、従業員食堂の利用など給料から引くもの（給料明細の控除に「回数×金額」で入ります）。どちらも勤務ごとに付けます。
             <br />
-            「業務委託の請求書で選ぶ」にしたもの（SNS投稿・家賃控除など）は勤務には付けず、業務委託の請求書の下書きを作る時に「その他の項目」で選んで数量を入れます。
+            「業務委託の請求書で選ぶ」にしたもの（SNS投稿・家賃控除など）は勤務には付けず、業務委託の人の支払明細で「＋追加」を押した時に選べます。
           </InfoPopupButton>
         </h2>
         <button
@@ -300,7 +300,7 @@ export function AllowancesSettings({ allowances, targets }: { allowances: Allowa
                 <div role="radiogroup" aria-label="使う所" className="flex flex-col gap-1.5">
                   {[
                     { value: "SHIFT" as const, label: "勤務に付ける", sub: "帯同手当・チップ・食堂利用など。勤務ごとに付けて給料明細・請求書に入ります" },
-                    { value: "INVOICE" as const, label: "業務委託の請求書で選ぶ", sub: "SNS投稿・家賃控除など。請求書の下書きを作る時に選んで数量を入れます" },
+                    { value: "INVOICE" as const, label: "業務委託の請求書で選ぶ", sub: "SNS投稿・家賃控除など。業務委託の人の支払明細で「＋追加」から選びます" },
                   ].map((o) => {
                     const on = form.usage === o.value;
                     return (

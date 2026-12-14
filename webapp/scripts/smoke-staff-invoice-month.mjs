@@ -1,10 +1,8 @@
 import { chromium } from "playwright-core";
 import { execSync } from "node:child_process";
 import { extractMagicLinkFromLog } from "./_lib/magicLinkAuth.mjs";
-import { openCompanyInvoice } from "./_lib/companyStaffInvoice.mjs";
 
 // 業務委託の請求書の対象月：
-// ・会社が今月を開いても、勤務が先月の分だけなら「◯月分にする」を出す（押すとその月の下書きへ。そのまま依頼すると確認に出る）
 // ・前の仕組みで届いた請求書は、会社が対象月を変えられる（金額はそのまま・本人に知らせる・後の月の勤務が入っていれば変えられない）
 
 function log(label, ok) {
@@ -95,21 +93,6 @@ try {
   const d = new Date(Date.now() + 9 * 3600e3);
   const thisMonth = `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, "0")}`;
   const [my, mm] = month.split("-").map(Number);
-
-  // --- 会社が作る請求書：今月を開いても先月の分だけなら「◯月分にする」が出る ---
-  const editor = await openCompanyInvoice(admin, thisMonth, staffId);
-  const suggest = editor.getByTestId("staff-invoice-suggest-month");
-  log("今月の勤務が無く先月の分だけなら「先月分にする」が出る", (await suggest.count()) === 1 && (await suggest.innerText()).includes(`${mm}月分にする`));
-  await admin.getByTestId("company-invoice-request").click();
-  const confirmText = await admin.locator(".fixed").filter({ hasText: "確認を依頼しますか" }).first().innerText();
-  log("そのまま依頼しようとすると「前の月以前の勤務だけ」と確認に出る", confirmText.includes("前の月以前の勤務だけ"));
-  await admin.getByRole("button", { name: "キャンセル" }).click();
-  await admin.screenshot({ path: "/tmp/claude-0/-home-user-TeeRA/080a6f73-edd8-511c-aeae-9c93d46ffc7b/scratchpad/month-suggest-company.png", fullPage: true });
-  await suggest.getByRole("link", { name: `${mm}月分にする` }).click();
-  await admin.waitForURL(new RegExp(`month=${month}&contractorInvoice=${staffId}`));
-  await editor.waitFor();
-  log("押すと先月分の下書きになり、案内は消える（2件入る）", (await editor.getByTestId("staff-invoice-suggest-month").count()) === 0 && (await editor.getByTestId("staff-invoice-line-check").count()) === 2);
-  log("ここまでは請求書は作られない", psql(`select count(*) from "StaffInvoice" where "staffUserId"='${staffId}';`) === "0");
 
   // --- 前の仕組み（スタッフが作って提出した）で、今月分として届いた請求書 ---
   const workLines = JSON.stringify([
