@@ -1,9 +1,10 @@
 "use client";
 
-import { RateRoundingPicker, roundingValue } from "@/components/company/RateRoundingPicker";
+import { RoundingSelect, rateRoundingLabel, roundingValue } from "@/components/company/RateRoundingPicker";
 import { setFollowsBaseWageAction } from "@/app/company/payroll/actions";
-import { RateOvertimeEditor } from "@/components/company/RateOvertimeEditor";
-import type { OvertimeRule } from "@/lib/overtime";
+import { OvertimeFields, overtimeDraft, overtimeFromDraft, type OvertimeDraft } from "@/components/company/RateOvertimeEditor";
+import { RateDetailRows, RateSettingSection } from "@/components/company/RateDetailRows";
+import { overtimeLabel, type OvertimeRule } from "@/lib/overtime";
 
 import { BulkCompanyEntryModal, PastWorkModal } from "@/components/company/CompanyReportEntry";
 import { StatNumber } from "@/components/company/StatNumber";
@@ -76,7 +77,7 @@ type StaffTaskRate = {
   unpriced?: boolean;
   // 取引先の業務内容に無い名前の時の、そろえる先
   alignTo?: string | null;
-  // 今の単価の種類（「単価を変更」を開いた時に最初から選んでおく）
+  // 今の単価の種類（「変更」を開いた時に最初から選んでおく）
   currentWageType?: "HOURLY" | "DAILY" | "MONTHLY" | null;
   // 時給の時間の丸め（COMPANY＝会社の基本設定と同じ／CLIENT＝依頼主の同じ業務内容と同じ／CUSTOM）
   rounding?: { source: string; minutes: number | null; mode: string | null };
@@ -1992,6 +1993,10 @@ function StaffTaskRatesTab({
   const [baseHistoryOpen, setBaseHistoryOpen] = useState(false);
   const [unpricedOpen, setUnpricedOpen] = useState(false);
   const [amendingId, setAmendingId] = useState<string | null>(null);
+  // 「変更」の画面：単価と一緒に、時間の丸め・残業も変えて、まとめて保存する
+  const [amendRounding, setAmendRounding] = useState("inherit");
+  const [amendOvertime, setAmendOvertime] = useState<OvertimeDraft>(() => overtimeDraft(null));
+  const [amendError, setAmendError] = useState<string | null>(null);
   const [amendWageType, setAmendWageType] = useState<"HOURLY" | "DAILY" | "MONTHLY">("HOURLY");
   const [amendAmount, setAmendAmount] = useState("");
   const [amendHolidayAmount, setAmendHolidayAmount] = useState("");
@@ -2060,22 +2065,56 @@ function StaffTaskRatesTab({
     setAmendAmount("");
     setAmendHolidayAmount("");
     setAmendEffectiveFrom(todayJst());
+    setAmendRounding(initialRounding(r));
+    setAmendOvertime(overtimeDraft(r.overtime ?? null));
+    setAmendError(null);
+  }
+
+  function initialRounding(r: StaffTaskRate) {
+    return r.rounding?.source === "CUSTOM"
+      ? roundingValue("custom", r.rounding.minutes, r.rounding.mode)
+      : r.rounding?.source === "CLIENT"
+        ? "client"
+        : "inherit";
+  }
+
+  // 「変更」の画面で、何を変えようとしているか（単価は金額を入れた時だけ、開始日つきで新しい単価にする）
+  function amendPlan(r: StaffTaskRate) {
+    const rateChanged = Number(amendAmount) > 0;
+    const wageType = rateChanged ? amendWageType : (r.currentWageType ?? null);
+    const showRounding = wageType === "HOURLY";
+    const showOvertime = wageType === "HOURLY" || wageType === "DAILY";
+    const roundingChanged = showRounding && amendRounding !== initialRounding(r);
+    const ot = overtimeFromDraft(amendOvertime, r.overtime ?? null);
+    const overtimeChanged = showOvertime && ot.changed;
+    const valid = !showOvertime || ot.valid;
+    return { rateChanged, showRounding, showOvertime, roundingChanged, overtime: ot, overtimeChanged, valid, changed: rateChanged || roundingChanged || overtimeChanged };
   }
 
   function submitAmend(r: StaffTaskRate) {
-    if (!amendAmount || Number(amendAmount) <= 0) return;
+    const plan = amendPlan(r);
+    if (!plan.valid || !plan.changed) return;
+    setAmendError(null);
     startTransition(async () => {
-      await addStaffTaskRateVersionAction({
-        staffUserId: userId,
-        taskName: r.taskName,
-        companyRelationshipId: r.companyRelationshipId ?? undefined,
-        wageType: amendWageType,
-        amount: Number(amendAmount),
-        holidayAmount: Number(amendHolidayAmount) > 0 ? Number(amendHolidayAmount) : null,
-        effectiveFrom: amendEffectiveFrom,
-      });
-      setAmendingId(null);
-      await onChanged();
+      try {
+        if (plan.rateChanged) {
+          await addStaffTaskRateVersionAction({
+            staffUserId: userId,
+            taskName: r.taskName,
+            companyRelationshipId: r.companyRelationshipId ?? undefined,
+            wageType: amendWageType,
+            amount: Number(amendAmount),
+            holidayAmount: Number(amendHolidayAmount) > 0 ? Number(amendHolidayAmount) : null,
+            effectiveFrom: amendEffectiveFrom,
+          });
+        }
+        if (plan.roundingChanged) await setStaffTaskRateRoundingAction(r.id, amendRounding);
+        if (plan.overtimeChanged) await setStaffTaskRateOvertimeAction(r.id, plan.overtime.rule);
+        setAmendingId(null);
+        await onChanged();
+      } catch {
+        setAmendError("保存できませんでした。入力内容を確認してください。");
+      }
     });
   }
 
@@ -2223,14 +2262,14 @@ function StaffTaskRatesTab({
             ) : null}
           </li>
         ) : null}
-        {/* 依頼主ごとにまとめ、その下に業務内容を1行ずつ（業務内容・今の単価・単価を変更）。履歴・終了・削除は「単価を変更」の中 */}
+        {/* 依頼主ごとにまとめ、その下に業務内容を1行ずつ（業務内容・今の単価・丸め・残業と「変更」）。履歴・終了・削除は「変更」の中 */}
         {groupRatesByWorkplace(rates.filter((r) => !r.unpriced)).map((g) => (
           <li key={g.key} className="list-none rounded-lg border border-border p-3 text-sm" data-testid="staff-rate-group">
             <p className="mb-1 font-medium">{g.label}</p>
             <div className="flex flex-col divide-y divide-border/60">
               {g.rates.map((r) => (
                 <div key={r.id} className="py-2" data-testid="staff-rate-card">
-                  <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-start justify-between gap-2">
                     <span className="min-w-0">
                       <span className="block truncate text-xs text-muted">{r.taskName}</span>
                       <span className="font-semibold">{r.currentLabel}</span>
@@ -2238,37 +2277,27 @@ function StaffTaskRatesTab({
                     <button
                       type="button"
                       onClick={() => startAmend(r)}
-                      className="shrink-0 rounded-md border border-primary/40 px-2.5 py-1 text-xs font-semibold text-primary hover:bg-primary/5"
+                      className="shrink-0 rounded-md border border-primary/40 px-3 py-1 text-xs font-semibold text-primary hover:bg-primary/5"
                     >
-                      単価を変更
+                      変更
                     </button>
                   </div>
-                  {r.currentWageType === "HOURLY" ? (
-                    <RateRoundingPicker
-                      value={
-                        r.rounding?.source === "CUSTOM"
-                          ? roundingValue("custom", r.rounding.minutes, r.rounding.mode)
-                          : r.rounding?.source === "CLIENT"
-                            ? "client"
-                            : "inherit"
-                      }
-                      inheritLabel="会社の基本設定と同じ"
-                      clientLabel={r.companyRelationshipId ? `${r.workplaceLabel}の同じ業務内容と同じ` : undefined}
-                      onSave={async (v) => {
-                        await setStaffTaskRateRoundingAction(r.id, v);
-                      }}
-                    />
-                  ) : null}
-                  {r.currentWageType === "HOURLY" || r.currentWageType === "DAILY" ? (
-                    <RateOvertimeEditor
-                      rule={r.overtime ?? null}
-                      employeeNote
-                      onSave={async (rule) => {
-                        await setStaffTaskRateOvertimeAction(r.id, rule);
-                        await onChanged();
-                      }}
-                    />
-                  ) : null}
+                  <RateDetailRows
+                    rows={[
+                      ...(r.currentWageType === "HOURLY"
+                        ? [
+                            {
+                              label: "丸め",
+                              value: rateRoundingLabel(initialRounding(r), "会社の基本設定と同じ", r.companyRelationshipId ? `${r.workplaceLabel}の同じ業務内容と同じ` : undefined),
+                              testId: "rate-rounding-row",
+                            },
+                          ]
+                        : []),
+                      ...(r.currentWageType === "HOURLY" || r.currentWageType === "DAILY"
+                        ? [{ label: "残業", value: r.overtime ? overtimeLabel(r.overtime) : "なし", testId: "rate-overtime" }]
+                        : []),
+                    ]}
+                  />
                   {r.alignTo ? (
                     // 取引先の業務内容と名前がずれていると、この単価は使われない（シフトは取引先の名前で入るため）
                     <div className="mt-1.5 flex flex-wrap items-center gap-2 rounded-md bg-amber-50 px-2 py-1.5 text-xs text-amber-900" data-testid="staff-rate-align">
@@ -2325,7 +2354,7 @@ function StaffTaskRatesTab({
                   ) : null}
                   {r.workedBeforeStart && r.workedBeforeStart.count > 0 ? (
                     <p className="mt-1 text-xs text-amber-800" data-testid="staff-rate-before-start">
-                      開始日より前の勤務{r.workedBeforeStart.count}件は基本給で計算されています（「単価を変更」で直せます）
+                      開始日より前の勤務{r.workedBeforeStart.count}件は基本給で計算されています（「変更」で直せます）
                     </p>
                   ) : null}
                   {deleteError?.id === r.id ? <p className="mt-1 text-xs text-red-600">{deleteError.message}</p> : null}
@@ -2462,19 +2491,28 @@ function StaffTaskRatesTab({
             setAmendingId(null);
           }}
         >
-          <div className="max-h-popup w-full overflow-y-auto max-w-sm rounded-2xl bg-white p-5 shadow-lg" onClick={(e) => e.stopPropagation()}>
+          <div
+            className="max-h-popup w-full overflow-y-auto max-w-sm rounded-2xl bg-white p-5 shadow-lg"
+            onClick={(e) => e.stopPropagation()}
+            data-testid="rate-settings-dialog"
+          >
+            {(() => {
+              const r = amendingRate;
+              const plan = amendPlan(r);
+              return (
+                <>
             <div className="mb-3 flex items-center justify-between">
-              <h4 className="font-serif-jp text-base font-bold text-primary">
-                単価を変更
-              </h4>
+              <h4 className="font-serif-jp text-base font-bold text-primary">{r.taskName}</h4>
               <button type="button" onClick={() => setAmendingId(null)} aria-label="閉じる" className="text-muted hover:text-primary">
                 ✕
               </button>
             </div>
-            <p className="text-sm font-medium">{amendingRate.workplaceLabel}</p>
-            <p className="mb-3 text-xs text-muted">
-              {amendingRate.taskName}・今の単価：<span className="font-semibold text-foreground">{amendingRate.currentLabel}</span>
-            </p>
+            <p className="mb-3 text-xs text-muted">{r.workplaceLabel}</p>
+            <div className="flex flex-col gap-3">
+            <RateSettingSection title="単価">
+              <p className="mb-2 text-xs text-muted">
+                今：<span className="font-semibold text-foreground">{r.currentLabel}</span>（変える時だけ金額を入れてください）
+              </p>
             <div className="flex flex-wrap items-end gap-2">
               <select
                 value={amendWageType}
@@ -2505,6 +2543,7 @@ function StaffTaskRatesTab({
                 aria-label="土日祝の金額"
                 className="w-28 rounded-lg border border-border px-2 py-2 text-sm"
               />
+              {plan.rateChanged ? (
               <label className="flex flex-col gap-0.5 text-xs">
                 <span className="text-muted">開始日</span>
                 <input
@@ -2514,15 +2553,37 @@ function StaffTaskRatesTab({
                   className="rounded-lg border border-border px-2 py-2 text-sm text-foreground"
                 />
               </label>
+              ) : null}
             </div>
+            </RateSettingSection>
+            {plan.showRounding ? (
+              <RateSettingSection title="時間の丸め">
+                <RoundingSelect
+                  value={amendRounding}
+                  inheritLabel="会社の基本設定と同じ"
+                  clientLabel={r.companyRelationshipId ? `${r.workplaceLabel}の同じ業務内容と同じ` : undefined}
+                  onChange={setAmendRounding}
+                />
+              </RateSettingSection>
+            ) : null}
+            {plan.showOvertime ? (
+              <RateSettingSection title="残業">
+                <OvertimeFields draft={amendOvertime} onChange={setAmendOvertime} employeeNote />
+              </RateSettingSection>
+            ) : null}
+            </div>
+            {amendError ? <p className="mt-2 text-xs text-red-600">{amendError}</p> : null}
             <button
               type="button"
-              disabled={pending || !amendAmount || Number(amendAmount) <= 0}
-              onClick={() => submitAmend(amendingRate)}
-              className="mt-3 self-start rounded-lg bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground disabled:opacity-60"
+              disabled={pending || !plan.valid || !plan.changed}
+              onClick={() => submitAmend(r)}
+              className="mt-4 w-full rounded-lg bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground disabled:opacity-60"
             >
               保存
             </button>
+                </>
+              );
+            })()}
             {amendingRate.workedBeforeStart && amendingRate.workedBeforeStart.count > 0 && amendingRate.workedBeforeStart.earliest ? (
               <div className="mt-4 rounded-md bg-amber-50 px-3 py-2 text-xs text-amber-900" data-testid="rate-before-start">
                 <p>この単価の開始日より前の勤務{amendingRate.workedBeforeStart.count}件は、単価が使われず基本給で計算されています。</p>

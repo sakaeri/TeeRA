@@ -83,8 +83,8 @@ try {
   // --- 依頼主の単価：キャディは8時間超25%増し、清掃（日給）は8時間超時給1,800円 ---
   await admin.goto(`http://localhost:3000/company/roster?client=${relId}&clientTab=rates`);
   const setOt = async (card, after, kind, value) => {
-    await card.getByTestId("rate-overtime").getByRole("button", { name: "変える" }).click();
-    const form = card.getByTestId("rate-overtime-form");
+    await card.getByRole("button", { name: "変更", exact: true }).click();
+    const form = admin.getByTestId("rate-settings-dialog");
     await form.getByLabel("残業あり").check();
     await form.getByLabel("残業になる時間").fill(String(after));
     await form.getByLabel("残業の計算").selectOption(kind);

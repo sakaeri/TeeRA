@@ -114,7 +114,9 @@ try {
   // --- 業務内容ごと：依頼主の単価（キャディ）を30分単位・切り上げ ---
   await admin.goto(`http://localhost:3000/company/roster?client=${relId}&clientTab=rates`);
   const rateCard = admin.getByTestId("client-rate-card").filter({ hasText: "キャディ" }).first();
-  await rateCard.getByLabel("時間の丸め").selectOption("30:UP");
+  await rateCard.getByRole("button", { name: "変更", exact: true }).click();
+  await admin.getByTestId("rate-settings-dialog").getByLabel("時間の丸め").selectOption("30:UP");
+  await admin.getByTestId("rate-settings-dialog").getByRole("button", { name: "保存" }).click();
   await admin.waitForTimeout(1200);
   log("依頼主の業務内容ごとに丸めを保存できる", psql(`select "roundingMinutes"||'|'||"roundingMode" from "CompanyPlacementRate" where id='${rateId}';`) === "30|UP");
   await admin.goto(invoiceUrl);
@@ -140,7 +142,9 @@ try {
   await openStaffRates();
   const staffRateCard = staffPanel.getByTestId("staff-rate-card").filter({ hasText: "キャディ" }).first();
   await staffRateCard.waitFor({ timeout: 15000 });
-  await staffRateCard.getByLabel("時間の丸め").selectOption("client");
+  await staffRateCard.getByRole("button", { name: "変更", exact: true }).click();
+  await admin.getByTestId("rate-settings-dialog").getByLabel("時間の丸め").selectOption("client");
+  await admin.getByTestId("rate-settings-dialog").getByRole("button", { name: "保存" }).click();
   await admin.waitForTimeout(1200);
   log("スタッフの単価を「依頼主の同じ業務内容と同じ」にできる", psql(`select "roundingSource" from "StaffTaskRate" where id='${staffRateId}';`) === "CLIENT");
   await admin.goto(payrollUrl);
@@ -152,7 +156,9 @@ try {
   await admin.click("text=丸めスタッフ");
   await openStaffRates();
   await staffRateCard.waitFor({ timeout: 15000 });
-  await staffRateCard.getByLabel("時間の丸め").selectOption("5:DOWN");
+  await staffRateCard.getByRole("button", { name: "変更", exact: true }).click();
+  await admin.getByTestId("rate-settings-dialog").getByLabel("時間の丸め").selectOption("5:DOWN");
+  await admin.getByTestId("rate-settings-dialog").getByRole("button", { name: "保存" }).click();
   await admin.waitForTimeout(1200);
   await admin.goto(payrollUrl);
   await expandSalaryGroups(admin);

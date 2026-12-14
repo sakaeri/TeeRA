@@ -5,9 +5,10 @@ import { WorkReportDetailModal } from "@/components/company/WorkReportDetailModa
 import { StatNumber } from "@/components/company/StatNumber";
 import { CLOSING_DAY_OPTIONS, closingDayLabel } from "@/lib/closingPeriod";
 import { ROUNDING_MODE_LABEL, ROUNDING_UNIT_OPTIONS, roundingLabel, type TimeRoundingMode } from "@/lib/timeRounding";
-import { RateRoundingPicker, roundingValue } from "@/components/company/RateRoundingPicker";
-import { RateOvertimeEditor } from "@/components/company/RateOvertimeEditor";
-import type { OvertimeRule } from "@/lib/overtime";
+import { RoundingSelect, rateRoundingLabel, roundingValue } from "@/components/company/RateRoundingPicker";
+import { OvertimeFields, overtimeDraft, overtimeFromDraft, type OvertimeDraft } from "@/components/company/RateOvertimeEditor";
+import { RateDetailRows, RateSettingSection } from "@/components/company/RateDetailRows";
+import { overtimeLabel, type OvertimeRule } from "@/lib/overtime";
 import { NoteAttachmentList, NoteAttachmentPicker } from "@/components/NoteAttachments";
 import { GroupedNoteList, NoteTitleInput, noteTitles } from "@/components/company/GroupedNoteList";
 import type { NoteAttachmentInput, NoteAttachmentView } from "@/lib/noteAttachments";
@@ -64,7 +65,7 @@ type PlacementRate = {
   currentLabel: string;
   // 今日時点の単価が無い（未設定・終了）。単価を変えていない＝履歴が0件とは別
   unpriced: boolean;
-  // 今の単価の種類（「単価を変更」を開いた時に最初から選んでおく）
+  // 今の単価の種類（「変更」を開いた時に最初から選んでおく）
   currentWageType?: "HOURLY" | "DAILY" | "MONTHLY" | null;
   // 今の単価が「請求なし」（時間の丸め・残業は出さない）
   noCharge?: boolean;
@@ -1371,8 +1372,12 @@ function PlacementRatesTab({
   const [newHolidayAmount, setNewHolidayAmount] = useState("");
   const [newEffectiveFrom, setNewEffectiveFrom] = useState(todayJst());
   const [newCancelDraft, setNewCancelDraft] = useState<CancelRuleDraft>(() => newTaskCancelRuleDraft(rates, clientCancelRule));
-  const [cancelRuleRateId, setCancelRuleRateId] = useState<string | null>(null);
-  const cancelRuleRate = rates.find((r) => r.id === cancelRuleRateId) ?? null;
+  // 「変更」の画面：単価と一緒に、時間の丸め・残業・キャンセル規定も変えて、まとめて保存する
+  const [amendRounding, setAmendRounding] = useState("inherit");
+  const [amendOvertime, setAmendOvertime] = useState<OvertimeDraft>(() => overtimeDraft(null));
+  const [amendCancel, setAmendCancel] = useState<CancelRuleDraft | null>(null);
+  const [amendAlsoSiblings, setAmendAlsoSiblings] = useState(true);
+  const [amendError, setAmendError] = useState<string | null>(null);
 
   function openNewForm() {
     setShowNewForm(true);
@@ -1390,22 +1395,67 @@ function PlacementRatesTab({
     setAmendAmount("");
     setAmendHolidayAmount("");
     setAmendEffectiveFrom(todayJst());
-    setAmendNoCharge(false);
+    setAmendNoCharge(Boolean(r.noCharge));
+    setAmendRounding(initialRounding(r));
+    setAmendOvertime(overtimeDraft(r.overtime ?? null));
+    setAmendCancel(existingTaskCancelRuleDraft(r, rates, clientCancelRule));
+    setAmendAlsoSiblings(true);
+    setAmendError(null);
+  }
+
+  function initialRounding(r: PlacementRate) {
+    return r.rounding ? roundingValue("custom", r.rounding.minutes, r.rounding.mode) : "inherit";
+  }
+
+  // 「変更」の画面で、何を変えようとしているか
+  function amendPlan(r: PlacementRate) {
+    // 単価：請求なしに切り替えた時か、金額を入れた時だけ新しい単価にする（開始日つきで履歴に残る）
+    const rateChanged = amendNoCharge ? !r.noCharge : Number(amendAmount) > 0;
+    const wageType = rateChanged ? (amendNoCharge ? null : amendWageType) : (r.currentWageType ?? null);
+    const noCharge = rateChanged ? amendNoCharge : Boolean(r.noCharge);
+    const showRounding = wageType === "HOURLY" && !noCharge;
+    const showOvertime = (wageType === "HOURLY" || wageType === "DAILY") && !noCharge;
+    const roundingChanged = showRounding && amendRounding !== initialRounding(r);
+    const ot = overtimeFromDraft(amendOvertime, r.overtime ?? null);
+    const overtimeChanged = showOvertime && ot.changed;
+    const cancelRule = amendCancel ? cancelRuleFromDraft(amendCancel, rates, clientCancelRule) : null;
+    const currentCancelKey = cancelRuleKey(effectiveCancelRule(r, clientCancelRule));
+    const cancelChanged = cancelRule !== null && cancelRuleKey(cancelRule) !== currentCancelKey;
+    // 今この業務内容と同じ規定のほかの業務内容（キャンセル規定を変える時、まとめて変えられる）
+    const siblings =
+      currentCancelKey === "none" ? [] : rates.filter((x) => x.id !== r.id && cancelRuleKey(effectiveCancelRule(x, clientCancelRule)) === currentCancelKey);
+    const valid = (!showOvertime || ot.valid) && cancelRule !== null;
+    const changed = rateChanged || roundingChanged || overtimeChanged || cancelChanged;
+    return { rateChanged, showRounding, showOvertime, roundingChanged, overtime: ot, overtimeChanged, cancelRule, cancelChanged, siblings, valid, changed };
   }
 
   function submitAmend(r: PlacementRate) {
-    if (!amendNoCharge && (!amendAmount || Number(amendAmount) <= 0)) return;
+    const plan = amendPlan(r);
+    if (!plan.valid || !plan.changed) return;
+    setAmendError(null);
     startTransition(async () => {
-      await addPlacementRateVersionAction({
-        companyRelationshipId: relationshipId,
-        taskName: r.taskName,
-        wageType: amendWageType,
-        amount: amendNoCharge ? 0 : Number(amendAmount),
-        holidayAmount: !amendNoCharge && Number(amendHolidayAmount) > 0 ? Number(amendHolidayAmount) : null,
-        effectiveFrom: amendEffectiveFrom,
-      });
-      setAmendingId(null);
-      await onChanged();
+      try {
+        if (plan.rateChanged) {
+          await addPlacementRateVersionAction({
+            companyRelationshipId: relationshipId,
+            taskName: r.taskName,
+            wageType: amendWageType,
+            amount: amendNoCharge ? 0 : Number(amendAmount),
+            holidayAmount: !amendNoCharge && Number(amendHolidayAmount) > 0 ? Number(amendHolidayAmount) : null,
+            effectiveFrom: amendEffectiveFrom,
+          });
+        }
+        if (plan.roundingChanged) await setPlacementRateRoundingAction(r.id, amendRounding);
+        if (plan.overtimeChanged) await setPlacementRateOvertimeAction(r.id, plan.overtime.rule);
+        if (plan.cancelChanged && plan.cancelRule) {
+          const taskNames = [r.taskName, ...(amendAlsoSiblings ? plan.siblings.map((x) => x.taskName) : [])];
+          await setTaskCancelRulesAction({ companyRelationshipId: relationshipId, taskNames, rule: plan.cancelRule });
+        }
+        setAmendingId(null);
+        await onChanged();
+      } catch {
+        setAmendError("保存できませんでした。入力内容を確認してください。");
+      }
     });
   }
 
@@ -1479,65 +1529,44 @@ function PlacementRatesTab({
 
       <ul className="flex flex-col gap-2">
         {rates.map((r) => (
-          // 業務内容と今の単価だけを出す。履歴・削除は「単価を変更」の中
+          // 業務内容・今の単価と、丸め・残業・キャンセルを1項目1行で。変えるのは右上の「変更」から（履歴・削除もその中）
           <li key={r.id} className="rounded-lg border border-border p-3 text-sm" data-testid="client-rate-card">
-            <p className="font-medium">{r.taskName}</p>
-            <div className="mt-2 flex items-center justify-between gap-2">
-              <span className={r.unpriced ? "font-semibold text-amber-700" : "font-semibold"}>{r.currentLabel}</span>
+            <div className="flex items-start justify-between gap-2">
+              <span className="min-w-0">
+                <span className="block font-medium">{r.taskName}</span>
+                <span className={`mt-0.5 block text-base font-semibold ${r.unpriced ? "text-amber-700" : ""}`}>{r.currentLabel}</span>
+              </span>
               <button
                 type="button"
                 onClick={() => startAmend(r)}
-                className="shrink-0 rounded-md border border-primary/40 px-2.5 py-1 text-xs font-semibold text-primary hover:bg-primary/5"
+                className="shrink-0 rounded-md border border-primary/40 px-3 py-1 text-xs font-semibold text-primary hover:bg-primary/5"
               >
-                単価を変更
-              </button>
-            </div>
-            {r.currentWageType === "HOURLY" && !r.noCharge ? (
-              <RateRoundingPicker
-                value={r.rounding ? roundingValue("custom", r.rounding.minutes, r.rounding.mode) : "inherit"}
-                inheritLabel="依頼主の設定と同じ（設定タブ）"
-                onSave={async (v) => {
-                  await setPlacementRateRoundingAction(r.id, v);
-                }}
-              />
-            ) : null}
-            {(r.currentWageType === "HOURLY" || r.currentWageType === "DAILY") && !r.noCharge ? (
-              <RateOvertimeEditor
-                rule={r.overtime ?? null}
-                onSave={async (rule) => {
-                  await setPlacementRateOvertimeAction(r.id, rule);
-                  await onChanged();
-                }}
-              />
-            ) : null}
-            <div className="mt-2 flex items-center justify-between gap-2 border-t border-border/60 pt-2 text-xs" data-testid="rate-cancel-rule">
-              <span className="min-w-0">
-                <span className="text-muted">キャンセル規定：</span>
-                {cancelRuleText(effectiveCancelRule(r, clientCancelRule))}
-              </span>
-              <button type="button" onClick={() => setCancelRuleRateId(r.id)} className="shrink-0 text-primary hover:underline">
                 変更
               </button>
             </div>
+            <RateDetailRows
+              rows={[
+                ...(r.currentWageType === "HOURLY" && !r.noCharge
+                  ? [{ label: "丸め", value: rateRoundingLabel(initialRounding(r), "依頼主の設定と同じ"), testId: "rate-rounding-row" }]
+                  : []),
+                ...((r.currentWageType === "HOURLY" || r.currentWageType === "DAILY") && !r.noCharge
+                  ? [{ label: "残業", value: r.overtime ? overtimeLabel(r.overtime) : "なし", testId: "rate-overtime" }]
+                  : []),
+                {
+                  label: "キャンセル",
+                  value: (() => {
+                    const rule = effectiveCancelRule(r, clientCancelRule);
+                    return isNoCancelRule(rule) ? "なし" : rule!.label;
+                  })(),
+                  testId: "rate-cancel-rule",
+                },
+              ]}
+            />
             {deleteError?.id === r.id ? <p className="mt-1 text-xs text-red-600">{deleteError.message}</p> : null}
           </li>
         ))}
         {rates.length === 0 ? <p className="py-6 text-center text-sm text-muted">業務内容が登録されていません。</p> : null}
       </ul>
-
-      {cancelRuleRate ? (
-        <TaskCancelRuleModal
-          relationshipId={relationshipId}
-          rate={cancelRuleRate}
-          rates={rates}
-          clientRule={clientCancelRule}
-          onClose={() => setCancelRuleRateId(null)}
-          onSaved={async () => {
-            setCancelRuleRateId(null);
-            await onChanged();
-          }}
-        />
-      ) : null}
 
       {amendingRate ? (
         <div
@@ -1547,19 +1576,28 @@ function PlacementRatesTab({
             setAmendingId(null);
           }}
         >
-          <div className="max-h-popup w-full overflow-y-auto max-w-sm rounded-2xl bg-white p-5 shadow-lg" onClick={(e) => e.stopPropagation()}>
+          <div
+            className="max-h-popup w-full overflow-y-auto max-w-sm rounded-2xl bg-white p-5 shadow-lg"
+            onClick={(e) => e.stopPropagation()}
+            data-testid="rate-settings-dialog"
+          >
+            {(() => {
+              const r = amendingRate;
+              const plan = amendPlan(r);
+              return (
+                <>
             <div className="mb-3 flex items-center justify-between">
-              <h4 className="font-serif-jp text-base font-bold text-primary">単価を変更</h4>
+              <h4 className="font-serif-jp text-base font-bold text-primary">{r.taskName}</h4>
               <button type="button" onClick={() => setAmendingId(null)} aria-label="閉じる" className="text-muted hover:text-primary">
                 ✕
               </button>
             </div>
-            <p className="mb-3 text-sm">
-              <span className="font-medium">{amendingRate.taskName}</span>
-              <span className="ml-2 text-xs text-muted">
-                今の単価：<span className="font-semibold text-foreground">{amendingRate.currentLabel}</span>
-              </span>
-            </p>
+            <div className="flex flex-col gap-3">
+            <RateSettingSection title="単価">
+              <p className="mb-2 text-xs text-muted">
+                今：<span className="font-semibold text-foreground">{r.currentLabel}</span>
+                {amendNoCharge ? null : "（変える時だけ金額を入れてください）"}
+              </p>
             <div className="flex flex-wrap items-end gap-2">
               <label className="flex w-full items-center gap-1.5 text-xs font-semibold" data-testid="amend-no-charge">
                 <input type="checkbox" checked={amendNoCharge} onChange={(e) => setAmendNoCharge(e.target.checked)} />
@@ -1598,6 +1636,7 @@ function PlacementRatesTab({
               />
                 </>
               ) : null}
+              {plan.rateChanged ? (
               <label className="flex flex-col gap-0.5 text-xs">
                 <span className="text-muted">開始日</span>
                 <input
@@ -1607,15 +1646,44 @@ function PlacementRatesTab({
                   className="rounded-lg border border-border px-2 py-2 text-sm text-foreground"
                 />
               </label>
+              ) : null}
             </div>
+            </RateSettingSection>
+            {plan.showRounding ? (
+              <RateSettingSection title="時間の丸め">
+                <RoundingSelect value={amendRounding} inheritLabel="依頼主の設定と同じ（設定タブ）" onChange={setAmendRounding} />
+              </RateSettingSection>
+            ) : null}
+            {plan.showOvertime ? (
+              <RateSettingSection title="残業">
+                <OvertimeFields draft={amendOvertime} onChange={setAmendOvertime} />
+              </RateSettingSection>
+            ) : null}
+            {amendCancel ? (
+              <RateSettingSection title="キャンセル規定">
+                <p className="mb-2 text-xs text-muted">依頼主がこの業務内容のオーダーを取り消した時の扱いです。キャンセル料は、請求書の「この月のキャンセル」に金額が入った状態で出ます。</p>
+                <CancelRulePicker draft={amendCancel} onChange={setAmendCancel} sameOptions={sameCancelRuleOptions(rates, clientCancelRule, r.id)} />
+                {plan.cancelChanged && plan.siblings.length > 0 ? (
+                  <label className="mt-3 flex items-start gap-2 rounded-lg border border-accent/40 bg-accent/5 p-3 text-xs" data-testid="cancel-rule-also-siblings">
+                    <input type="checkbox" checked={amendAlsoSiblings} onChange={(e) => setAmendAlsoSiblings(e.target.checked)} className="mt-0.5" />
+                    <span>同じ規定の業務（{plan.siblings.map((x) => x.taskName).join("・")}）もまとめて変える</span>
+                  </label>
+                ) : null}
+              </RateSettingSection>
+            ) : null}
+            </div>
+            {amendError ? <p className="mt-2 text-xs text-red-600">{amendError}</p> : null}
             <button
               type="button"
-              disabled={pending || (!amendNoCharge && (!amendAmount || Number(amendAmount) <= 0))}
-              onClick={() => submitAmend(amendingRate)}
-              className="mt-3 self-start rounded-lg bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground disabled:opacity-60"
+              disabled={pending || !plan.valid || !plan.changed}
+              onClick={() => submitAmend(r)}
+              className="mt-4 w-full rounded-lg bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground disabled:opacity-60"
             >
               保存
             </button>
+                </>
+              );
+            })()}
             {amendingRate.versions.length > 0 ? (
               <>
                 <p className="mt-4 text-xs font-semibold text-muted">履歴</p>
@@ -1788,7 +1856,7 @@ const CANCEL_POLICY_OPTIONS: { value: CancelPolicy; label: string }[] = [
 ];
 
 // ---- キャンセル規定（業務内容ごと） ----
-// 業務内容の追加と、単価のカードの「キャンセル規定：…［変更］」で決める。
+// 業務内容の追加と、単価のカードの「変更」の中で決める。
 // 「◯◯と同じ」（同じ依頼主のほかの業務内容の規定を写す）／自由入力／規定なし から選ぶ
 
 type CancelRuleValue = Omit<CancelRule, "label">;
@@ -1825,10 +1893,6 @@ function cancelRuleKey(rule: CancelRuleValue | null) {
   if (isNoCancelRule(rule)) return "none";
   const r = rule!;
   return [r.cancelPolicy, r.cancelDeadlineDaysBefore ?? "", r.cancelDeadlineTime ?? "", r.cancelFeeAmount ?? "", r.cancelStaffHandling].join("|");
-}
-
-function cancelRuleText(rule: CancelRule | null) {
-  return isNoCancelRule(rule) ? "規定なし（いつでもキャンセルできる）" : rule!.label;
 }
 
 function toCancelRuleValue(rule: CancelRule): CancelRuleValue {
@@ -1886,7 +1950,7 @@ function newTaskCancelRuleDraft(rates: PlacementRate[], clientRule: CancelRule |
 function existingTaskCancelRuleDraft(rate: PlacementRate, rates: PlacementRate[], clientRule: CancelRule | null): CancelRuleDraft {
   const current = effectiveCancelRule(rate, clientRule);
   const key = cancelRuleKey(current);
-  if (key === "none") return cancelRuleDraft(current?.cancelPolicy === "FREE" ? "none" : "custom", current);
+  if (key === "none") return cancelRuleDraft("none", current);
   const same = sameCancelRuleOptions(rates, clientRule, rate.id).find((o) => o.key === key);
   return cancelRuleDraft(same ? `same:${same.rateId}` : "custom", current);
 }
@@ -2004,83 +2068,6 @@ function CancelRulePicker({
           ) : null}
         </div>
       ) : null}
-    </div>
-  );
-}
-
-// 単価のカードの「キャンセル規定：…［変更］」から開く。同じ規定だったほかの業務内容も、まとめて変えられる
-function TaskCancelRuleModal({
-  relationshipId,
-  rate,
-  rates,
-  clientRule,
-  onClose,
-  onSaved,
-}: {
-  relationshipId: string;
-  rate: PlacementRate;
-  rates: PlacementRate[];
-  clientRule: CancelRule | null;
-  onClose: () => void;
-  onSaved: () => Promise<void>;
-}) {
-  const [pending, startTransition] = useTransition();
-  const [draft, setDraft] = useState(() => existingTaskCancelRuleDraft(rate, rates, clientRule));
-  const [alsoSiblings, setAlsoSiblings] = useState(true);
-  const [error, setError] = useState<string | null>(null);
-  const currentKey = cancelRuleKey(effectiveCancelRule(rate, clientRule));
-  const rule = cancelRuleFromDraft(draft, rates, clientRule);
-  const changed = rule !== null && cancelRuleKey(rule) !== currentKey;
-  // 今この業務内容と同じ規定のほかの業務内容
-  const siblings = currentKey === "none" ? [] : rates.filter((r) => r.id !== rate.id && cancelRuleKey(effectiveCancelRule(r, clientRule)) === currentKey);
-
-  function save() {
-    if (!rule) return;
-    setError(null);
-    startTransition(async () => {
-      try {
-        const taskNames = [rate.taskName, ...(changed && alsoSiblings ? siblings.map((r) => r.taskName) : [])];
-        await setTaskCancelRulesAction({ companyRelationshipId: relationshipId, taskNames, rule });
-        await onSaved();
-      } catch {
-        setError("保存できませんでした。入力内容を確認してください。");
-      }
-    });
-  }
-
-  return (
-    <div
-      className="fixed inset-0 z-40 flex items-center justify-center bg-black/30 p-4"
-      onClick={(e) => {
-        e.stopPropagation();
-        onClose();
-      }}
-    >
-      <div className="max-h-popup w-full max-w-sm overflow-y-auto rounded-2xl bg-white p-5 shadow-lg" onClick={(e) => e.stopPropagation()}>
-        <div className="mb-1 flex items-center justify-between">
-          <h4 className="font-serif-jp text-base font-bold text-primary">キャンセル規定（{rate.taskName}）</h4>
-          <button type="button" onClick={onClose} aria-label="閉じる" className="text-muted hover:text-primary">
-            ✕
-          </button>
-        </div>
-        <p className="mb-3 text-xs text-muted">依頼主がこの業務内容のオーダーを取り消した時の扱いです。キャンセル料は、請求書の「この月のキャンセル」に金額が入った状態で出ます。</p>
-        <CancelRulePicker draft={draft} onChange={setDraft} sameOptions={sameCancelRuleOptions(rates, clientRule, rate.id)} />
-        {changed && siblings.length > 0 ? (
-          <label className="mt-3 flex items-start gap-2 rounded-lg border border-accent/40 bg-accent/5 p-3 text-xs" data-testid="cancel-rule-also-siblings">
-            <input type="checkbox" checked={alsoSiblings} onChange={(e) => setAlsoSiblings(e.target.checked)} className="mt-0.5" />
-            <span>同じ規定の業務（{siblings.map((r) => r.taskName).join("・")}）もまとめて変える</span>
-          </label>
-        ) : null}
-        {error ? <p className="mt-2 text-xs text-red-600">{error}</p> : null}
-        <button
-          type="button"
-          disabled={pending || !rule}
-          onClick={save}
-          className="mt-4 rounded-lg bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground disabled:opacity-60"
-        >
-          保存
-        </button>
-      </div>
     </div>
   );
 }
