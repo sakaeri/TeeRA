@@ -1,11 +1,11 @@
 import { chromium } from "playwright-core";
 import { execSync } from "node:child_process";
 import { extractMagicLinkFromLog } from "./_lib/magicLinkAuth.mjs";
+import { openCompanyInvoice } from "./_lib/companyStaffInvoice.mjs";
 
-// スタッフの請求書の対象月：
-// ・選んだ月の勤務が無く、前の月の分だけなら「◯月分にする」を出す（押すとその月の請求書へ）
-// ・そのまま出そうとすると確認が出る
-// ・会社は届いた請求書の対象月を変えられる（金額はそのまま・本人に知らせる・後の月の勤務が入っていれば変えられない）
+// 業務委託の請求書の対象月：
+// ・会社が今月を開いても、勤務が先月の分だけなら「◯月分にする」を出す（押すとその月の下書きへ。そのまま依頼すると確認に出る）
+// ・前の仕組みで届いた請求書は、会社が対象月を変えられる（金額はそのまま・本人に知らせる・後の月の勤務が入っていれば変えられない）
 
 function log(label, ok) {
   console.log(`${ok ? "OK  " : "FAIL"} ${label}`);
@@ -89,39 +89,36 @@ try {
     );
     return shiftId;
   };
-  // 勤務は先月だけ（2件）。今月の請求書として作ってしまう
-  addShift(`${month}-05`, 60);
-  addShift(`${month}-12`, 60);
+  // 勤務は先月だけ（2件）
+  const shift05 = addShift(`${month}-05`, 60);
+  const shift12 = addShift(`${month}-12`, 60);
   const d = new Date(Date.now() + 9 * 3600e3);
   const thisMonth = `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, "0")}`;
   const [my, mm] = month.split("-").map(Number);
-  const editor = staff.getByTestId("staff-invoice-editor");
-  await staff.goto(`http://localhost:3000/staff/invoices?month=${thisMonth}&newFor=${companyId}`);
-  await editor.waitFor();
+
+  // --- 会社が作る請求書：今月を開いても先月の分だけなら「◯月分にする」が出る ---
+  const editor = await openCompanyInvoice(admin, thisMonth, staffId);
   const suggest = editor.getByTestId("staff-invoice-suggest-month");
   log("今月の勤務が無く先月の分だけなら「先月分にする」が出る", (await suggest.count()) === 1 && (await suggest.innerText()).includes(`${mm}月分にする`));
+  await admin.getByTestId("company-invoice-request").click();
+  const confirmText = await admin.locator(".fixed").filter({ hasText: "確認を依頼しますか" }).first().innerText();
+  log("そのまま依頼しようとすると「前の月以前の勤務だけ」と確認に出る", confirmText.includes("前の月以前の勤務だけ"));
+  await admin.getByRole("button", { name: "キャンセル" }).click();
+  await admin.screenshot({ path: "/tmp/claude-0/-home-user-TeeRA/080a6f73-edd8-511c-aeae-9c93d46ffc7b/scratchpad/month-suggest-company.png", fullPage: true });
   await suggest.getByRole("link", { name: `${mm}月分にする` }).click();
-  await staff.waitForURL(new RegExp(`month=${month}`));
+  await admin.waitForURL(new RegExp(`month=${month}&contractorInvoice=${staffId}`));
   await editor.waitFor();
-  log("押すと先月分の請求書になり、案内は消える", (await editor.getByTestId("staff-invoice-suggest-month").count()) === 0 && (await editor.locator("li").count()) >= 2);
+  log("押すと先月分の下書きになり、案内は消える（2件入る）", (await editor.getByTestId("staff-invoice-suggest-month").count()) === 0 && (await editor.getByTestId("staff-invoice-line-check").count()) === 2);
+  log("ここまでは請求書は作られない", psql(`select count(*) from "StaffInvoice" where "staffUserId"='${staffId}';`) === "0");
 
-  // 今月分のまま出そうとすると確認が出る（1回目はやめる、2回目はそのまま出す＝間違えた場合）
-  await staff.goto(`http://localhost:3000/staff/invoices?month=${thisMonth}&newFor=${companyId}`);
-  await editor.waitFor();
-  const dialogs = [];
-  staff.once("dialog", (dl) => {
-    dialogs.push(dl.message());
-    dl.dismiss();
-  });
-  await editor.getByRole("button", { name: /提出/ }).last().click();
-  await staff.waitForTimeout(300);
-  log("今月分のまま出そうとすると「今月の勤務はありません」と確認が出る", dialogs[0]?.includes("の勤務はありません") && dialogs[0]?.includes(`${mm}月分`));
-  log("確認でやめると提出されない", psql(`select count(*) from "StaffInvoice" where "staffUserId"='${staffId}' and status='SUBMITTED';`) === "0");
-  staff.on("dialog", (dl) => dl.accept());
-  await editor.getByRole("button", { name: /提出/ }).last().click();
-  await staff.getByText("請求書を提出しました").waitFor();
-  const invoiceId = psql(`select id from "StaffInvoice" where "staffUserId"='${staffId}' and "targetMonth"='${thisMonth}';`);
-  log("そのまま出すと今月分（前月以前の分を含む）で届く", psql(`select "periodRangeLabel" from "StaffInvoice" where id='${invoiceId}';`).includes("前月以前の分を含む"));
+  // --- 前の仕組み（スタッフが作って提出した）で、今月分として届いた請求書 ---
+  const workLines = JSON.stringify([
+    { shiftId: shift05, description: `${month}-05 勤務（キャディ）`, hours: 1, rate: 1200, amount: 1200 },
+    { shiftId: shift12, description: `${month}-12 勤務（キャディ）`, hours: 1, rate: 1200, amount: 1200 },
+  ]);
+  const invoiceId = psql(
+    `insert into "StaffInvoice" (id, "companyId", "staffUserId", "targetMonth", sequence, status, "workLines", expenses, "issuerName", "issuerAddress", "workSubtotal", "expensesTotal", total, "periodRangeLabel", "submittedAt", "updatedAt") values (gen_random_uuid()::text, '${companyId}', '${staffId}', '${thisMonth}', 1, 'SUBMITTED', '${workLines}'::jsonb, '[]'::jsonb, '委託 太郎', '東京都千代田区1-1', 2400, 0, 2400, '${mm}/5〜（前月以前の分を含む）', now(), now()) returning id;`,
+  );
 
   // 会社：対象月を変える
   admin.on("dialog", (dl) => dl.accept());

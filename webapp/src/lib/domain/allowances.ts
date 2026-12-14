@@ -11,7 +11,7 @@ export type AllowanceUsage = "SHIFT" | "INVOICE";
 
 export type AllowanceInput = {
   name: string;
-  // 使う所（SHIFT＝勤務に付ける／INVOICE＝スタッフの請求書で選ぶ）。無ければSHIFT
+  // 使う所（SHIFT＝勤務に付ける／INVOICE＝業務委託の請求書で選ぶ）。無ければSHIFT
   usage?: AllowanceUsage;
   amountType: "FIXED" | "VARIABLE";
   staffAmount: number | null;

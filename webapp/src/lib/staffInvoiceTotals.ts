@@ -1,7 +1,7 @@
 // 業務委託のスタッフの請求書の金額計算（画面でもサーバーでも同じ計算にするため、server-onlyにしない）
 
 // 「その他の項目」1行（項目名・数量・単価。金額＝数量×単価）。数量・単価の無い古い行は「1×金額」として読む。
-// 単価がマイナスの行は「請求から引くもの」（家賃控除など）。allowanceId がある行は、会社が決めた項目（設定＞手当の「スタッフの請求書で選ぶ」）
+// 単価がマイナスの行は「請求から引くもの」（家賃控除など）。allowanceId がある行は、会社が決めた項目（設定＞手当の「業務委託の請求書で選ぶ」）
 export type StaffInvoiceExpense = { label: string; quantity: number; unitPrice: number; amount: number; allowanceId?: string };
 
 const MAX_EXPENSES = 20;

@@ -1,12 +1,13 @@
 import { chromium } from "playwright-core";
 import { execSync } from "node:child_process";
 import { extractMagicLinkFromLog } from "./_lib/magicLinkAuth.mjs";
+import { openCompanyInvoice, requestFromCompanyEditor, issueAsStaff } from "./_lib/companyStaffInvoice.mjs";
 
-// 請求書の取り下げ（スタッフ）：
+// 前の仕組み（スタッフが作って提出した）の請求書の取り下げ（スタッフ）：
 // ・確認待ちの請求書に「この請求書を取り下げる」が出る
-// ・会社がまだ開いていなければ消える（会社の一覧にも出ない）。入っていた勤務は次の請求書に入れられる
+// ・会社がまだ開いていなければ消える（会社の一覧にも出ない）
 // ・会社が開いた後なら「取り下げ」として残り、会社の一覧に「取り下げ」と出る。勤務は未請求に戻る
-// ・承認済みは取り下げられない
+// ・未請求に戻った勤務は、会社が作る請求書に入る。スタッフが発行した請求書は取り下げられない
 
 function log(label, ok) {
   console.log(`${ok ? "OK  " : "FAIL"} ${label}`);
@@ -88,21 +89,27 @@ try {
     psql(
       `insert into "WorkReport" (id, "shiftId", "staffUserId", outcome, "approvalStatus", "computedMinutes", "submittedAt", "createdAt", "updatedAt") values (gen_random_uuid()::text, '${shiftId}', '${staffId}', 'WORKED', '${approved ? "APPROVED" : "PENDING"}', ${minutes}, now(), now(), now());`,
     );
+    return shiftId;
   };
-  addShift("05", 480);
-  addShift("12", 270);
+  const shift05 = addShift("05", 480);
+  const shift12 = addShift("12", 270);
   addShift("20", 300, false); // 未承認は入らない
 
 
 
   admin.on("dialog", (d) => d.accept());
   staff.on("dialog", (d) => d.accept());
+  // 前の仕組み（スタッフが作って提出した）の請求書。新しい仕組みではスタッフは作れないので、提出済みの請求書を直接用意する
+  const workLines = JSON.stringify([
+    { shiftId: shift05, description: `${month}-05 勤務（キャディ）`, hours: 8, rate: 1200, amount: 9600 },
+    { shiftId: shift12, description: `${month}-12 勤務（キャディ）`, hours: 4.5, rate: 1200, amount: 5400 },
+  ]);
   const submitNew = async () => {
-    await staff.goto(`http://localhost:3000/staff/invoices?month=${month}&newFor=${companyId}`);
+    psql(
+      `insert into "StaffInvoice" (id, "companyId", "staffUserId", "targetMonth", sequence, status, "workLines", expenses, "issuerName", "issuerAddress", "workSubtotal", "expensesTotal", total, "submittedAt", "updatedAt") values (gen_random_uuid()::text, '${companyId}', '${staffId}', '${month}', 1, 'SUBMITTED', '${workLines}'::jsonb, '[]'::jsonb, '委託 太郎', '東京都千代田区1-1', 15000, 0, 15000, now(), now());`,
+    );
+    await staff.goto(`http://localhost:3000/staff/invoices?month=${month}&company=${companyId}`);
     await staff.getByTestId("staff-invoice-editor").waitFor();
-    await staff.getByRole("button", { name: "提出する", exact: true }).click();
-    await staff.getByText("請求書を提出しました").waitFor();
-    await staff.waitForTimeout(500);
   };
   const withdrawCurrent = async () => {
     await staff.getByRole("button", { name: "この請求書を取り下げる" }).click();
@@ -120,12 +127,12 @@ try {
   await withdrawCurrent();
   log("会社が開く前なら請求書は消える", psql(`select count(*) from "StaffInvoice" where "staffUserId"='${staffId}';`) === "0");
   await admin.goto(`http://localhost:3000/company/payroll?month=${month}`);
-  log("会社の一覧にも出ない", (await admin.getByTestId("received-staff-invoices").innerText()).includes("まだ届いていません"));
+  await admin.locator("main").waitFor();
+  log("会社の一覧にも出ない（届いた請求書の欄ごと出ない）", (await admin.getByTestId("received-staff-invoices").count()) === 0);
 
   // 2) 出し直して、会社が開いた後に取り下げ → 「取り下げ」で残る
   await submitNew();
   const firstId = psql(`select id from "StaffInvoice" where "staffUserId"='${staffId}' order by "createdAt" desc limit 1;`);
-  log("取り下げた勤務がもう一度入る（2件）", psql(`select jsonb_array_length("workLines") from "StaffInvoice" where id='${firstId}';`) === "2");
   await admin.goto(`http://localhost:3000/company/payroll?month=${month}`);
   await admin.getByTestId("received-staff-invoices").getByRole("button", { name: /委託太郎/ }).click();
   await admin.getByTestId("received-staff-invoice").waitFor();
@@ -137,14 +144,12 @@ try {
   log("会社の一覧に「取り下げ」と出る", (await admin.getByTestId("received-staff-invoices").innerText()).includes("取り下げ"));
   log("スタッフの一覧からは消える", !(await staff.getByTestId("staff-invoice-submitted").innerText()).includes(companyName));
 
-  // 3) 勤務は未請求に戻り、次の請求書に入る。承認済みは取り下げられない
-  await submitNew();
-  const secondId = psql(`select id from "StaffInvoice" where "staffUserId"='${staffId}' and status='SUBMITTED';`);
-  log("取り下げた後の請求書に勤務が入る（2件）", psql(`select jsonb_array_length("workLines") from "StaffInvoice" where id='${secondId}';`) === "2");
-  psql(`update "StaffInvoice" set status='APPROVED' where id='${secondId}';`);
-  await staff.reload();
-  await staff.getByTestId("staff-invoice-editor").waitFor();
-  log("承認済みには「取り下げる」が出ない", (await staff.getByRole("button", { name: "この請求書を取り下げる" }).count()) === 0);
+  // 3) 勤務は未請求に戻り、会社が作る請求書に入る。発行済みは取り下げられない
+  await openCompanyInvoice(admin, month, staffId);
+  log("取り下げた勤務は、会社が作る請求書に入る（2件）", (await admin.getByTestId("staff-invoice-line-check").count()) === 2);
+  await requestFromCompanyEditor(admin);
+  await issueAsStaff(staff, { companyId, month, sequence: 2 });
+  log("スタッフが発行した請求書には「取り下げる」が出ない", (await staff.getByRole("button", { name: "この請求書を取り下げる" }).count()) === 0);
 
   console.log(process.exitCode ? "STAFF INVOICE WITHDRAW SMOKE TEST FAILED" : "STAFF INVOICE WITHDRAW SMOKE TEST PASSED");
 } catch (e) {

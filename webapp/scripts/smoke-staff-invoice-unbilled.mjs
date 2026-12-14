@@ -1,12 +1,13 @@
 import { chromium } from "playwright-core";
 import { execSync } from "node:child_process";
 import { extractMagicLinkFromLog } from "./_lib/magicLinkAuth.mjs";
+import { openCompanyInvoice, requestFromCompanyEditor, issueAsStaff } from "./_lib/companyStaffInvoice.mjs";
 
-// スタッフの請求書は「請求に使ったかどうか」で判断する：
-// ・前の月に請求し忘れた承認済みの勤務も、次の請求書に自動で入る（「前月以前の分を含む」）
-// ・✅を外して途中の日までにして出し（対象期間は✅を付けた最後の日まで）、残りは「次の請求書を作る」で2枚目に（週払い）
+// 業務委託の請求書（会社が下書き → スタッフが発行）は「請求に使ったかどうか」で判断する：
+// ・前の月に請求し忘れた承認済みの勤務は、別の枠に出て✅で入れられる（「前月以前の分を含む」）
+// ・✅を外して途中の日までにして依頼し（対象期間は✅を付けた最後の日まで）、残りはもう一度開くと2枚目に（週払い）
 // ・一度請求に使った勤務は、ほかの請求書（前の月の分を後から作っても）に入らない
-// ・同じ人・同じ月の請求書は、何枚届いても開くのは1回分
+// ・同じ人・同じ月の請求書は、何枚依頼してもTeeは1回分
 
 function log(label, ok) {
   console.log(`${ok ? "OK  " : "FAIL"} ${label}`);
@@ -101,13 +102,11 @@ try {
   addShift(`${month}-12`, 60);
   const late = addShift(`${month}-20`, 60);
 
-  // --- 1枚目：前の月の分も自動で入る。12日までの分だけにして提出 ---
-  await staff.goto(`http://localhost:3000/staff/invoices?month=${month}&newFor=${companyId}`);
-  const editor = staff.getByTestId("staff-invoice-editor");
-  await editor.waitFor();
+  // --- 1枚目（会社が下書き）：前の月の分は別の枠に出る。12日までの分だけにして確認を依頼 → スタッフが発行 ---
+  const editor = await openCompanyInvoice(admin, month, staffId);
   const earlierBox = editor.getByTestId("staff-invoice-earlier-box");
   log("前の月に請求し忘れた勤務は、別の枠「前の月以前で、まだ請求していない勤務が1件あります」に出る", (await earlierBox.count()) === 1 && (await earlierBox.innerText()).includes("まだ請求していない勤務が1件あります"));
-  log("「この日までの分だけにする」の欄は無い", (await staff.getByTestId("staff-invoice-until").count()) === 0);
+  log("「この日までの分だけにする」の欄は無い", (await admin.getByTestId("staff-invoice-until").count()) === 0);
   const checks = editor.getByTestId("staff-invoice-line-check");
   const earlierCheck = earlierBox.getByTestId("staff-invoice-line-check");
   log("その月の勤務（3件）は最初から✅、前の月の分は最初は✅なし", (await checks.count()) === 4 && (await checks.nth(1).isChecked()) && (await checks.nth(3).isChecked()) && !(await earlierCheck.isChecked()));
@@ -121,53 +120,38 @@ try {
   log("勤務の行を押すと✅が付く", await earlierCheck.isChecked());
   await earlierBox.getByTestId("staff-invoice-line-row").first().click({ position: { x: 120, y: 10 } });
   log("もう一度押すと✅が外れる", !(await earlierCheck.isChecked()));
-  await staff.screenshot({ path: "/tmp/claude-0/-home-user-TeeRA/080a6f73-edd8-511c-aeae-9c93d46ffc7b/scratchpad/invoice-earlier-box.png" });
+  await admin.screenshot({ path: "/tmp/claude-0/-home-user-TeeRA/080a6f73-edd8-511c-aeae-9c93d46ffc7b/scratchpad/invoice-earlier-box.png" });
   // 20日は✅を押して外す（未請求のまま残る）
   await checks.last().click();
   log("20日の✅を外せる", !(await checks.last().isChecked()));
-  staff.on("dialog", (d) => d.accept());
-  await editor.getByRole("button", { name: /提出/ }).last().click();
-  await staff.getByText("請求書を提出しました").waitFor();
-  const first = psql(`select "workLines"::text||'|'||jsonb_array_length("workLines") from "StaffInvoice" where "staffUserId"='${staffId}' and sequence=1;`).split("|");
-  log("✅を外した前の月の分と20日は入らず、2件で提出される", first[1] === "2" && !first[0].includes(forgotten) && !first[0].includes(late));
+  await requestFromCompanyEditor(admin);
+  log("1枚目の確認を依頼すると1Tee使う", psql(`select "teeBalance" from "Company" where id='${companyId}';`) === "4");
+  await issueAsStaff(staff, { companyId, month, sequence: 1 });
+  const first = psql(`select "workLines"::text||'|'||jsonb_array_length("workLines")||'|'||status from "StaffInvoice" where "staffUserId"='${staffId}' and sequence=1;`).split("|");
+  log("✅を外した前の月の分と20日は入らず、2件で発行される", first[1] === "2" && first[2] === "APPROVED" && !first[0].includes(forgotten) && !first[0].includes(late));
   const firstRange = psql(`select "periodRangeLabel" from "StaffInvoice" where "staffUserId"='${staffId}' and sequence=1;`);
   log("対象期間は✅を付けた最後の勤務の日（12日）まで", firstRange.endsWith(`〜${mm}/12`));
 
-  // --- 2枚目：残りの勤務だけ ---
-  await staff.goto(`http://localhost:3000/staff/invoices?month=${month}&company=${companyId}&seq=1`);
-  await staff.getByTestId("staff-invoice-next").click();
-  await editor.waitFor();
+  // --- 2枚目：同じ人をもう一度開くと、残りの勤務だけの下書きになる（週払い） ---
+  await openCompanyInvoice(admin, month, staffId);
   const secondText = await editor.innerText();
-  log("「次の請求書を作る」で2枚目になり、残り（20日と、✅を外した前の月の分）だけが出る", secondText.includes(`${mm}/20`) && !secondText.includes(`${mm}/5 `) && (await editor.getByTestId("staff-invoice-line-check").count()) === 2);
+  log(
+    "発行済みの人をもう一度開くと2枚目になり、残り（20日と、✅を外した前の月の分）だけが出る",
+    (await admin.locator("main").innerText()).includes("2枚目") && secondText.includes(`${mm}/20`) && !secondText.includes(`${mm}/5 `) && (await editor.getByTestId("staff-invoice-line-check").count()) === 2,
+  );
   // 前の月の分は2枚目でもまた「どうしますか」の枠に出る。今回は入れる
   await editor.getByTestId("staff-invoice-earlier-box").getByRole("button", { name: "全部入れる" }).click();
-  await editor.getByRole("button", { name: /提出/ }).last().click();
-  await staff.getByText("請求書を提出しました").waitFor();
+  await requestFromCompanyEditor(admin);
+  log("同じ人・同じ月の2枚目はTeeを使わない", psql(`select "teeBalance" from "Company" where id='${companyId}';`) === "4");
+  await issueAsStaff(staff, { companyId, month, sequence: 2 });
   const second = psql(`select "workLines"::text||'|'||"periodRangeLabel" from "StaffInvoice" where "staffUserId"='${staffId}' and sequence=2;`);
   log("2枚目には1枚目の勤務が入らず、前の月の分を含むと残る", second.includes(late) && second.includes(forgotten) && second.includes("前月以前の分を含む"));
 
   // --- 前の月の請求書を後から作っても、もう使った勤務は入らない ---
-  await staff.goto(`http://localhost:3000/staff/invoices?month=${earlierMonth}&newFor=${companyId}`);
-  await editor.waitFor();
+  await openCompanyInvoice(admin, earlierMonth, staffId);
   log("前の月の請求書を後から作っても、請求済みの勤務は入らない", (await editor.innerText()).includes("まだ請求していない承認済みの勤務はありません"));
 
-  // --- 会社：同じ人・同じ月の請求書は、何枚届いても開くのは1回分 ---
-  admin.on("dialog", (d) => d.accept());
-  await admin.goto(`http://localhost:3000/company/payroll?month=${month}`);
-  const list = admin.getByTestId("received-staff-invoices");
-  await list.waitFor();
-  log("届いた請求書の一覧に2枚目と対象期間が出る", (await list.innerText()).includes("（2枚目）") && (await list.innerText()).includes("前月以前の分を含む"));
-  await list.getByRole("button", { name: /委託太郎/ }).filter({ hasNotText: "2枚目" }).click();
-  await admin.waitForURL(/staffInvoice=/);
-  const afterFirst = Number(psql(`select "teeBalance" from "Company" where id='${companyId}';`));
-  await admin.goto(`http://localhost:3000/company/payroll?month=${month}`);
-  await admin.getByTestId("received-staff-invoices").getByRole("button", { name: /2枚目/ }).click();
-  await admin.waitForURL(/staffInvoice=/);
-  const afterSecond = Number(psql(`select "teeBalance" from "Company" where id='${companyId}';`));
-  log("1枚目を開くと1Tee、同じ月の2枚目は無料", afterFirst === 4 && afterSecond === 4);
-
-  // 2枚とも承認すると、発行履歴に同じ名前が2行並ぶので、どの期間の分かを添える
-  psql(`update "StaffInvoice" set status='APPROVED', "reviewedAt"=now() where "staffUserId"='${staffId}';`);
+  // 2枚とも発行されると、発行履歴に同じ名前が2行並ぶので、どの期間の分かを添える
   await admin.goto(`http://localhost:3000/company/payroll?month=${month}`);
   const ranges = await admin.getByTestId("invoice-work-range").allInnerTexts();
   log("同じ人の請求書が2枚ある時は、名前の横に期間が出る（2行とも）", ranges.length === 2 && ranges.every((r) => /\d+\/\d+/.test(r)) && ranges[0] !== ranges[1]);
