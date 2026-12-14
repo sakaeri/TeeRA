@@ -104,7 +104,7 @@ export type SalarySlipPdfData = {
   paymentDay: string | null;
   note: string | null;
   isContractor: boolean;
-  lines: { description: string; hours: number; rate: number; amount: number; unit?: string | null }[];
+  lines: { description: string; hours: number; rate: number; amount: number; unit?: string | null; mixedRate?: boolean }[];
   deductions: DeductionItem[];
   paidLeaveDaysUsed: number;
   paidLeaveDailyRate: number;
@@ -172,7 +172,7 @@ export function SalarySlipDocument({ data }: { data: SalarySlipPdfData }) {
             <View key={i} style={styles.tableRow}>
               <Text style={styles.tableColDescription}>{l.description}</Text>
               <Text style={styles.tableColQty}>{isFixedAmountRow(l) ? "" : formatQuantity(l.hours, l.unit)}</Text>
-              <Text style={styles.tableColRate}>{isFixedAmountRow(l) ? "" : `${l.rate.toLocaleString()}円`}</Text>
+              <Text style={styles.tableColRate}>{isFixedAmountRow(l) || l.mixedRate ? "" : `${l.rate.toLocaleString()}円`}</Text>
               <Text style={styles.tableColAmount}>{l.amount.toLocaleString()}円</Text>
             </View>
           ))}

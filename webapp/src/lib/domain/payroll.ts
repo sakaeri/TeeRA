@@ -130,7 +130,8 @@ export async function resolveWorkplaceNamesByShiftId(shiftIds: string[]): Promis
 }
 
 // unit：勤務の行は時給なら HOUR（時間）、日給なら DAY（日）。手で足した行は単位なし
-export type SalarySlipPdfLine = { description: string; hours: number; rate: number; amount: number; unit?: "HOUR" | "DAY" | "COUNT" | null };
+// mixedRate：同じ名前の手当で金額が日によって違う時（チップなど）。1行にまとめ、単価は出さずに回数と合計だけ載せる
+export type SalarySlipPdfLine = { description: string; hours: number; rate: number; amount: number; unit?: "HOUR" | "DAY" | "COUNT" | null; mixedRate?: boolean };
 
 // PDFの行の目印（▲▼で並べ替えた順を覚えておくため）。同じ内容・単価の行は1つにまとまるので、内容と単価で見分ける
 export function salarySlipPdfLineKey(l: { description: string; rate: number }) {
@@ -224,6 +225,7 @@ export function buildSalarySlipPdfGroups<T extends SalarySlipLineInput>(
       add(fresh, line);
     }
   }
+  // 手当は名前でまとめる（チップのように日によって金額が違っても1行。その時は単価を出さず回数と合計）
   const groupedAllowances = new Map<string, SalarySlipPdfLine>();
   for (const line of allowanceLines) {
     const name = line.description.replace(/^\d{4}-\d{2}-\d{2} /, "");
@@ -231,12 +233,16 @@ export function buildSalarySlipPdfGroups<T extends SalarySlipLineInput>(
       add({ description: line.description, hours: line.hours, rate: line.rate, amount: line.amount, unit: "COUNT" }, line);
       continue;
     }
-    const key = `${name}__${line.rate}`;
+    const key = `${line.kind}__${name}`;
     const existing = groupedAllowances.get(key);
     if (existing) {
       members.get(existing)!.push(line);
       existing.hours += line.hours;
       existing.amount += line.amount;
+      if (existing.rate !== line.rate) {
+        existing.mixedRate = true;
+        existing.rate = 0;
+      }
     } else {
       const fresh: SalarySlipPdfLine = { description: name, hours: line.hours, rate: line.rate, amount: line.amount, unit: "COUNT" };
       groupedAllowances.set(key, fresh);
@@ -738,6 +744,9 @@ export async function regenerateShiftLines(params: { companyId: string; staffUse
       : 0;
 
   await prisma.$transaction(async (tx) => {
+    // 同じ明細の作り直しが同時に走ると（画面を開くのと再読み込みが重なった時など）、
+    // 消してから作り直す手当の行が二重にできてしまう。明細ごとに1つずつ順番に作り直す
+    await tx.$queryRaw`SELECT id FROM "SalarySlip" WHERE id = ${slip.id} FOR UPDATE`;
     // 雇用契約が無いスタッフは自動計上できない。
     if (!hasContract) {
       await tx.salarySlipLine.deleteMany({ where: { salarySlipId: slip.id, kind: { in: ["SHIFT", "ALLOWANCE", "CANCEL_PAY", "OVERTIME"] } } });

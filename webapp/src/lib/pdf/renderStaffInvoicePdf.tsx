@@ -34,6 +34,7 @@ export async function renderStaffInvoicePdf(invoice: StaffInvoice & { company: {
           amount: l.amount,
           isDaily: l.description.endsWith("（日給）"),
           unit: l.unit ?? null,
+          mixedRate: l.mixedRate ?? false,
         })),
         expenses: sanitizeExpenses(invoice.expenses),
         workSubtotal: invoice.workSubtotal,

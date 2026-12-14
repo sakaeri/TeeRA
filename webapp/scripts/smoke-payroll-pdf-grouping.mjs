@@ -285,6 +285,7 @@ try {
       `select string_agg(d->>'label', ',') from "SalarySlip" s, jsonb_array_elements(s.deductions) d where s."staffUserId"='${contractorId}';`,
     );
     log("業務委託の初めての明細は、控除が「源泉所得税」だけ", deductionLabels === "源泉所得税");
+    log("業務委託の支払明細には、有給の記録が無ければ有給休暇の欄が出ない", (await admin.locator("h2", { hasText: "有給休暇" }).count()) === 0);
     const contractorSlipId = psql(`select id from "SalarySlip" where "staffUserId"='${contractorId}';`);
     const ctext = await pdfText(`http://localhost:3000/api/salary-slips/${contractorSlipId}/pdf`);
     log(
