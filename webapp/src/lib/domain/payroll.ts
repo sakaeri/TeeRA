@@ -101,8 +101,10 @@ export async function salarySlipRange(slip: { companyId: string; staffUserId: st
     lastDay: ymd(last),
     monthLastDay: ymd(lastDay),
     label: whole ? period.rangeLabel : `${md(labelStart)}〜${md(last)}`,
-    // 一覧などに出す短い期間（1か月分のままなら null）
+    // PDF・請求書に書く実際の期間（1か月分のままなら null）
     partLabel: whole ? null : `${md(labelStart)}〜${md(last)}`,
+    // 画面に出す「〜12/7」（始まりは前の月の残りを入れることもあるので書かない）
+    untilLabel: `〜${md(last)}`,
   };
 }
 
@@ -1580,7 +1582,7 @@ export async function salarySlipPartLabels(slips: { id: string; companyId: strin
   for (const s of slips) {
     const range = await salarySlipRange(s);
     if (s.sequence === 1 && !range.partLabel && counts.get(`${s.staffUserId}|${s.targetMonth}`) === 1) continue;
-    out.set(s.id, `${s.sequence > 1 ? `（${s.sequence}枚目）` : ""}${range.partLabel ?? ""}`);
+    out.set(s.id, `${s.sequence > 1 ? `（${s.sequence}枚目）` : ""}${range.untilLabel}`);
   }
   return out;
 }

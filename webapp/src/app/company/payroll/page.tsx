@@ -193,7 +193,8 @@ export default async function PayrollPage({
         firstDay: range.firstDay,
         lastDay: range.lastDay,
         monthLastDay: range.monthLastDay,
-        label: range.partLabel ?? range.label,
+        // 1か月分のまま：締め日が末日でない会社だけ「対象期間：11/21〜12/20」、途中までにした時は「〜12/7までの分」
+        label: range.partLabel !== null || slip.sequence > 1 ? `${range.untilLabel}までの分` : range.label ? `対象期間：${range.label}` : null,
         partial: range.partLabel !== null || slip.sequence > 1,
         editable: slip.status === "DRAFT" && isLatest,
         canCreateNext: slip.status !== "DRAFT" && isLatest && range.lastDay < range.monthLastDay,
