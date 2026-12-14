@@ -2,6 +2,7 @@ import "server-only";
 import { prisma } from "@/lib/prisma";
 import { promoImageColumns } from "@/lib/promoImages";
 import { countPointEligibleApprovedReports } from "@/lib/domain/workReports";
+import { STAFF_RANKS, staffRankIndexForCount } from "@/lib/staffRanks";
 
 export async function listPromoItems(companyId: string) {
   return prisma.promoItem.findMany({ where: { companyId }, orderBy: PROMO_ORDER });
@@ -99,24 +100,15 @@ export async function getStaffPointsBalance(staffUserId: string) {
   return latest?.balanceAfter ?? 0;
 }
 
-// TeeRAメンバーのランク（ブロンズ/シルバー/ゴールド）— 承認済み業務報告の
-// 累計件数のみで決まる。thresholdはそのランクの終わり（=次のランクの開始）。
-const RANKS = [
-  { name: "ブロンズ", rate: 1, start: 0, threshold: 300 },
-  { name: "シルバー", rate: 2, start: 300, threshold: 600 },
-  { name: "ゴールド", rate: 3, start: 600, threshold: null as number | null },
-] as const;
-
-// Tier progress toward the NEXT accrual rate (1pt for the 1st-300th approved
-// WORKED report, 2pt for 301st-600th, 3pt for 601st+ — permission-rules-memo
-// item ④). This tracks report count, not point balance.
+// Tier progress toward the NEXT accrual rate (ranks and points per report are
+// defined in @/lib/staffRanks). This tracks report count, not point balance.
 export async function getStaffTierProgress(staffUserId: string) {
   // 会社が代わりに入力した報告（ポイントが付かない分）は数えない
   const approvedCount = await countPointEligibleApprovedReports(prisma, staffUserId);
 
-  const rankIndex = approvedCount < 300 ? 0 : approvedCount < 600 ? 1 : 2;
-  const rank = RANKS[rankIndex];
-  const nextRank = RANKS[rankIndex + 1] ?? null;
+  const rankIndex = staffRankIndexForCount(approvedCount);
+  const rank = STAFF_RANKS[rankIndex];
+  const nextRank = STAFF_RANKS[rankIndex + 1] ?? null;
 
   return {
     approvedCount,

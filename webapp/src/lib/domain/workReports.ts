@@ -6,6 +6,7 @@ import { clockSource } from "@/lib/clockSource";
 import { timeRangesOverlap, releaseHeldShiftsOnReassign } from "@/lib/domain/shifts";
 import { evaluateCancellation, findCancelRule } from "@/lib/domain/cancellation";
 import type { Prisma } from "@/generated/prisma/client";
+import { pointsForApprovedReport } from "@/lib/staffRanks";
 
 type Tx = Prisma.TransactionClient;
 
@@ -530,8 +531,8 @@ export async function countUnsubmittedReports(staffUserId: string, companyIds: s
 }
 
 // Tiered staff points accrual on APPROVAL (not submission) — see
-// 開発指示書/permission-rules-memo.md ④: 1pt for the 1st-300th cumulative
-// approved report, 2pt for 301st-600th, 3pt for 601st+. Shared between
+// 開発指示書/permission-rules-memo.md ④. Points per report follow the rank
+// table in @/lib/staffRanks (1pt / 2pt / 3pt by cumulative count). Shared between
 // approveWorkReport and confirmCorrectedWorkReport (both are "this report
 // is now finalized as APPROVED" events).
 // ポイントの対象になる承認済みの報告の件数（ランクと1件あたりのポイントを決める）。
@@ -562,7 +563,7 @@ async function awardApprovalPoints(tx: Tx, report: { id: string; staffUserId: st
 
   const priorApprovedCount = await countPointEligibleApprovedReports(tx, report.staffUserId, report.id);
   const cumulativeIndex = priorApprovedCount + 1;
-  const points = cumulativeIndex <= 300 ? 1 : cumulativeIndex <= 600 ? 2 : 3;
+  const points = pointsForApprovedReport(cumulativeIndex);
 
   const account = await tx.staffPointsLedgerEntry.findFirst({
     where: { staffUserId: report.staffUserId },
