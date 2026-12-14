@@ -1412,6 +1412,8 @@ model SalarySlip {
   // しまう（isManuallyEditedは既存行の上書き防止であって、削除済みの
   // shiftIdを覚えておく仕組みではなかったため）。
   excludedShiftIds     Json             @default("[]")
+  // 前の月までに明細に入っていなかった勤務（発行した後に承認した勤務など）を、この明細に入れたもの（shiftId）
+  includedShiftIds     Json             @default("[]")
   // ✕で外した自動の項目（手当・残業・月給・勤務から入る控除）。作り直しても戻らないように覚えておく
   excludedLineKeys     Json             @default("[]")
   // ✕で消した控除（手で入れたもの）。何を消したか分かるように残して、控除欄の下から戻せる

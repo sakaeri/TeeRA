@@ -28,6 +28,8 @@ import {
   reopenSalarySlipAction,
   renameUnresolvedTaskNamesAction,
   restoreExcludedSalaryShiftAction,
+  includeMissedEarlierShiftsAction,
+  dismissMissedEarlierShiftAction,
   restoreExcludedLineKeyAction,
   excludeAutoDeductionAction,
   setSalarySlipLineOrderAction,
@@ -97,7 +99,9 @@ export function SalarySlipEditor({
     // 雇用契約まわりで勤務が入らない理由（同意待ち・契約がない・開始日より前）
     contractNotice?: SalaryContractNotice | null;
     // ×で外した勤務（「明細に戻す」で戻せる）
-    excludedShifts?: { shiftId: string; date: string; taskName: string | null; workplace: string | null; cancelled?: boolean }[];
+    excludedShifts?: { shiftId: string; date: string; taskName: string | null; workplace: string | null; cancelled?: boolean; earlier?: boolean }[];
+    // 前の月までに明細に入っていない承認済みの勤務（入れる／❌）
+    missedShifts?: { shiftId: string; date: string; description: string; amount: number }[];
     // ✕で外した手当・残業・月給・勤務から入る控除
     excludedLines?: { key: string; label: string; kind: "line" | "deduction" }[];
     // PDFに載る行と、その並び順（▲▼で変える）
@@ -281,6 +285,7 @@ export function SalarySlipEditor({
       ) : null}
       {slip.contractNotice ? <ContractNotice notice={slip.contractNotice} staffName={staffName} staffUserId={staffUserId} /> : null}
       {slip.unresolved.length > 0 ? <UnresolvedWarning salarySlipId={slip.id} staffUserId={staffUserId} unresolved={slip.unresolved} /> : null}
+      {isEditable && slip.missedShifts && slip.missedShifts.length > 0 ? <MissedEarlierShifts salarySlipId={slip.id} items={slip.missedShifts} /> : null}
 
       <section className="rounded-2xl border border-border bg-white/60 p-6">
         <div className="mb-3 flex items-center justify-between">
@@ -1297,12 +1302,64 @@ function ExcludedLines({ salarySlipId, items }: { salarySlipId: string; items: {
   );
 }
 
+// 前の月までに明細に入っていない承認済みの勤務（明細を発行した後に承認した勤務など）。
+// 「入れる」でこの明細に入り、「❌」で払わない（この月の「✕で外した勤務」に残り、翌月からは出ない）
+function MissedEarlierShifts({ salarySlipId, items }: { salarySlipId: string; items: { shiftId: string; date: string; description: string; amount: number }[] }) {
+  const [pending, startTransition] = useTransition();
+  const md = (d: string) => `${Number(d.slice(5, 7))}/${Number(d.slice(8, 10))}`;
+  return (
+    <section className="rounded-2xl bg-amber-50 px-4 py-3 text-sm text-amber-900" data-testid="missed-shifts">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <p className="font-semibold">前の月までの、明細に入っていない勤務（{items.length}件）</p>
+        {items.length > 1 ? (
+          <button
+            type="button"
+            disabled={pending}
+            onClick={() => startTransition(() => includeMissedEarlierShiftsAction(salarySlipId, items.map((m) => m.shiftId)))}
+            className="rounded-lg border border-amber-400 bg-white px-3 py-1 text-xs font-semibold disabled:opacity-60"
+          >
+            まとめて入れる
+          </button>
+        ) : null}
+      </div>
+      <p className="mt-1 text-xs">明細を出した後に承認した勤務などです。この明細に入れるか、払わないものは❌にしてください。</p>
+      <ul className="mt-2 flex flex-col divide-y divide-amber-200">
+        {items.map((m) => (
+          <li key={m.shiftId} className="flex items-center gap-2 py-1.5" data-testid="missed-shift-row">
+            <span className="min-w-0 flex-1">
+              {md(m.date)}　{m.description.slice(11)}
+              <span className="ml-1 text-xs">{m.amount.toLocaleString()}円</span>
+            </span>
+            <button
+              type="button"
+              disabled={pending}
+              onClick={() => startTransition(() => includeMissedEarlierShiftsAction(salarySlipId, [m.shiftId]))}
+              className="shrink-0 rounded-md bg-primary px-2.5 py-1 text-xs font-semibold text-primary-foreground disabled:opacity-60"
+            >
+              入れる
+            </button>
+            <button
+              type="button"
+              disabled={pending}
+              aria-label={`${md(m.date)}の勤務を入れない`}
+              onClick={() => startTransition(() => dismissMissedEarlierShiftAction(salarySlipId, m.shiftId))}
+              className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-amber-800/70 hover:bg-amber-100 disabled:opacity-60"
+            >
+              ❌
+            </button>
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
 function ExcludedShifts({
   salarySlipId,
   items,
 }: {
   salarySlipId: string;
-  items: { shiftId: string; date: string; taskName: string | null; workplace: string | null; cancelled?: boolean }[];
+  items: { shiftId: string; date: string; taskName: string | null; workplace: string | null; cancelled?: boolean; earlier?: boolean }[];
 }) {
   const [open, setOpen] = useState(false);
   const [pending, startTransition] = useTransition();
@@ -1318,6 +1375,7 @@ function ExcludedShifts({
               <span className="min-w-0">
                 {Number(m.date.slice(5, 7))}/{Number(m.date.slice(8, 10))}　{[m.workplace, m.taskName].filter(Boolean).join("・")}
                 {m.cancelled ? <span className="ml-1 text-muted">（キャンセル）払わないことにした</span> : null}
+                {m.earlier ? <span className="ml-1 text-muted">（前の月の勤務）</span> : null}
               </span>
               <button
                 type="button"
@@ -1325,7 +1383,7 @@ function ExcludedShifts({
                 onClick={() => startTransition(() => restoreExcludedSalaryShiftAction(salarySlipId, m.shiftId))}
                 className="shrink-0 rounded-md border border-primary/40 px-2 py-0.5 font-semibold text-primary disabled:opacity-60"
               >
-                {m.cancelled ? "戻す" : "明細に戻す"}
+                {m.cancelled || m.earlier ? "戻す" : "明細に戻す"}
               </button>
             </li>
           ))}

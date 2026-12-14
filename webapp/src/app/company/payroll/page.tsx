@@ -2,7 +2,7 @@ import { requireCompanyAdminOrEditor } from "@/lib/auth/session";
 import { closingDayLabel } from "@/lib/closingPeriod";
 import { canManageAny, isCompanyScopeAdmin, isLeaderOnly } from "@/lib/auth/permissions";
 import { listStaff } from "@/lib/domain/roster";
-import { type SalaryContractNotice, payrollPeriod, getEmploymentType, getOrCreateSalarySlip, salaryContractNotice, listExcludedSalaryShifts, excludedLineItems, listPayrollCancellations, getTotals, listSalarySlipsForCompany, resolveWorkplaceNamesByShiftId, workLineLabel, buildSalarySlipPdfGroups, salarySlipPdfLineKey } from "@/lib/domain/payroll";
+import { type SalaryContractNotice, payrollPeriod, getEmploymentType, getOrCreateSalarySlip, salaryContractNotice, listExcludedSalaryShifts, excludedLineItems, listPayrollCancellations, listMissedEarlierShifts, getTotals, listSalarySlipsForCompany, resolveWorkplaceNamesByShiftId, workLineLabel, buildSalarySlipPdfGroups, salarySlipPdfLineKey } from "@/lib/domain/payroll";
 import { pdfQuotaRemaining } from "@/lib/domain/plans";
 import { prisma } from "@/lib/prisma";
 import { SalarySlipEditor } from "@/components/company/SalarySlipEditor";
@@ -120,7 +120,9 @@ export default async function PayrollPage({
     }[];
     invoicedShiftCount: number;
     contractNotice: SalaryContractNotice | null;
-    excludedShifts: Awaited<ReturnType<typeof listExcludedSalaryShifts>>;
+    excludedShifts: (Awaited<ReturnType<typeof listExcludedSalaryShifts>>[number] & { earlier?: boolean })[];
+    // 前の月までに明細に入っていない承認済みの勤務（入れる／❌）
+    missedShifts: Awaited<ReturnType<typeof listMissedEarlierShifts>>;
     excludedLines: ReturnType<typeof excludedLineItems>;
     monthCancellations: Awaited<ReturnType<typeof listPayrollCancellations>>;
     // 業務委託の人：支払明細の内容でスタッフに確認してもらい、請求書にする（雇用の人は null）
@@ -237,7 +239,14 @@ export default async function PayrollPage({
       unresolved: slip.unresolved,
       invoicedShiftCount: slip.invoicedCount,
       contractNotice: slip.status === "DRAFT" ? await salaryContractNotice({ companyId: slip.companyId, staffUserId: slip.staffUserId, targetMonth: slip.targetMonth }) : null,
-      excludedShifts: slip.status === "DRAFT" ? await listExcludedSalaryShifts(slip.id) : [],
+      excludedShifts:
+        slip.status === "DRAFT"
+          ? await (async () => {
+              const periodStart = (await payrollPeriod(slip.companyId, slip.targetMonth)).start.toISOString().slice(0, 10);
+              return (await listExcludedSalaryShifts(slip.id)).map((x) => ({ ...x, earlier: x.date < periodStart }));
+            })()
+          : [],
+      missedShifts: slip.status === "DRAFT" ? await listMissedEarlierShifts(slip) : [],
       excludedLines: slip.status === "DRAFT" ? excludedLineItems(slip.excludedLineKeys) : [],
       // この月のキャンセル（まだキャンセル補償を明細に入れていないもの）
       monthCancellations:
@@ -275,6 +284,14 @@ export default async function PayrollPage({
   // スタッフが請求書として発行した支払明細は、請求書の方を発行履歴に出す
   const draftSlips = slipsThisMonth.filter((s) => s.status === "DRAFT" || s.status === "REQUESTED");
   const issuedSlips = slipsThisMonth.filter((s) => s.status === "ISSUED");
+  // 前の月までの入れ忘れがあるスタッフ（下書き中の一覧に「入れ忘れあり」と出す）
+  const missedStaffIds = new Set(
+    (
+      await Promise.all(
+        draftSlips.filter((s) => s.status === "DRAFT").map(async (s) => ((await listMissedEarlierShifts(s)).length > 0 ? s.staffUserId : null)),
+      )
+    ).filter((id): id is string => id !== null),
+  );
   // ＋新しく作成の選択肢は、この月にまだ何も無いスタッフだけに絞る
   // （既にある人は下書き中/発行履歴の行から直接開けるため）。
   const staffWithRecordIds = new Set(slipsThisMonth.map((s) => s.staffUserId));
@@ -425,6 +442,11 @@ export default async function PayrollPage({
                         <span className="shrink-0 whitespace-nowrap rounded-full bg-red-100 px-2 py-0.5 text-[11px] text-red-800">直してほしい</span>
                       ) : slip.issues.length > 0 ? (
                         <span className="shrink-0 whitespace-nowrap rounded-full bg-accent/20 px-2 py-0.5 text-[11px] text-accent">修正中</span>
+                      ) : null}
+                      {missedStaffIds.has(slip.staffUserId) ? (
+                        <span className="shrink-0 whitespace-nowrap rounded-full bg-amber-100 px-2 py-0.5 text-[11px] text-amber-900" data-testid="missed-shifts-chip">
+                          入れ忘れあり
+                        </span>
                       ) : null}
                       {invoicedStaffIds.has(slip.staffUserId) ? (
                         <span className="shrink-0 whitespace-nowrap rounded-full bg-emerald-100 px-2 py-0.5 text-[11px] text-emerald-800">

@@ -125,7 +125,7 @@ try {
   const slipId = psql(`select id from "SalarySlip" where "companyId"='${companyId}' and "staffUserId"='${payrollStaffUserId}';`);
 
   // --- SHIFT行を削除して、ページを開き直しても消えたままか ---
-  await admin.locator("table").getByRole("button", { name: "✕", exact: true }).first().click();
+  await admin.locator("table").getByRole("button", { name: /を消す$/ }).first().click();
   await admin.waitForTimeout(500);
   let body = await admin.locator("body").innerText();
   log("削除直後は明細から消える", !body.includes("レジ業務") && !/1,?300円/.test(body));

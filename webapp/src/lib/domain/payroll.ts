@@ -456,6 +456,8 @@ export async function computeApprovedWorkLines(params: {
   includeCancelPay?: boolean;
   // キャンセル補償の行だけ外す勤務（スタッフの請求書に入れたキャンセル補償）。勤務の行とは別に数える
   excludedCancelPayShiftIds?: Set<string>;
+  // 期間の外でも入れる勤務（前の月までに明細に入っていなかった勤務を、この明細に入れたもの）
+  extraShiftIds?: string[];
 }): Promise<{ lines: ComputedWorkLine[]; unresolved: UnresolvedSalaryShift[]; hasContract: boolean; deductionUses: { allowanceId: string; name: string; amount: number }[] }> {
   const { start, end } = params.range ?? (await payrollPeriod(params.companyId, params.targetMonth));
   const reports = await prisma.workReport.findMany({
@@ -463,7 +465,9 @@ export async function computeApprovedWorkLines(params: {
       staffUserId: params.staffUserId,
       outcome: "WORKED",
       approvalStatus: "APPROVED",
-      shift: { companyId: params.companyId, date: { gte: start, lt: end } },
+      ...(params.extraShiftIds && params.extraShiftIds.length > 0
+        ? { OR: [{ shift: { companyId: params.companyId, date: { gte: start, lt: end } } }, { shiftId: { in: params.extraShiftIds }, shift: { companyId: params.companyId } }] }
+        : { shift: { companyId: params.companyId, date: { gte: start, lt: end } } }),
     },
     include: {
       shift: {
@@ -718,6 +722,7 @@ export async function regenerateShiftLines(params: { companyId: string; staffUse
     excludedShiftIds: new Set([...manuallyExcludedShiftIds, ...invoiced.work]),
     excludedCancelPayShiftIds: invoiced.cancelPay,
     includeCancelPay: true,
+    extraShiftIds: stringList(slip.includedShiftIds),
   });
   // 食堂の利用など、勤務に付けた「給料から引くもの」を控除に入れ直す
   const currentDeductions = (slip.deductions as DeductionItem[]) ?? [];
@@ -1101,6 +1106,14 @@ export async function deleteLine(lineId: string) {
       const keys = excludedKeysOf(slip.excludedLineKeys);
       keys.add(line.autoKey === MONTHLY_SALARY_KEY ? MONTHLY_SALARY_KEY : extraLineKey(line));
       await tx.salarySlip.update({ where: { id: line.salarySlipId }, data: { excludedLineKeys: Array.from(keys) } });
+    } else if (line.kind === "SHIFT" && line.shiftId && stringList((await tx.salarySlip.findUniqueOrThrow({ where: { id: line.salarySlipId } })).includedShiftIds).includes(line.shiftId)) {
+      // 前の月の入れ忘れから入れた勤務：✕で消すと、また入れ忘れの一覧に戻る（手当・残業の行も一緒に消す）
+      const slip = await tx.salarySlip.findUniqueOrThrow({ where: { id: line.salarySlipId } });
+      await tx.salarySlip.update({
+        where: { id: slip.id },
+        data: { includedShiftIds: stringList(slip.includedShiftIds).filter((id) => id !== line.shiftId) },
+      });
+      await tx.salarySlipLine.deleteMany({ where: { salarySlipId: slip.id, shiftId: line.shiftId, kind: { in: ["ALLOWANCE", "OVERTIME"] } } });
     } else if (line.kind === "SHIFT" && line.shiftId) {
       const slip = await tx.salarySlip.findUniqueOrThrow({ where: { id: line.salarySlipId } });
       const excludedShiftIds = new Set((slip.excludedShiftIds as string[]) ?? []);
@@ -1386,6 +1399,11 @@ export async function restoreExcludedSalaryShift(salarySlipId: string, shiftId: 
   if (slip.status !== "DRAFT") throw new Error("not_draft");
   const excluded = ((slip.excludedShiftIds as string[]) ?? []).filter((id) => id !== shiftId);
   const shift = await prisma.shift.findFirst({ where: { id: shiftId, staffUserId: slip.staffUserId }, select: { date: true } });
+  // 前の月の入れ忘れを❌にしたもの：戻すと、また入れ忘れの一覧に出る（そこで入れるかを選ぶ）
+  if (shift && shift.date < (await payrollPeriod(slip.companyId, slip.targetMonth)).start) {
+    await prisma.salarySlip.update({ where: { id: slip.id }, data: { excludedShiftIds: excluded } });
+    return;
+  }
   await prisma.$transaction(async (tx) => {
     await tx.salarySlip.update({ where: { id: slip.id }, data: { excludedShiftIds: excluded } });
     if (!shift) return;
@@ -1480,4 +1498,108 @@ export function excludedLineItems(value: unknown): { key: string; label: string;
     if (key.startsWith("DEDUCTION|")) return { key, label: key.split("|").slice(2).join("|") || "控除", kind: "deduction" as const };
     return { key, label: key.split("|").slice(2).join("|"), kind: "line" as const };
   });
+}
+
+function stringList(value: unknown): string[] {
+  return Array.isArray(value) ? value.filter((v): v is string => typeof v === "string" && v.length > 0) : [];
+}
+
+function monthsBefore(targetMonth: string, n: number) {
+  const [y, m] = targetMonth.split("-").map(Number);
+  const d = new Date(Date.UTC(y, m - 1 - n, 1));
+  return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, "0")}`;
+}
+
+export type MissedEarlierShift = { shiftId: string; date: string; description: string; amount: number };
+
+// 前の月までに、明細（支払明細）にも請求書にも入っていない承認済みの勤務。
+// その月の明細を発行した後に承認した勤務など。明細を作った月（発行済み・確認を依頼した・請求書になった）だけを見る
+// （その月に明細を作っていなければ、アプリで給料を出していない月として扱う）。
+// どこかの明細で✕・❌にした勤務、入れた勤務は出さない。半年前までを見る
+export async function listMissedEarlierShifts(slip: { id: string; companyId: string; staffUserId: string; targetMonth: string }): Promise<MissedEarlierShift[]> {
+  const earlier = await prisma.salarySlip.findMany({
+    where: {
+      companyId: slip.companyId,
+      staffUserId: slip.staffUserId,
+      targetMonth: { lt: slip.targetMonth, gte: monthsBefore(slip.targetMonth, 6) },
+      OR: [{ status: { not: "DRAFT" } }, { issues: { some: {} } }],
+    },
+    select: { targetMonth: true },
+    orderBy: { targetMonth: "asc" },
+  });
+  if (earlier.length === 0) return [];
+  const slips = await prisma.salarySlip.findMany({
+    where: { companyId: slip.companyId, staffUserId: slip.staffUserId },
+    select: { excludedShiftIds: true, includedShiftIds: true, lines: { where: { shiftId: { not: null } }, select: { shiftId: true } } },
+  });
+  const settled = new Set<string>();
+  for (const s of slips) {
+    for (const id of stringList(s.excludedShiftIds)) settled.add(id);
+    for (const id of stringList(s.includedShiftIds)) settled.add(id);
+    for (const l of s.lines) if (l.shiftId) settled.add(l.shiftId);
+  }
+  for (const id of (await staffInvoicedLineShiftIds(slip.companyId, slip.staffUserId)).work) settled.add(id);
+  const out: MissedEarlierShift[] = [];
+  for (const e of earlier) {
+    const period = await payrollPeriod(slip.companyId, e.targetMonth);
+    // まず軽く数える（ほとんどの月は0件）
+    const candidates = await prisma.workReport.count({
+      where: {
+        staffUserId: slip.staffUserId,
+        outcome: "WORKED",
+        approvalStatus: "APPROVED",
+        computedMinutes: { gt: 0 },
+        shiftId: { notIn: [...settled] },
+        shift: { companyId: slip.companyId, date: { gte: period.start, lt: period.end } },
+      },
+    });
+    if (candidates === 0) continue;
+    // 月給の人の勤務など、明細の行にならない勤務は入れ忘れではない
+    const { lines } = await computeApprovedWorkLines({
+      companyId: slip.companyId,
+      staffUserId: slip.staffUserId,
+      targetMonth: e.targetMonth,
+      excludedShiftIds: settled,
+    });
+    for (const l of lines.filter(isShiftWorkLine)) {
+      out.push({ shiftId: l.shiftId, date: l.description.slice(0, 10), description: l.description, amount: l.amount });
+    }
+  }
+  return out.sort((a, b) => a.date.localeCompare(b.date));
+}
+
+// 入れ忘れの勤務をこの明細に入れる（勤務の行と、その勤務の手当・残業の行）
+export async function includeMissedEarlierShifts(salarySlipId: string, shiftIds: string[]) {
+  const slip = await prisma.salarySlip.findUniqueOrThrow({ where: { id: salarySlipId } });
+  if (slip.status !== "DRAFT") throw new Error("not_draft");
+  const missed = new Set((await listMissedEarlierShifts(slip)).map((m) => m.shiftId));
+  const ids = [...new Set(shiftIds)].filter((id) => missed.has(id));
+  if (ids.length === 0) return;
+  const { lines } = await computeApprovedWorkLines({
+    companyId: slip.companyId,
+    staffUserId: slip.staffUserId,
+    targetMonth: slip.targetMonth,
+    range: { start: new Date(0), end: new Date(0) },
+    extraShiftIds: ids,
+  });
+  await prisma.$transaction(async (tx) => {
+    await tx.$queryRaw`SELECT id FROM "SalarySlip" WHERE id = ${slip.id} FOR UPDATE`;
+    const current = await tx.salarySlip.findUniqueOrThrow({ where: { id: slip.id }, select: { includedShiftIds: true } });
+    await tx.salarySlip.update({ where: { id: slip.id }, data: { includedShiftIds: [...new Set([...stringList(current.includedShiftIds), ...ids])] } });
+    await tx.salarySlipLine.deleteMany({ where: { salarySlipId: slip.id, shiftId: { in: ids } } });
+    for (const l of lines.filter((l) => ids.includes(l.shiftId) && (isShiftWorkLine(l) || isAutoExtraLine(l)))) {
+      await tx.salarySlipLine.create({
+        data: { salarySlipId: slip.id, shiftId: l.shiftId, kind: l.kind ?? "SHIFT", description: l.description, hours: l.hours, rate: l.rate, amount: l.amount },
+      });
+    }
+  });
+}
+
+// 入れ忘れの勤務を❌（払わない）：この明細の「✕で外した勤務」に残り、翌月からは出ない
+export async function dismissMissedEarlierShift(salarySlipId: string, shiftId: string) {
+  const slip = await prisma.salarySlip.findUniqueOrThrow({ where: { id: salarySlipId } });
+  if (slip.status !== "DRAFT") throw new Error("not_draft");
+  const missed = await listMissedEarlierShifts(slip);
+  if (!missed.some((m) => m.shiftId === shiftId)) return;
+  await prisma.salarySlip.update({ where: { id: slip.id }, data: { excludedShiftIds: [...new Set([...stringList(slip.excludedShiftIds), shiftId])] } });
 }
