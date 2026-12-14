@@ -12,6 +12,7 @@ import {
   requestSalarySlipToStaff,
   cancelSalarySlipRequest,
   setContractorTaxExclusive,
+  deleteReceivedStaffInvoice,
 } from "@/lib/domain/staffInvoices";
 import { revalidatePath } from "next/cache";
 import { includeMissedEarlierShifts, dismissMissedEarlierShift } from "@/lib/domain/payroll";
@@ -264,6 +265,19 @@ export async function reviewStaffInvoiceAction(
   await notifyStaffInvoiceReviewed(invoiceId).catch((err) => console.error("[notify] staff invoice reviewed failed", err));
   revalidatePath("/company/payroll");
   return { ok: true };
+}
+
+// スタッフから届いた請求書を削除する（スタッフには知らせない）
+export async function deleteReceivedStaffInvoiceAction(invoiceId: string): Promise<{ ok: true; targetMonth: string } | { ok: false; message: string }> {
+  const { membership } = await assertStaffInvoiceAccess(invoiceId);
+  try {
+    const invoice = await deleteReceivedStaffInvoice({ invoiceId, companyId: membership.companyId });
+    revalidatePath("/company/payroll");
+    return { ok: true, targetMonth: invoice.targetMonth };
+  } catch (e) {
+    if (e instanceof StaffInvoiceError) return { ok: false, message: e.message };
+    throw e;
+  }
 }
 
 // 承認を取り消して「確認待ち」に戻す（会社側だけ。スタッフには知らせない）

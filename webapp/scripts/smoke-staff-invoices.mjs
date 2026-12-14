@@ -5,10 +5,10 @@ import { extractMagicLinkFromLog } from "./_lib/magicLinkAuth.mjs";
 // 業務委託のスタッフから会社へ出す請求書：
 // ・業務委託の契約がある人だけメニューに「請求書」が出る
 // ・前の仕組み（スタッフが作って提出した）で届いている請求書を、今までどおり確認・承認できる
-//   （新しい仕組み＝会社が下書きを作る流れは smoke-company-staff-invoices.mjs）
+//   （新しい仕組み＝支払明細からスタッフに確認を依頼する流れは smoke-company-staff-invoices.mjs）
 // ・会社の一覧には金額を出さず、開く時に1件分（無料枠が無ければ1Tee）使う。開く前はPDFも見られない
 // ・源泉徴収・消費税は会社がスタッフごとに決め、確認待ちの請求書の金額も計算し直す
-// ・差し戻し→スタッフが直して再提出→もう一度開いても追加はかからない→承認
+// ・承認する／削除する（スタッフには知らせない。開く前でも一覧から削除できる）
 // ・その月の支払明細を発行済みのスタッフの請求書は、無料で開ける
 // ・他の会社の人はPDFを見られない
 
@@ -23,6 +23,14 @@ function psql(sql) {
     .filter((line) => !/^(INSERT|UPDATE|DELETE)\s/.test(line))
     .join("\n")
     .trim();
+}
+async function waitDb(sql, expected, ms = 8000) {
+  const until = Date.now() + ms;
+  while (Date.now() < until) {
+    if (psql(sql) === expected) return true;
+    await new Promise((r) => setTimeout(r, 300));
+  }
+  return false;
 }
 function prevMonth() {
   const d = new Date(Date.now() + 9 * 3600e3);
@@ -196,49 +204,8 @@ try {
   log("源泉徴収すると、確認待ちの請求書の金額を計算し直す（15,880−1,531＝14,349円）", psql(`select total||'|'||"withholdingAmount" from "StaffInvoice" where id='${invoiceId}';`) === "14349|1531");
   log("会社の設定（スタッフごと）として残る", psql(`select "contractorWithholding" from "CompanyMembership" where "userId"='${staffId}';`) === "t");
 
-  // 差し戻す
-  await admin.getByRole("button", { name: "差し戻す" }).click();
-  await admin.getByPlaceholder(/差し戻す理由/).fill("交通費の区間を書いてください");
-  await admin.getByRole("button", { name: "差し戻す" }).last().click();
-  await admin.getByText("差し戻しました").waitFor();
-  log("差し戻すと差し戻し中になる", psql(`select status from "StaffInvoice" where id='${invoiceId}';`) === "RETURNED");
-  log("スタッフにお知らせが届く", psql(`select count(*) from "StaffNotice" where "staffUserId"='${staffId}' and message like '%請求書が差し戻されました%';`) === "1");
+  log("「差し戻す」は無い（直す時は削除して支払明細で作り直す）", (await admin.getByRole("button", { name: "差し戻す" }).count()) === 0);
 
-  // スタッフが直して再提出
-  await staff.goto(`http://localhost:3000/staff/invoices?company=${companyId}&month=${month}`);
-  const editor2 = staff.getByTestId("staff-invoice-editor");
-  await editor2.waitFor();
-  log("差し戻しの理由が見える", (await editor2.innerText()).includes("交通費の区間を書いてください"));
-  log("スタッフの画面にも差し戻しのやりとりが出る", (await editor2.getByTestId("work-report-thread").count()) === 1);
-  log("源泉徴収が反映されている（会社の設定）", (await editor2.innerText()).includes("源泉徴収税"));
-  await editor2.getByRole("button", { name: /交通費（電車）/ }).click();
-  await staff.getByTestId("staff-invoice-item-form").getByLabel("項目名").fill("交通費（東京→品川 往復）");
-  await staff.getByTestId("staff-invoice-item-form").getByRole("button", { name: "直す" }).click();
-  staff.once("dialog", (d) => d.accept());
-  await staff.getByRole("button", { name: "もう一度提出する" }).click();
-  await staff.getByText("請求書を提出しました").waitFor();
-  log("再提出すると確認待ちに戻る", psql(`select status from "StaffInvoice" where id='${invoiceId}';`) === "SUBMITTED");
-
-  await admin.goto("http://localhost:3000/company");
-  log("出し直すと、やることに「直した請求書」と出る", (await admin.locator("li", { hasText: `直した請求書（${monthLabel}）が届いています` }).count()) === 1);
-
-  // もう一度開いても追加はかからない → 承認
-  await admin.goto(`http://localhost:3000/company/payroll?month=${month}`);
-  await admin.getByTestId("received-staff-invoices").getByRole("button", { name: /委託太郎/ }).click();
-  await admin.getByTestId("received-staff-invoice").waitFor();
-  log("再提出された請求書は追加なしで開ける", psql(`select "teeBalance" from "Company" where id='${companyId}';`) === "4");
-  const thread = admin.getByTestId("received-staff-invoice").getByTestId("work-report-thread");
-  const threadText = await thread.innerText();
-  log("会社の画面に差し戻しのやりとりが出る（理由）", threadText.includes("差し戻し") && threadText.includes("交通費の区間を書いてください"), threadText);
-  log(
-    "出し直した時に何を変えたかが出る",
-    threadText.includes("その他の項目を追加：交通費（東京→品川 往復）") && threadText.includes("その他の項目を削除：交通費（電車）"),
-    threadText,
-  );
-  log(
-    "やりとりがDBに残る（差し戻し→出し直し）",
-    psql(`select string_agg(kind, ',' order by "createdAt") from "StaffInvoiceMessage" where "staffInvoiceId"='${invoiceId}';`) === "REJECT,RESUBMIT",
-  );
   admin.once("dialog", (d) => d.accept());
   await admin.getByRole("button", { name: "承認する" }).click();
   await admin.getByText("承認しました").waitFor();
@@ -300,6 +267,21 @@ try {
   await admin.getByTestId("received-staff-invoice").waitFor();
   log("支払明細を発行済みなら「無料で開けます」と出る", confirm2.includes("無料で開けます"));
   log("支払明細を発行済みなら、開いてもTeeは減らない", psql(`select "teeBalance" from "Company" where id='${companyId}';`) === "4");
+
+  // --- 削除：スタッフには知らせない。開く前でも一覧から削除でき、Teeも使わない ---
+  const inv2 = psql(`select id from "StaffInvoice" where "staffUserId"='${staff2}';`);
+  const notices2 = psql(`select count(*) from "StaffNotice" where "staffUserId"='${staff2}';`);
+  await admin.getByTestId("received-staff-invoice").getByRole("button", { name: "削除する" }).click();
+  await admin.getByRole("button", { name: "削除する" }).last().click();
+  await admin.waitForURL(new RegExp(`/company/payroll\\?month=${month}$`));
+  log("開いた請求書を削除できる", psql(`select count(*) from "StaffInvoice" where id='${inv2}';`) === "0");
+  log("削除してもスタッフには知らせない", psql(`select count(*) from "StaffNotice" where "staffUserId"='${staff2}';`) === notices2);
+  psql(`insert into "StaffInvoice" (id, "companyId", "staffUserId", "targetMonth", sequence, status, "issuerName", total, "submittedAt", "updatedAt") values (gen_random_uuid()::text, '${companyId}', '${staff2}', '${month}', 1, 'SUBMITTED', '委託次郎', 2000, now(), now());`);
+  await admin.goto(`http://localhost:3000/company/payroll?month=${month}`);
+  const teeBeforeDelete = psql(`select "teeBalance" from "Company" where id='${companyId}';`);
+  await admin.getByTestId("received-staff-invoice-delete").click();
+  await admin.getByRole("button", { name: "削除する" }).click();
+  log("開く前の請求書も一覧から削除できる（Teeは使わない）", (await waitDb(`select count(*) from "StaffInvoice" where "staffUserId"='${staff2}';`, "0")) && psql(`select "teeBalance" from "Company" where id='${companyId}';`) === teeBeforeDelete);
 
   // --- 他の会社の人はPDFを見られない ---
   await registerCompany(other, `別会社${suffix}`, `sinv-other-${suffix}@example.com`);

@@ -628,6 +628,19 @@ export async function listStaffInvoiceMessages(staffInvoiceId: string, viewer: "
   });
 }
 
+// 前の仕組みでスタッフから届いた請求書を、会社が削除する（確認待ち・差し戻し中・取り下げ）。
+// スタッフには知らせない。入っていた勤務は払っていない扱いに戻り、支払明細（入れ忘れを含む）から作り直せる。
+// 開いた時のTee・無料枠は戻らない。スタッフが発行した請求書・承認済みの請求書は削除できない
+export async function deleteReceivedStaffInvoice(params: { invoiceId: string; companyId: string }) {
+  const invoice = await prisma.staffInvoice.findUniqueOrThrow({ where: { id: params.invoiceId } });
+  if (invoice.companyId !== params.companyId) throw new Error("forbidden");
+  if (invoice.sourceSalarySlipId || !["SUBMITTED", "RETURNED", "WITHDRAWN"].includes(invoice.status)) {
+    throw new StaffInvoiceError(invoice.status === "APPROVED" ? "承認済みの請求書は削除できません。先に「承認を取り消す」で確認待ちに戻してください。" : "この請求書は削除できません。");
+  }
+  await prisma.staffInvoice.delete({ where: { id: invoice.id } });
+  return invoice;
+}
+
 // 会社が承認を取り消す（間違えて承認した時）。「確認待ち」に戻すだけで、スタッフには知らせない。
 // 開いた時の課金は済んでいるのでもう一度はかからない。勤務は確認待ちでも請求済みのまま（二重請求・二重払いを防ぐ）
 export async function unapproveStaffInvoice(params: { invoiceId: string; companyId: string }) {

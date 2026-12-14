@@ -13,7 +13,14 @@ import {
   changeStaffInvoiceMonthAction,
   updateContractorSettingsAction,
   updateContractorShowWorkplaceAction,
+  deleteReceivedStaffInvoiceAction,
 } from "@/app/company/payroll/actions";
+import { ConfirmDialog } from "@/components/ConfirmDialog";
+
+// 削除できる請求書（前の仕組みでスタッフから届いたもの。承認済みは「承認を取り消す」で確認待ちに戻してから）
+const DELETABLE = new Set(["SUBMITTED", "RETURNED", "WITHDRAWN"]);
+const DELETE_MESSAGE =
+  "この請求書を削除しますか？入っていた勤務は払っていない扱いに戻り、支払明細で作り直せます。スタッフには知らせません。開いた時に使ったTee・無料枠は戻りません。";
 
 const STATUS_LABEL: Record<string, { text: string; className: string }> = {
   SUBMITTED: { text: "確認待ち", className: "bg-amber-100 text-amber-800" },
@@ -48,6 +55,17 @@ export function ReceivedStaffInvoiceList({
   const [error, setError] = useState<string | null>(null);
   const [m] = [Number(targetMonth.slice(5, 7))];
   const [infoOpen, setInfoOpen] = useState(false);
+  const [deleting, setDeleting] = useState<ReceivedInvoiceRow | null>(null);
+
+  function remove(row: ReceivedInvoiceRow) {
+    setDeleting(null);
+    setError(null);
+    startTransition(async () => {
+      const result = await deleteReceivedStaffInvoiceAction(row.id);
+      if (!result.ok) setError(result.message);
+      router.refresh();
+    });
+  }
 
   function open(row: ReceivedInvoiceRow) {
     setError(null);
@@ -110,7 +128,8 @@ export function ReceivedStaffInvoiceList({
             <ul className="list-disc space-y-1.5 pl-5 text-sm text-foreground">
               <li>承認するまでここに出て、承認すると「発行履歴」に移ります。</li>
               <li>開くと1件分（プランの無料枠か1Tee）を使います。</li>
-              <li>同じ人の同じ月は1回だけで、直して再提出されても追加はかかりません。その月の支払明細を発行済みなら無料です。</li>
+              <li>同じ人の同じ月は1回だけです。その月の支払明細を発行済みなら無料です。</li>
+              <li>直したい時は削除して、支払明細で作り直してスタッフに確認を依頼してください。</li>
             </ul>
             <button
               type="button"
@@ -135,7 +154,7 @@ export function ReceivedStaffInvoiceList({
         {rows.map((r) => {
           const st = STATUS_LABEL[r.status];
           return (
-            <li key={r.id}>
+            <li key={r.id} className="flex items-center gap-1">
               <button
                 type="button"
                 disabled={pending}
@@ -160,10 +179,31 @@ export function ReceivedStaffInvoiceList({
                 </span>
                 <span aria-hidden className="shrink-0 text-lg leading-none text-muted">›</span>
               </button>
+              {/* 開く前でも削除できる（開かずに消せばTeeも使わない） */}
+              {!r.opened && DELETABLE.has(r.status) ? (
+                <button
+                  type="button"
+                  disabled={pending}
+                  onClick={() => setDeleting(r)}
+                  className="shrink-0 rounded-lg px-2 py-2 text-xs text-red-700 hover:bg-red-50 disabled:opacity-60"
+                  data-testid="received-staff-invoice-delete"
+                >
+                  削除
+                </button>
+              ) : null}
             </li>
           );
         })}
       </ul>
+      {deleting ? (
+        <ConfirmDialog
+          message={`${deleting.staffName}さんの請求書を削除します。${DELETE_MESSAGE.replace("開いた時に使ったTee・無料枠は戻りません。", "")}`}
+          confirmLabel="削除する"
+          pending={pending}
+          onConfirm={() => remove(deleting)}
+          onCancel={() => setDeleting(null)}
+        />
+      ) : null}
     </section>
   );
 }
@@ -205,25 +245,37 @@ const yen = (n: number) => `${n.toLocaleString()}円`;
 export function ReceivedStaffInvoiceView({ invoice }: { invoice: ReceivedInvoiceDetail }) {
   const router = useRouter();
   const [pending, startTransition] = useTransition();
-  const [reason, setReason] = useState("");
-  const [returning, setReturning] = useState(false);
+  const [confirmDelete, setConfirmDelete] = useState(false);
   const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(null);
   const [y, m] = invoice.targetMonth.split("-").map(Number);
   const st = STATUS_LABEL[invoice.status];
   const reviewable = invoice.status === "SUBMITTED";
+  const deletable = DELETABLE.has(invoice.status);
 
-  function review(decision: "approve" | "return") {
+  function approve() {
     setMessage(null);
-    if (decision === "approve" && !confirm(`${invoice.staffName}さんの${m}月分の請求書（${yen(invoice.total)}）を承認します。よろしいですか？`)) return;
+    if (!confirm(`${invoice.staffName}さんの${m}月分の請求書（${yen(invoice.total)}）を承認します。よろしいですか？`)) return;
     startTransition(async () => {
-      const result = await reviewStaffInvoiceAction(invoice.id, decision, reason);
+      const result = await reviewStaffInvoiceAction(invoice.id, "approve");
       if (!result.ok) {
         setMessage({ ok: false, text: result.message });
         return;
       }
-      setMessage({ ok: true, text: decision === "approve" ? "承認しました ✓ スタッフに知らせました。" : "差し戻しました。スタッフに知らせました。" });
-      setReturning(false);
+      setMessage({ ok: true, text: "承認しました ✓ スタッフに知らせました。" });
       router.refresh();
+    });
+  }
+
+  function remove() {
+    setConfirmDelete(false);
+    setMessage(null);
+    startTransition(async () => {
+      const result = await deleteReceivedStaffInvoiceAction(invoice.id);
+      if (!result.ok) {
+        setMessage({ ok: false, text: result.message });
+        return;
+      }
+      router.push(`/company/payroll?month=${result.targetMonth}`);
     });
   }
 
@@ -236,7 +288,7 @@ export function ReceivedStaffInvoiceView({ invoice }: { invoice: ReceivedInvoice
         setMessage({ ok: false, text: result.message });
         return;
       }
-      setMessage({ ok: true, text: "承認を取り消しました。もう一度承認するか、差し戻してください。" });
+      setMessage({ ok: true, text: "承認を取り消しました。もう一度承認するか、削除して支払明細で作り直してください。" });
       router.refresh();
     });
   }
@@ -304,7 +356,7 @@ export function ReceivedStaffInvoiceView({ invoice }: { invoice: ReceivedInvoice
         </div>
       ) : null}
       {invoice.status === "RETURNED" && invoice.returnReason ? (
-        <p className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-800">差し戻した理由：{invoice.returnReason}（スタッフが直して再提出するのを待っています）</p>
+        <p className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-800">差し戻した理由：{invoice.returnReason}（直す時は、この請求書を削除して支払明細で作り直してください）</p>
       ) : null}
       {invoice.messages.length > 0 ? <WorkReportThread messages={invoice.messages} viewer="COMPANY" defaultOpen={invoice.status === "SUBMITTED"} /> : null}
 
@@ -312,7 +364,7 @@ export function ReceivedStaffInvoiceView({ invoice }: { invoice: ReceivedInvoice
         <section className="rounded-2xl border border-amber-300 bg-amber-50 p-4 text-sm text-amber-900" data-testid="received-invoice-unresolved">
           <p className="mb-2 font-semibold">業務内容の単価が決まらず、基本給で計算している勤務があります</p>
           <RateFixList kind="staff" items={invoice.rateUnresolved} staffUserId={invoice.staffUserId} />
-          <p className="mt-2 text-xs">単価を直したら、この請求書を差し戻して出し直してもらうと、直した単価で計算されます。</p>
+          <p className="mt-2 text-xs">単価を直したら、この請求書を削除して支払明細で作り直すと、直した単価で計算されます。</p>
         </section>
       ) : null}
       {invoice.rateChanged.length > 0 ? (
@@ -325,7 +377,7 @@ export function ReceivedStaffInvoiceView({ invoice }: { invoice: ReceivedInvoice
               </li>
             ))}
           </ul>
-          <p className="mt-2 text-xs">請求書の金額は、スタッフが出した時の単価のままです。差し戻して出し直してもらうと、今の単価で計算し直されます。</p>
+          <p className="mt-2 text-xs">請求書の金額は、スタッフが出した時の単価のままです。削除して支払明細で作り直すと、今の単価で計算し直されます。</p>
         </section>
       ) : null}
 
@@ -483,50 +535,32 @@ export function ReceivedStaffInvoiceView({ invoice }: { invoice: ReceivedInvoice
         <p className={`rounded-lg px-3 py-2 text-sm ${message.ok ? "bg-emerald-50 text-emerald-900" : "bg-red-50 text-red-800"}`}>{message.text}</p>
       ) : null}
 
-      {reviewable ? (
-        returning ? (
-          <div className="flex flex-col gap-2">
-            <textarea
-              className="w-full rounded-lg border border-border bg-white px-3 py-2 text-sm"
-              rows={3}
-              placeholder="差し戻す理由（例：10/5の交通費の金額を確認してください）"
-              value={reason}
-              onChange={(e) => setReason(e.target.value)}
-            />
-            <div className="grid grid-cols-2 gap-2">
-              <button type="button" onClick={() => setReturning(false)} className="rounded-lg border border-border px-4 py-2 text-sm">
-                やめる
-              </button>
-              <button
-                type="button"
-                disabled={pending}
-                onClick={() => review("return")}
-                className="rounded-lg bg-red-700 px-4 py-2 text-sm font-semibold text-white disabled:opacity-60"
-              >
-                差し戻す
-              </button>
-            </div>
-          </div>
-        ) : (
-          <div className="grid grid-cols-2 gap-2">
+      {reviewable || deletable ? (
+        <div className="grid grid-cols-2 gap-2">
+          {deletable ? (
             <button
               type="button"
               disabled={pending}
-              onClick={() => setReturning(true)}
+              onClick={() => setConfirmDelete(true)}
               className="rounded-lg border border-red-700 px-4 py-2 text-sm font-semibold text-red-700 disabled:opacity-60"
             >
-              差し戻す
+              削除する
             </button>
+          ) : null}
+          {reviewable ? (
             <button
               type="button"
               disabled={pending}
-              onClick={() => review("approve")}
+              onClick={approve}
               className="rounded-lg bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground disabled:opacity-60"
             >
               承認する
             </button>
-          </div>
-        )
+          ) : null}
+        </div>
+      ) : null}
+      {confirmDelete ? (
+        <ConfirmDialog message={DELETE_MESSAGE} confirmLabel="削除する" pending={pending} onConfirm={remove} onCancel={() => setConfirmDelete(false)} />
       ) : null}
 
       {invoice.status === "APPROVED" ? (
