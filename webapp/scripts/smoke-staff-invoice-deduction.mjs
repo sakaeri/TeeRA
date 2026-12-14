@@ -1,11 +1,12 @@
 import { chromium } from "playwright-core";
 import { execSync } from "node:child_process";
 import { extractMagicLinkFromLog } from "./_lib/magicLinkAuth.mjs";
+import { openCompanyInvoice, requestFromCompanyEditor, issueAsStaff } from "./_lib/companyStaffInvoice.mjs";
 
-// スタッフの請求書の「その他の項目」で「請求から引く」（家賃控除など）：
+// 業務委託の請求書（会社が下書き）の「その他の項目」で「請求から引く」（家賃控除など）：
 // ・引く項目はマイナスで入り、合計から引かれる（消費税・源泉はかけない）
-// ・請求金額がマイナスになると提出できない
-// ・会社の画面でも「請求から引く」と分かる
+// ・請求金額がマイナスになるとスタッフに確認を依頼できない
+// ・スタッフの画面でも引く項目が分かり、そのまま発行できる
 
 function log(label, ok) {
   console.log(`${ok ? "OK  " : "FAIL"} ${label}`);
@@ -93,51 +94,48 @@ try {
   addShift("12", 270);
   addShift("20", 300, false); // 未承認は入らない
 
-  // --- スタッフ：請求書を作って提出 ---
-  // 一覧（会社画面の給料明細と同じ並び）から「＋新しく作成」で会社を選んで開く
-  await staff.goto(`http://localhost:3000/staff/invoices?month=${month}`);
-  await staff.getByTestId("staff-invoice-drafts").waitFor();
-  await staff.getByRole("button", { name: "＋新しく作成" }).click();
-  await staff.getByRole("button", { name: companyName }).click();
-  await staff.getByRole("button", { name: "作成へ進む" }).click();
-  const editor = staff.getByTestId("staff-invoice-editor");
-  await editor.waitFor();
-  log("勤務の分は15,000円", (await staff.getByTestId("staff-invoice-total").innerText()) === "15,000円");
+  // --- 会社：請求書の下書きを作る ---
+  await openCompanyInvoice(admin, month, staffId);
+  log("勤務の分は15,000円", (await admin.getByTestId("staff-invoice-total").innerText()) === "15,000円");
   const addItem = async (minus, label, price, qty) => {
-    await staff.getByRole("button", { name: "＋その他の項目を足す" }).click();
-    const form = staff.getByTestId("staff-invoice-item-form");
+    await admin.getByRole("button", { name: "＋その他の項目を足す" }).click();
+    const form = admin.getByTestId("staff-invoice-item-form");
     if (minus) await form.getByRole("radio", { name: "請求から引く" }).click();
     await form.getByLabel("項目名").fill(label);
     if (qty) await form.getByLabel("数量").fill(qty);
     await form.getByLabel(minus ? "引く金額（円）" : "単価（円）").fill(price);
     return form;
   };
-  // 引きすぎると提出できない
+  // 引きすぎると確認を依頼できない
   let form = await addItem(true, "家賃控除（12月分）", "20000");
   log("引く項目は数量の欄が出ず、金額がマイナスで出る", !(await form.getByLabel("数量").isVisible()) && (await form.innerText()).includes("-20,000円"));
-  await staff.screenshot({ path: "/tmp/claude-0/-home-user-TeeRA/080a6f73-edd8-511c-aeae-9c93d46ffc7b/scratchpad/sinv-minus-form.png" });
+  await admin.screenshot({ path: "/tmp/claude-0/-home-user-TeeRA/080a6f73-edd8-511c-aeae-9c93d46ffc7b/scratchpad/sinv-minus-form.png" });
   await form.getByRole("button", { name: "追加する" }).click();
-  log("引くと合計が減る（15,000−20,000）", (await staff.getByTestId("staff-invoice-total").innerText()) === "-5,000円");
-  staff.on("dialog", (d) => d.accept());
-  await staff.getByRole("button", { name: "提出する", exact: true }).click();
-  await staff.getByText("請求金額がマイナスになっています").waitFor();
-  log("請求金額がマイナスだと提出できない", psql(`select count(*) from "StaffInvoice" where "staffUserId"='${staffId}' and status='SUBMITTED';`) === "0");
+  log("引くと合計が減る（15,000−20,000）", (await admin.getByTestId("staff-invoice-total").innerText()) === "-5,000円");
+  await admin.getByTestId("company-invoice-request").click();
+  await admin.getByRole("button", { name: "確認を依頼する" }).click();
+  await admin.getByText("請求金額がマイナスになっています").waitFor();
+  log(
+    "請求金額がマイナスだと確認を依頼できない（Teeも減らない）",
+    psql(`select count(*) from "StaffInvoice" where "staffUserId"='${staffId}' and status='REQUESTED';`) === "0" &&
+      psql(`select "teeBalance" from "Company" where id='${companyId}';`) === "5",
+  );
   form = await addItem(false, "SNS投稿", "25000", "1");
   await form.getByRole("button", { name: "追加する" }).click();
-  log("足す項目と引く項目が両方入る（15,000＋25,000−20,000）", (await staff.getByTestId("staff-invoice-total").innerText()) === "20,000円");
-  await staff.screenshot({ path: "/tmp/claude-0/-home-user-TeeRA/080a6f73-edd8-511c-aeae-9c93d46ffc7b/scratchpad/sinv-minus-editor.png", fullPage: true });
-  await staff.getByRole("button", { name: "提出する", exact: true }).click();
-  await staff.getByText("請求書を提出しました").waitFor();
+  log("足す項目と引く項目が両方入る（15,000＋25,000−20,000）", (await admin.getByTestId("staff-invoice-total").innerText()) === "20,000円");
+  await admin.screenshot({ path: "/tmp/claude-0/-home-user-TeeRA/080a6f73-edd8-511c-aeae-9c93d46ffc7b/scratchpad/sinv-minus-editor.png", fullPage: true });
+  await requestFromCompanyEditor(admin);
   const inv = psql(`select id||'|'||total||'|'||"expensesTotal" from "StaffInvoice" where "staffUserId"='${staffId}';`).split("|");
-  log("提出すると合計20,000円・その他の項目5,000円で保存される", inv[1] === "20000" && inv[2] === "5000");
-  // 会社の画面
-  admin.on("dialog", (d) => d.accept());
-  await admin.goto(`http://localhost:3000/company/payroll?month=${month}`);
-  await admin.getByTestId("received-staff-invoices").getByRole("button", { name: /委託太郎/ }).click();
-  const detail = admin.getByTestId("received-staff-invoice");
-  await detail.waitFor();
-  const detailText = await detail.innerText();
-  log("会社の画面に「家賃控除（請求から引く）-20,000円」と出る", detailText.includes("家賃控除（12月分）") && detailText.includes("（請求から引く）") && detailText.includes("-20,000円"));
+  log("依頼すると合計20,000円・その他の項目5,000円で保存される", inv[1] === "20000" && inv[2] === "5000");
+
+  // --- スタッフ：引く項目が分かる形で確認して発行 ---
+  await staff.goto(`http://localhost:3000/staff/invoices?month=${month}&company=${companyId}&seq=1`);
+  const sEditor = staff.getByTestId("staff-invoice-editor");
+  await sEditor.waitFor();
+  const sText = await sEditor.innerText();
+  log("スタッフの画面に「家賃控除 -20,000円」と合計20,000円が出る", sText.includes("家賃控除（12月分）") && sText.includes("-20,000円") && (await staff.getByTestId("staff-invoice-total").innerText()) === "20,000円");
+  await issueAsStaff(staff, { companyId, month });
+  log("発行しても金額はそのまま", psql(`select status||'|'||total from "StaffInvoice" where id='${inv[0]}';`) === "APPROVED|20000");
   const pdf = await admin.request.get(`http://localhost:3000/api/staff-invoices/${inv[0]}/pdf`);
   log("PDFも作れる", pdf.status() === 200);
   console.log(process.exitCode ? "STAFF INVOICE DEDUCTION SMOKE TEST FAILED" : "STAFF INVOICE DEDUCTION SMOKE TEST PASSED");

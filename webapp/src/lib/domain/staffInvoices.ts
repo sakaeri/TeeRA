@@ -323,7 +323,7 @@ export type StaffInvoiceInput = {
 
 export class StaffInvoiceError extends Error {}
 
-// 会社が決めた項目（設定＞手当の「スタッフの請求書で選ぶ」）の行は、名前・単価・足すか引くかを会社の設定にそろえる。
+// 会社が決めた項目（設定＞手当の「業務委託の請求書で選ぶ」）の行は、名前・単価・足すか引くかを会社の設定にそろえる。
 // しまった項目でも、もう入っている行はそのまま使える。使えない項目の印は外して、自由入力の行として残す
 async function applyInvoiceItemOptions(companyId: string, staffUserId: string, expenses: StaffInvoiceExpense[]) {
   if (!expenses.some((e) => e.allowanceId)) return expenses;

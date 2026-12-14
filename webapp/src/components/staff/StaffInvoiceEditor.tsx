@@ -49,7 +49,7 @@ type Invoice = {
 
 const yen = (n: number) => `${n.toLocaleString()}円`;
 
-// 会社が決めた「その他の項目」（設定＞手当の「スタッフの請求書で選ぶ」）。unitPrice=null はスタッフが金額を入れる
+// 会社が決めた「その他の項目」（設定＞手当の「業務委託の請求書で選ぶ」）。unitPrice=null は下書きを作る時に金額を入れる
 export type InvoiceItemOption = { id: string; name: string; unitPrice: number | null; isDeduction: boolean };
 
 type ItemForm = {
@@ -252,7 +252,11 @@ export function StaffInvoiceEditor({
 
   const [ty, tm] = targetMonth.split("-").map(Number);
   const suggestedLabel = invoice.suggestedMonth ? `${Number(invoice.suggestedMonth.slice(5, 7))}月分` : null;
-  const suggestedHref = invoice.suggestedMonth ? `/staff/invoices?month=${invoice.suggestedMonth}&newFor=${companyId}` : null;
+  const suggestedHref = invoice.suggestedMonth
+    ? isCompany
+      ? `/company/payroll?month=${invoice.suggestedMonth}&contractorInvoice=${staffUserId}`
+      : `/staff/invoices?month=${invoice.suggestedMonth}&newFor=${companyId}`
+    : null;
 
   // 会社：下書きの保存・スタッフに確認を依頼
   function saveCompany(request: boolean) {
@@ -461,10 +465,10 @@ export function StaffInvoiceEditor({
         </a>
       ) : null}
 
-      {!isCompany && editable && suggestedHref ? (
+      {editable && suggestedHref ? (
         <div className="rounded-2xl border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-900" data-testid="staff-invoice-suggest-month">
           <p>
-            {tm}月の勤務はありません。入っているのは前の月以前の勤務だけなので、{suggestedLabel}として出すのが普通です。
+            {tm}月の勤務はなく、前の月の勤務だけが入っています。{suggestedLabel}にする場合は、下のボタンから切り替えられます。
           </p>
           <a href={suggestedHref} className="mt-2 inline-block rounded-lg bg-primary px-3 py-1.5 text-sm font-semibold text-white">
             {suggestedLabel}にする
@@ -753,7 +757,7 @@ export function StaffInvoiceEditor({
         ) : null}
       {confirmRequest ? (
         <ConfirmDialog
-          message={`この内容でスタッフに確認を依頼しますか？${requestCostNote ? `（${requestCostNote}）` : ""}スタッフが「この内容で発行する」を押すと、請求書になります。`}
+          message={`${suggestedLabel ? `${tm}月の勤務はなく、前の月以前の勤務だけが入っています。${tm}月分のままでよければ進めてください。` : ""}この内容でスタッフに確認を依頼しますか？${requestCostNote ? `（${requestCostNote}）` : ""}スタッフが「この内容で発行する」を押すと、請求書になります。`}
           confirmLabel="確認を依頼する"
           pending={pending}
           onConfirm={() => saveCompany(true)}

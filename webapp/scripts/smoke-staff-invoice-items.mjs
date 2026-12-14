@@ -1,12 +1,13 @@
 import { chromium } from "playwright-core";
 import { execSync } from "node:child_process";
 import { extractMagicLinkFromLog } from "./_lib/magicLinkAuth.mjs";
+import { openCompanyInvoice, requestFromCompanyEditor } from "./_lib/companyStaffInvoice.mjs";
 
-// 会社が決めた「その他の項目」（設定＞手当の「スタッフの請求書で選ぶ」）：
+// 会社が決めた「その他の項目」（設定＞手当の「業務委託の請求書で選ぶ」）：
 // ・会社が「SNS投稿 1つ5,000円」「家賃控除 20,000円（請求から引く）」を作る。勤務に付ける手当の候補には出ない
-// ・スタッフは請求書で選んで数量だけ入れる（単価は変えられない）。自由入力も今まで通りできる
-// ・サーバーでも会社の単価にそろえる（画面をいじって単価を変えても会社の単価になる）
-// ・会社の画面に「設定の項目」と出る
+// ・請求書の下書きで選んで数量だけ入れる（単価は変えられない）。自由入力も今まで通りできる
+// ・サーバーでも設定の単価にそろえる（保存した中身を書き換えても設定の単価になる）
+// ・スタッフの確認画面に出る（スタッフは足せない）
 
 function log(label, ok) {
   console.log(`${ok ? "OK  " : "FAIL"} ${label}`);
@@ -108,7 +109,7 @@ try {
   const dialog = admin.getByRole("dialog", { name: "手当" });
   const addOption = async (name, amount, minus) => {
     await settings.getByRole("button", { name: "＋追加" }).click();
-    await dialog.getByRole("radio", { name: "スタッフの請求書で選ぶ" }).click();
+    await dialog.getByRole("radio", { name: "業務委託の請求書で選ぶ" }).click();
     if (minus) await dialog.getByRole("radio", { name: "請求から引く" }).click();
     await dialog.getByLabel("手当の名前", { exact: true }).fill(name);
     await dialog.getByLabel("1回の金額").fill(amount);
@@ -117,7 +118,7 @@ try {
     await admin.waitForTimeout(500);
   };
   await settings.getByRole("button", { name: "＋追加" }).click();
-  await dialog.getByRole("radio", { name: "スタッフの請求書で選ぶ" }).click();
+  await dialog.getByRole("radio", { name: "業務委託の請求書で選ぶ" }).click();
   log("請求書で選ぶものには「依頼主にも請求する」「スタッフも業務報告で選べる」が出ない", (await dialog.getByText("依頼主にも請求する").count()) === 0 && (await dialog.getByText("スタッフも業務報告で選べる").count()) === 0);
   await dialog.getByLabel("1回の金額").fill("5000");
   // 対象のスタッフ：見出しは上の行・切り替えは横いっぱい。人数が多い時は名前で探せる
@@ -140,7 +141,7 @@ try {
   await addOption("SNS投稿", "5000", false);
   await addOption("家賃控除", "20000", true);
   const snsRow = settings.getByTestId("allowance-row").filter({ hasText: "SNS投稿" });
-  log("一覧に「スタッフの請求書で選ぶ・請求に足す・1つ5,000円」と出る", /スタッフの請求書で選ぶ[\s\S]*請求に足す・1つ5,000円/.test(await snsRow.innerText()));
+  log("一覧に「業務委託の請求書で選ぶ・請求に足す・1つ5,000円」と出る", /業務委託の請求書で選ぶ[\s\S]*請求に足す・1つ5,000円/.test(await snsRow.innerText()));
   await admin.screenshot({ path: "/tmp/claude-0/-home-user-TeeRA/080a6f73-edd8-511c-aeae-9c93d46ffc7b/scratchpad/sinv-items-settings.png", fullPage: true });
   log(
     "請求書で選ぶものとして保存される",
@@ -148,63 +149,57 @@ try {
       psql(`select "isDeduction" from "Allowance" where "companyId"='${companyId}' and name='家賃控除';`) === "t",
   );
 
-  // --- スタッフ：請求書で選ぶ ---
-  await staff.goto(`http://localhost:3000/staff/invoices?month=${month}&newFor=${companyId}`);
-  await staff.getByTestId("staff-invoice-editor").waitFor();
-  await staff.getByRole("button", { name: "＋その他の項目を足す" }).click();
-  let form = staff.getByTestId("staff-invoice-item-form");
+  // --- 会社：請求書の下書きで選ぶ ---
+  await openCompanyInvoice(admin, month, staffId);
+  await admin.getByRole("button", { name: "＋その他の項目を足す" }).click();
+  let form = admin.getByTestId("staff-invoice-item-form");
   const opts = form.getByTestId("staff-invoice-item-options");
   log("会社が決めた項目が選べる", (await opts.innerText()).includes("SNS投稿") && (await opts.innerText()).includes("家賃控除"));
   await opts.getByRole("button", { name: /SNS投稿/ }).click();
   log("選ぶと単価は変えられない", (await form.getByLabel("単価（円）").getAttribute("readonly")) !== null && (await form.getByLabel("単価（円）").inputValue()) === "5000");
   await form.getByLabel("数量").fill("5");
   log("数量×単価で25,000円", (await form.innerText()).includes("25,000円"));
-  await staff.mouse.move(0, 0);
-  await staff.waitForTimeout(400);
-  await staff.screenshot({ path: "/tmp/claude-0/-home-user-TeeRA/080a6f73-edd8-511c-aeae-9c93d46ffc7b/scratchpad/sinv-items-form.png" });
+  await admin.mouse.move(0, 0);
+  await admin.waitForTimeout(400);
+  await admin.screenshot({ path: "/tmp/claude-0/-home-user-TeeRA/080a6f73-edd8-511c-aeae-9c93d46ffc7b/scratchpad/sinv-items-form.png" });
   await form.getByRole("button", { name: "追加する" }).click();
-  await staff.getByRole("button", { name: "＋その他の項目を足す" }).click();
+  await admin.getByRole("button", { name: "＋その他の項目を足す" }).click();
   await opts.getByRole("button", { name: /家賃控除/ }).click();
   log("引く項目も数量が入れられる", await form.getByLabel("数量").isVisible());
   await form.getByRole("button", { name: "追加する" }).click();
   // 自由入力
-  await staff.getByRole("button", { name: "＋その他の項目を足す" }).click();
+  await admin.getByRole("button", { name: "＋その他の項目を足す" }).click();
   await opts.getByRole("button", { name: "自由に入力する" }).click();
   await form.getByLabel("項目名").fill("交通費");
   await form.getByLabel("単価（円）").fill("1000");
   await form.getByRole("button", { name: "追加する" }).click();
   // 15,000 + 25,000 − 20,000 + 1,000
-  log("合計は21,000円", (await staff.getByTestId("staff-invoice-total").innerText()) === "21,000円");
-  await staff.screenshot({ path: "/tmp/claude-0/-home-user-TeeRA/080a6f73-edd8-511c-aeae-9c93d46ffc7b/scratchpad/sinv-items-editor.png", fullPage: true });
-  await staff.getByRole("button", { name: "下書きを保存" }).click();
-  await staff.waitForTimeout(1500);
+  log("合計は21,000円", (await admin.getByTestId("staff-invoice-total").innerText()) === "21,000円");
+  await admin.screenshot({ path: "/tmp/claude-0/-home-user-TeeRA/080a6f73-edd8-511c-aeae-9c93d46ffc7b/scratchpad/sinv-items-editor.png", fullPage: true });
+  await admin.getByRole("button", { name: "下書きを保存" }).click();
+  await admin.getByText("下書きを保存しました").waitFor();
   const saved = JSON.parse(psql(`select expenses from "StaffInvoice" where "staffUserId"='${staffId}';`));
   log("会社の項目は印付きで保存される", saved.filter((e) => e.allowanceId).length === 2 && saved.find((e) => e.label === "家賃控除")?.unitPrice === -20000);
 
-  // サーバーでも会社の単価にそろえる：保存されている単価・名前を書き換えても、提出すると会社の単価になる
+  // サーバーでも会社の単価にそろえる：保存されている単価・名前を書き換えても、依頼すると設定の単価になる
   const snsId = psql(`select id from "Allowance" where "companyId"='${companyId}' and name='SNS投稿';`);
   const tampered = saved.map((e) => (e.allowanceId === snsId ? { ...e, unitPrice: 9999, label: "SNS（書き換え）" } : e));
   psql(`update "Allowance" set "staffAmount"=6000 where id='${snsId}';`);
-  // 会社が単価を変えた後に提出すると、会社の今の単価（6,000円）・名前にそろう
+  // 設定の単価を変えた後に依頼すると、今の単価（6,000円）・名前にそろう
   psql(`update "StaffInvoice" set expenses='${JSON.stringify(tampered)}'::jsonb where "staffUserId"='${staffId}';`);
-  await staff.reload();
-  await staff.getByTestId("staff-invoice-editor").waitFor();
-  staff.on("dialog", (d) => d.accept());
-  await staff.getByRole("button", { name: "提出する", exact: true }).click();
-  await staff.getByText("請求書を提出しました").waitFor();
+  await openCompanyInvoice(admin, month, staffId);
+  await requestFromCompanyEditor(admin);
   const after = JSON.parse(psql(`select expenses from "StaffInvoice" where "staffUserId"='${staffId}';`));
   const sns = after.find((e) => e.allowanceId === snsId);
-  log("提出時に会社の単価・名前にそろう（SNS投稿 5×6,000）", sns?.label === "SNS投稿" && sns?.unitPrice === 6000 && sns?.amount === 30000);
+  log("依頼する時に設定の単価・名前にそろう（SNS投稿 5×6,000）", sns?.label === "SNS投稿" && sns?.unitPrice === 6000 && sns?.amount === 30000);
 
-  // 会社の画面
-  admin.on("dialog", (d) => d.accept());
-  await admin.goto(`http://localhost:3000/company/payroll?month=${month}`);
-  await admin.getByTestId("received-staff-invoices").getByRole("button", { name: /委託太郎/ }).click();
-  const detail = admin.getByTestId("received-staff-invoice");
-  await detail.waitFor();
-  const detailText = await detail.innerText();
-  log("会社の画面に「設定の項目」と出る", (detailText.match(/設定の項目/g) ?? []).length === 2);
-  await admin.screenshot({ path: "/tmp/claude-0/-home-user-TeeRA/080a6f73-edd8-511c-aeae-9c93d46ffc7b/scratchpad/sinv-items-company.png", fullPage: true });
+  // スタッフの画面：会社が選んだ項目が出る。スタッフは足せない
+  await staff.goto(`http://localhost:3000/staff/invoices?month=${month}&company=${companyId}&seq=1`);
+  const sEditor = staff.getByTestId("staff-invoice-editor");
+  await sEditor.waitFor();
+  const sText = await sEditor.innerText();
+  log("スタッフの画面に会社が選んだ項目が出る", sText.includes("SNS投稿") && sText.includes("家賃控除") && sText.includes("交通費"));
+  log("スタッフは項目を足せない", (await sEditor.getByRole("button", { name: "＋その他の項目を足す" }).count()) === 0);
 
   // 勤務に付ける手当の候補には出ない
   const shiftOpts = psql(`select count(*) from "Allowance" where "companyId"='${companyId}' and usage='SHIFT';`);
