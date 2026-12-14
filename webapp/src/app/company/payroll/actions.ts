@@ -14,6 +14,7 @@ import {
   setContractorTaxExclusive,
 } from "@/lib/domain/staffInvoices";
 import { revalidatePath } from "next/cache";
+import { includeMissedEarlierShifts, dismissMissedEarlierShift } from "@/lib/domain/payroll";
 import { requireCompanyAdminOrEditor } from "@/lib/auth/session";
 import { canManageAny } from "@/lib/auth/permissions";
 import { prisma } from "@/lib/prisma";
@@ -78,6 +79,20 @@ export async function deleteLineAction(lineId: string) {
 }
 
 // ×で外した勤務を明細に戻す
+// 前の月までの入れ忘れの勤務を、この明細に入れる／❌（払わない）
+export async function includeMissedEarlierShiftsAction(salarySlipId: string, shiftIds: string[]) {
+  await assertAccess(salarySlipId);
+  if (!Array.isArray(shiftIds)) throw new Error("invalid");
+  await includeMissedEarlierShifts(salarySlipId, shiftIds.map(String).slice(0, 500));
+  revalidatePath("/company/payroll");
+}
+
+export async function dismissMissedEarlierShiftAction(salarySlipId: string, shiftId: string) {
+  await assertAccess(salarySlipId);
+  await dismissMissedEarlierShift(salarySlipId, String(shiftId));
+  revalidatePath("/company/payroll");
+}
+
 export async function restoreExcludedSalaryShiftAction(salarySlipId: string, shiftId: string) {
   await assertAccess(salarySlipId);
   await restoreExcludedSalaryShift(salarySlipId, String(shiftId));
