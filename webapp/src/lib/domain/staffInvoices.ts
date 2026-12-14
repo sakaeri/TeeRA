@@ -915,6 +915,16 @@ export async function previewInvoiceFromSlip(salarySlipId: string) {
   };
 }
 
+// 業務委託の人の支払明細を「スタッフに確認を依頼」→スタッフが請求書として発行する流れにするか。
+// 仮スタッフ（ログインできない）は確認できないので、雇用の人と同じく会社が支払明細を発行する。
+// すでに依頼した・請求書になった明細は、そのまま請求書の流れで扱う
+export async function usesStaffConfirmation(slip: { companyId: string; staffUserId: string; targetMonth: string; status: string }) {
+  if ((await getEmploymentType(slip.companyId, slip.staffUserId, slip.targetMonth)) !== "CONTRACTOR") return false;
+  if (slip.status === "REQUESTED" || slip.status === "INVOICED") return true;
+  const user = await prisma.user.findUnique({ where: { id: slip.staffUserId }, select: { isProxy: true } });
+  return !user?.isProxy;
+}
+
 // 支払明細の内容で、スタッフに確認を依頼する。その時に1件分を精算する（同じ人・同じ月で2回目以降は無料）
 export async function requestSalarySlipToStaff(params: { companyId: string; salarySlipId: string; userId: string }) {
   const slip = await prisma.salarySlip.findUnique({
@@ -923,8 +933,8 @@ export async function requestSalarySlipToStaff(params: { companyId: string; sala
   });
   if (!slip || slip.companyId !== params.companyId) throw new StaffInvoiceError("支払明細が見つかりません。");
   if (slip.status !== "DRAFT") throw new StaffInvoiceError("下書きの支払明細だけ、確認を依頼できます。");
-  if ((await getEmploymentType(slip.companyId, slip.staffUserId, slip.targetMonth)) !== "CONTRACTOR") {
-    throw new StaffInvoiceError("業務委託の契約の人だけ、確認を依頼できます。");
+  if (!(await usesStaffConfirmation(slip))) {
+    throw new StaffInvoiceError("業務委託の契約の人（仮スタッフを除く）だけ、確認を依頼できます。");
   }
   const membership = await prisma.companyMembership.findUniqueOrThrow({
     where: { userId_companyId: { userId: slip.staffUserId, companyId: slip.companyId } },

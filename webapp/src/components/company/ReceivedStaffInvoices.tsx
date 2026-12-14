@@ -179,8 +179,8 @@ export function ReceivedStaffInvoiceList({
                 </span>
                 <span aria-hidden className="shrink-0 text-lg leading-none text-muted">›</span>
               </button>
-              {/* 開く前でも削除できる（開かずに消せばTeeも使わない） */}
-              {!r.opened && DELETABLE.has(r.status) ? (
+              {/* 一覧からも削除できる（開かずに消せばTeeも使わない） */}
+              {DELETABLE.has(r.status) ? (
                 <button
                   type="button"
                   disabled={pending}
@@ -197,7 +197,7 @@ export function ReceivedStaffInvoiceList({
       </ul>
       {deleting ? (
         <ConfirmDialog
-          message={`${deleting.staffName}さんの請求書を削除します。${DELETE_MESSAGE.replace("開いた時に使ったTee・無料枠は戻りません。", "")}`}
+          message={`${deleting.staffName}さんの請求書を削除します。${deleting.opened ? DELETE_MESSAGE : DELETE_MESSAGE.replace("開いた時に使ったTee・無料枠は戻りません。", "")}`}
           confirmLabel="削除する"
           pending={pending}
           onConfirm={() => remove(deleting)}

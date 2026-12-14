@@ -7,7 +7,7 @@ import { getStaffTeamIds } from "@/lib/domain/teams";
 import { getTotals, getEmploymentType, payrollPeriod, buildSalarySlipPdfLines, orderSalarySlipPdfLines, resolveWorkplaceNamesByShiftId } from "@/lib/domain/payroll";
 import { todayJst } from "@/lib/date";
 import { SalarySlipDocument, type SalarySlipPdfData } from "@/lib/pdf/salarySlip";
-import { previewInvoiceFromSlip } from "@/lib/domain/staffInvoices";
+import { previewInvoiceFromSlip, usesStaffConfirmation } from "@/lib/domain/staffInvoices";
 import { renderStaffInvoicePdf } from "@/lib/pdf/renderStaffInvoicePdf";
 
 export async function GET(request: Request, { params }: RouteContext<"/api/salary-slips/[id]/pdf">) {
@@ -46,7 +46,7 @@ export async function GET(request: Request, { params }: RouteContext<"/api/salar
   }
 
   // 業務委託の人の見本は、スタッフが発行する請求書の形で出す（会社の画面だけ。保存・共有のボタンは出さない）
-  if (!effectiveIssueId && slip.status !== "ISSUED" && (await getEmploymentType(slip.companyId, slip.staffUserId, slip.targetMonth)) === "CONTRACTOR") {
+  if (!effectiveIssueId && slip.status !== "ISSUED" && (await usesStaffConfirmation(slip))) {
     const preview = await previewInvoiceFromSlip(slip.id);
     const buffer = await renderStaffInvoicePdf(preview, { watermarked: slip.status !== "INVOICED" });
     return new Response(new Uint8Array(buffer), {
