@@ -65,6 +65,64 @@ export async function payrollPeriod(companyId: string, targetMonth: string) {
   return closingPeriod(targetMonth, company?.payrollClosingDay);
 }
 
+const DAY_MS = 24 * 3600e3;
+const md = (d: Date) => `${d.getUTCMonth() + 1}/${d.getUTCDate()}`;
+const ymd = (d: Date) => d.toISOString().slice(0, 10);
+
+// 支払明細の対象期間（週払いで同じ月に何枚も作る時は、前の明細の「◯日まで」の次の日から、この明細の「◯日まで」）。
+// end は次の日の0時（含まない）。勤務を拾うのは月の初めから（前の明細に入った勤務は除く）なので、
+// 後から承認した前の週の勤務も次の明細に入る。label は1枚目で締め日まで・締め日が末日なら null
+export async function salarySlipRange(slip: { companyId: string; staffUserId: string; targetMonth: string; sequence: number; periodEnd: string | null }) {
+  const period = await payrollPeriod(slip.companyId, slip.targetMonth);
+  const lastDay = new Date(period.end.getTime() - DAY_MS);
+  const prev =
+    slip.sequence > 1
+      ? await prisma.salarySlip.findFirst({
+          where: { companyId: slip.companyId, staffUserId: slip.staffUserId, targetMonth: slip.targetMonth, sequence: { lt: slip.sequence } },
+          orderBy: { sequence: "desc" },
+          select: { periodEnd: true },
+        })
+      : null;
+  const prevEnd = parseYmd(prev?.periodEnd);
+  const start = prevEnd && prevEnd >= period.start && prevEnd < lastDay ? new Date(prevEnd.getTime() + DAY_MS) : period.start;
+  const until = parseYmd(slip.periodEnd);
+  const last = until && until >= start && until < lastDay ? until : lastDay;
+  const end = new Date(last.getTime() + DAY_MS);
+  const whole = start.getTime() === period.start.getTime() && last.getTime() === lastDay.getTime();
+  return {
+    period,
+    start,
+    end,
+    // 日付の選び方（この日から・この日まで）
+    firstDay: ymd(start),
+    lastDay: ymd(last),
+    monthLastDay: ymd(lastDay),
+    label: whole ? period.rangeLabel : `${md(start)}〜${md(last)}`,
+    // 一覧などに出す短い期間（1か月分のままなら null）
+    partLabel: whole ? null : `${md(start)}〜${md(last)}`,
+  };
+}
+
+function parseYmd(value: string | null | undefined) {
+  if (!value || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return null;
+  const d = new Date(`${value}T00:00:00.000Z`);
+  return Number.isNaN(d.getTime()) ? null : d;
+}
+
+// 同じ月の、ほかの支払明細（週払いの前後の分）に入っている・✕で外した勤務
+async function otherSlipsShiftIds(slip: { id: string; companyId: string; staffUserId: string; targetMonth: string }) {
+  const others = await prisma.salarySlip.findMany({
+    where: { companyId: slip.companyId, staffUserId: slip.staffUserId, targetMonth: slip.targetMonth, id: { not: slip.id } },
+    select: { excludedShiftIds: true, lines: { where: { shiftId: { not: null } }, select: { shiftId: true } } },
+  });
+  const ids = new Set<string>();
+  for (const o of others) {
+    for (const id of stringList(o.excludedShiftIds)) ids.add(id);
+    for (const l of o.lines) if (l.shiftId) ids.add(l.shiftId);
+  }
+  return ids;
+}
+
 // シフトの日付時点で有効だった契約（＝基本給バージョン）を解決する必要が
 // あるため、ACTIVE/ENDEDを問わず全契約を取得し、呼び出し側でシフトごとに
 // 日付解決する。「現在ACTIVEな契約」だけを見ると、契約満了→期間を空けて
@@ -693,13 +751,14 @@ export async function moveContractStartEarlier(contractId: string, newStart: Dat
 // 稼働支給額 always recalculates fresh from that month's approved shifts —
 // unfinalized months regenerate their SHIFT lines each time this runs, but
 // CUSTOM lines and deductions/leave settings are left untouched.
-export async function regenerateShiftLines(params: { companyId: string; staffUserId: string; targetMonth: string }) {
+export async function regenerateShiftLines(params: { companyId: string; staffUserId: string; targetMonth: string; sequence?: number }) {
   const slip = await prisma.salarySlip.findUniqueOrThrow({
     where: {
-      companyId_staffUserId_targetMonth: {
+      companyId_staffUserId_targetMonth_sequence: {
         companyId: params.companyId,
         staffUserId: params.staffUserId,
         targetMonth: params.targetMonth,
+        sequence: params.sequence ?? 1,
       },
     },
     include: { _count: { select: { issues: true } } },
@@ -717,11 +776,17 @@ export async function regenerateShiftLines(params: { companyId: string; staffUse
   const excludedKeys = excludedKeysOf(slip.excludedLineKeys);
   // 業務委託のスタッフが請求書（確認待ち・承認済み）に入れた勤務は、支払明細には載せない（二重に払わないため）
   const invoiced = await staffInvoicedLineShiftIds(params.companyId, params.staffUserId);
+  // 週払い：同じ月のほかの明細に入れた勤務は入れない。この明細の「◯日まで」より後の勤務は次の明細へ
+  const otherSlips = await otherSlipsShiftIds(slip);
+  const range = await salarySlipRange(slip);
   const { lines, unresolved, hasContract, deductionUses } = await computeApprovedWorkLines({
-    ...params,
-    excludedShiftIds: new Set([...manuallyExcludedShiftIds, ...invoiced.work]),
-    excludedCancelPayShiftIds: invoiced.cancelPay,
+    companyId: params.companyId,
+    staffUserId: params.staffUserId,
+    targetMonth: params.targetMonth,
+    excludedShiftIds: new Set([...manuallyExcludedShiftIds, ...invoiced.work, ...otherSlips]),
+    excludedCancelPayShiftIds: new Set([...invoiced.cancelPay, ...otherSlips]),
     includeCancelPay: true,
+    range: { start: range.period.start, end: range.end },
     extraShiftIds: stringList(slip.includedShiftIds),
   });
   // 食堂の利用など、勤務に付けた「給料から引くもの」を控除に入れ直す
@@ -739,15 +804,17 @@ export async function regenerateShiftLines(params: { companyId: string; staffUse
   const periodContract = hasContract ? pickContractForDate(await contractsWithWageVersions(params.companyId, params.staffUserId), lastDayOfPeriod) : null;
   const periodWage = periodContract ? resolveContractWageVersion(periodContract.wageVersions, lastDayOfPeriod) : null;
   const monthlyWage = periodContract?.template.wageType === "MONTHLY" && periodWage && periodWage.wageAmount > 0 ? { amount: periodWage.wageAmount } : null;
+  // スタッフが自分で出した請求書に入っている勤務（支払明細から作った請求書の分は、ほかの明細に入っているので数えない）
+  const ownInvoiced = [...invoiced.work].filter((id) => !otherSlips.has(id));
   const invoicedCount =
-    invoiced.work.size > 0
+    ownInvoiced.length > 0
       ? await prisma.workReport.count({
           where: {
             staffUserId: params.staffUserId,
             outcome: "WORKED",
             approvalStatus: "APPROVED",
-            shiftId: { in: [...invoiced.work] },
-            shift: { companyId: params.companyId, date: { gte: period.start, lt: period.end } },
+            shiftId: { in: ownInvoiced },
+            shift: { companyId: params.companyId, date: { gte: period.start, lt: range.end } },
           },
         })
       : 0;
@@ -820,7 +887,8 @@ export async function regenerateShiftLines(params: { companyId: string; staffUse
     // 月給の人：その月の月給の行を自動で入れる（勤務ごとには払わない）。✕で外した月は入れない。
     // 手で直した行はそのまま。手で入れた「月給」「基本給」の行（金額あり）があれば二重にしない
     const autoLine = await tx.salarySlipLine.findFirst({ where: { salarySlipId: slip.id, autoKey: MONTHLY_SALARY_KEY } });
-    const monthly = excludedKeys.has(MONTHLY_SALARY_KEY) ? null : monthlyWage;
+    // 月給は1枚目の明細にだけ入れる
+    const monthly = excludedKeys.has(MONTHLY_SALARY_KEY) || slip.sequence > 1 ? null : monthlyWage;
     if (!monthly) {
       if (autoLine) await tx.salarySlipLine.delete({ where: { id: autoLine.id } });
     } else if (autoLine) {
@@ -947,14 +1015,10 @@ function previousTargetMonth(targetMonth: string) {
 // 前月分の明細（下書き/発行済み問わず）を取得 — カスタム項目/控除/支払日/
 // 備考の引き継ぎで共通して使う。
 async function findPreviousSalarySlip(params: { companyId: string; staffUserId: string; targetMonth: string }) {
-  return prisma.salarySlip.findUnique({
-    where: {
-      companyId_staffUserId_targetMonth: {
-        companyId: params.companyId,
-        staffUserId: params.staffUserId,
-        targetMonth: previousTargetMonth(params.targetMonth),
-      },
-    },
+  // 週払いで何枚もある月は、いちばん後の明細から引き継ぐ
+  return prisma.salarySlip.findFirst({
+    where: { companyId: params.companyId, staffUserId: params.staffUserId, targetMonth: previousTargetMonth(params.targetMonth) },
+    orderBy: { sequence: "desc" },
     include: { lines: { where: { kind: "CUSTOM", autoKey: null }, orderBy: [{ sortOrder: "asc" }, { id: "asc" }] } },
   });
 }
@@ -993,20 +1057,19 @@ async function isMonthlyContractAt(companyId: string, staffUserId: string, targe
   return contract?.template.wageType === "MONTHLY";
 }
 
+// 支払明細を開く（無ければ作る）。週払いの2枚目以降は「＋次の分を作る」で作るので、無ければ1枚目を開く
 export async function getOrCreateSalarySlip(params: {
   companyId: string;
   staffUserId: string;
   targetMonth: string;
+  sequence?: number;
 }) {
-  let slip = await prisma.salarySlip.findUnique({
-    where: {
-      companyId_staffUserId_targetMonth: {
-        companyId: params.companyId,
-        staffUserId: params.staffUserId,
-        targetMonth: params.targetMonth,
-      },
-    },
-  });
+  const key = { companyId: params.companyId, staffUserId: params.staffUserId, targetMonth: params.targetMonth };
+  let slip =
+    params.sequence && params.sequence > 1
+      ? await prisma.salarySlip.findUnique({ where: { companyId_staffUserId_targetMonth_sequence: { ...key, sequence: params.sequence } } })
+      : null;
+  slip ??= await prisma.salarySlip.findUnique({ where: { companyId_staffUserId_targetMonth_sequence: { ...key, sequence: 1 } } });
 
   if (!slip) {
     const prevSlip = await findPreviousSalarySlip(params);
@@ -1039,7 +1102,7 @@ export async function getOrCreateSalarySlip(params: {
     });
   }
 
-  const { unresolved, invoicedCount } = await regenerateShiftLines(params);
+  const { unresolved, invoicedCount } = await regenerateShiftLines({ ...key, sequence: slip.sequence });
   const full = await prisma.salarySlip.findUniqueOrThrow({
     where: { id: slip.id },
     include: { lines: { orderBy: [{ sortOrder: "asc" }, { id: "asc" }] } },
@@ -1277,7 +1340,10 @@ export async function issueSalarySlip(params: { salarySlipId: string; issuedByUs
     include: { lines: { orderBy: [{ sortOrder: "asc" }, { id: "asc" }] }, staff: true, issues: true },
   });
 
-  const alreadyIssuedThisMonth = slip.issues.length > 0;
+  // 同じ人・同じ月は何枚発行しても1回分（週払いの2枚目以降・直して出し直し）
+  const alreadyIssuedThisMonth =
+    slip.issues.length > 0 ||
+    (await prisma.salarySlipIssue.count({ where: { salarySlip: { companyId: slip.companyId, staffUserId: slip.staffUserId, targetMonth: slip.targetMonth } } })) > 0;
   const totals = computeTotals(slip);
   // 有給休暇を設定済み（付与管理を開始済み）かどうかはPDFの有給行の表示要否に
   // 使う — 発行時点の状態をスナップショットに固定する。
@@ -1286,7 +1352,7 @@ export async function issueSalarySlip(params: { salarySlipId: string; issuedByUs
     select: { nextPaidLeaveGrantDate: true, bankName: true, branchName: true, accountType: true, accountNumber: true, accountHolderName: true },
   });
   const paidLeaveConfigured = membership?.nextPaidLeaveGrantDate != null;
-  const period = await payrollPeriod(slip.companyId, slip.targetMonth);
+  const period = await salarySlipRange(slip);
 
   return prisma.$transaction(async (tx) => {
     let countsAgainstQuota = false;
@@ -1319,7 +1385,7 @@ export async function issueSalarySlip(params: { salarySlipId: string; issuedByUs
           staffName: slip.staff.name,
           targetMonth: slip.targetMonth,
           // 締め日が末日でない会社は、発行した時点の対象期間を残す
-          periodRangeLabel: period.rangeLabel,
+          periodRangeLabel: period.label,
           paymentDay: slip.paymentDay,
           note: slip.note,
           groupShiftLines: slip.groupShiftLines,
@@ -1355,7 +1421,7 @@ export async function listSalarySlipsForCompany(companyId: string, targetMonth: 
   return prisma.salarySlip.findMany({
     where: { companyId, targetMonth },
     include: { staff: true, lines: { orderBy: [{ sortOrder: "asc" }, { id: "asc" }] }, issues: true, staffInvoice: { select: { status: true, returnReason: true } } },
-    orderBy: { createdAt: "asc" },
+    orderBy: [{ createdAt: "asc" }, { sequence: "asc" }],
   });
 }
 
@@ -1435,9 +1501,74 @@ export async function restoreExcludedSalaryShift(salarySlipId: string, shiftId: 
 // 給料明細の下書きを消す（手で足した行・控除・メモも消える。勤務の行は開き直せば作り直される）。
 // 発行してから「内容を修正する」で下書きに戻したものも消せる。発行したPDFはスタッフからも見えなくなる
 // （発行の記録は無料枠・Teeの数え方に使うので、明細から切り離して残す）
+// 週払い：この明細の「◯日まで」を決める（業務委託の人の、下書きのいちばん後の明細だけ）。null＝締め日まで
+export async function setSalarySlipPeriodEnd(salarySlipId: string, periodEnd: string | null) {
+  const slip = await prisma.salarySlip.findUniqueOrThrow({ where: { id: salarySlipId } });
+  if (slip.status !== "DRAFT") throw new Error("not_draft");
+  if ((await getEmploymentType(slip.companyId, slip.staffUserId, slip.targetMonth)) !== "CONTRACTOR") throw new Error("not_contractor");
+  const later = await prisma.salarySlip.count({
+    where: { companyId: slip.companyId, staffUserId: slip.staffUserId, targetMonth: slip.targetMonth, sequence: { gt: slip.sequence } },
+  });
+  if (later > 0) throw new Error("not_latest");
+  const range = await salarySlipRange({ ...slip, periodEnd: null });
+  let value: string | null = null;
+  if (periodEnd) {
+    const d = parseYmd(periodEnd);
+    if (!d || periodEnd < range.firstDay || periodEnd > range.monthLastDay) throw new Error("invalid_date");
+    value = periodEnd === range.monthLastDay ? null : periodEnd;
+  }
+  await prisma.salarySlip.update({ where: { id: slip.id }, data: { periodEnd: value } });
+}
+
+// 週払い：この月の次の分の支払明細を作る（前の明細をスタッフに確認を依頼した・発行した後だけ）。作った明細の番号を返す
+export async function createNextSalarySlip(params: { companyId: string; staffUserId: string; targetMonth: string }) {
+  const latest = await prisma.salarySlip.findFirst({
+    where: { companyId: params.companyId, staffUserId: params.staffUserId, targetMonth: params.targetMonth },
+    orderBy: { sequence: "desc" },
+  });
+  if (!latest || latest.status === "DRAFT") throw new Error("latest_is_draft");
+  if ((await getEmploymentType(params.companyId, params.staffUserId, params.targetMonth)) !== "CONTRACTOR") throw new Error("not_contractor");
+  const range = await salarySlipRange(latest);
+  if (range.lastDay >= range.monthLastDay) throw new Error("month_done");
+  const created = await prisma.salarySlip.create({
+    data: {
+      companyId: params.companyId,
+      staffUserId: params.staffUserId,
+      targetMonth: params.targetMonth,
+      sequence: latest.sequence + 1,
+      // 控除・支払日・備考・PDFの載せ方は前の分と同じ（手で足した行は引き継がない）
+      deductions: ((latest.deductions as DeductionItem[]) ?? []).filter((d) => !d.auto) as never,
+      paymentDay: latest.paymentDay,
+      note: latest.note,
+      groupShiftLines: latest.groupShiftLines,
+      showWorkplace: latest.showWorkplace,
+      lineOrder: (latest.lineOrder ?? []) as never,
+    },
+  });
+  return created.sequence;
+}
+
+// 同じ月に何枚もある時（週払い）の「（2枚目）12/8〜12/14」のような見出し
+export async function salarySlipPartLabels(slips: { id: string; companyId: string; staffUserId: string; targetMonth: string; sequence: number; periodEnd: string | null }[]) {
+  const counts = new Map<string, number>();
+  for (const s of slips) counts.set(`${s.staffUserId}|${s.targetMonth}`, (counts.get(`${s.staffUserId}|${s.targetMonth}`) ?? 0) + 1);
+  const out = new Map<string, string>();
+  for (const s of slips) {
+    if (s.sequence === 1 && !s.periodEnd && counts.get(`${s.staffUserId}|${s.targetMonth}`) === 1) continue;
+    const range = await salarySlipRange(s);
+    out.set(s.id, `${s.sequence > 1 ? `（${s.sequence}枚目）` : ""}${range.partLabel ?? ""}`);
+  }
+  return out;
+}
+
 export async function deleteDraftSalarySlip(salarySlipId: string) {
   const slip = await prisma.salarySlip.findUniqueOrThrow({ where: { id: salarySlipId } });
   if (slip.status !== "DRAFT") throw new Error("not_deletable");
+  // 週払いで後の分の明細があるものは消さない（期間がずれるため）
+  const later = await prisma.salarySlip.count({
+    where: { companyId: slip.companyId, staffUserId: slip.staffUserId, targetMonth: slip.targetMonth, sequence: { gt: slip.sequence } },
+  });
+  if (later > 0) throw new Error("not_deletable");
   await prisma.salarySlip.delete({ where: { id: slip.id } });
 }
 

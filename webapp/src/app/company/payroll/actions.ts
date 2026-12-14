@@ -15,7 +15,7 @@ import {
   deleteReceivedStaffInvoice,
 } from "@/lib/domain/staffInvoices";
 import { revalidatePath } from "next/cache";
-import { includeMissedEarlierShifts, dismissMissedEarlierShift } from "@/lib/domain/payroll";
+import { includeMissedEarlierShifts, dismissMissedEarlierShift, setSalarySlipPeriodEnd, createNextSalarySlip } from "@/lib/domain/payroll";
 import { requireCompanyAdminOrEditor } from "@/lib/auth/session";
 import { canManageAny } from "@/lib/auth/permissions";
 import { prisma } from "@/lib/prisma";
@@ -86,6 +86,21 @@ export async function includeMissedEarlierShiftsAction(salarySlipId: string, shi
   if (!Array.isArray(shiftIds)) throw new Error("invalid");
   await includeMissedEarlierShifts(salarySlipId, shiftIds.map(String).slice(0, 500));
   revalidatePath("/company/payroll");
+}
+
+// 週払い：この明細の「◯日まで」（null＝締め日まで）
+export async function setSalarySlipPeriodEndAction(salarySlipId: string, periodEnd: string | null) {
+  await assertAccess(salarySlipId);
+  await setSalarySlipPeriodEnd(salarySlipId, periodEnd ? String(periodEnd) : null);
+  revalidatePath("/company/payroll");
+}
+
+// 週払い：次の分の支払明細を作る。作った明細の番号を返す（その画面を開く）
+export async function createNextSalarySlipAction(salarySlipId: string) {
+  const { slip } = await assertAccess(salarySlipId, { allowLocked: true });
+  const sequence = await createNextSalarySlip({ companyId: slip.companyId, staffUserId: slip.staffUserId, targetMonth: slip.targetMonth });
+  revalidatePath("/company/payroll");
+  return { sequence, staffUserId: slip.staffUserId, targetMonth: slip.targetMonth };
 }
 
 export async function dismissMissedEarlierShiftAction(salarySlipId: string, shiftId: string) {

@@ -380,11 +380,12 @@ export async function getStaffMonthDetail(params: {
   // いれば（下書きでも）差引支給額を表示し、まだ無ければnull（未計算）の
   // ままボタンのラベルで案内する。
   const targetMonth = `${params.year}-${String(params.month).padStart(2, "0")}`;
-  const salarySlip = await prisma.salarySlip.findUnique({
-    where: { companyId_staffUserId_targetMonth: { companyId: params.companyId, staffUserId: params.userId, targetMonth } },
+  // 週払いで何枚もある月は合計
+  const salarySlips = await prisma.salarySlip.findMany({
+    where: { companyId: params.companyId, staffUserId: params.userId, targetMonth },
     include: { lines: true },
   });
-  const salarySlipNet = salarySlip ? getTotals(salarySlip).net : null;
+  const salarySlipNet = salarySlips.length ? salarySlips.reduce((sum, s) => sum + getTotals(s).net, 0) : null;
 
   const paidLeave = await getPaidLeaveInfo(membership.id);
   const idDocumentHistory = await listIdDocumentUploadHistory(membership.id);

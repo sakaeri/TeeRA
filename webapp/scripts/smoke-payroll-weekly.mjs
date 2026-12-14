@@ -1,0 +1,158 @@
+import { chromium } from "playwright-core";
+import { execSync } from "node:child_process";
+import { extractMagicLinkFromLog } from "./_lib/magicLinkAuth.mjs";
+import { requestSlipToStaff } from "./_lib/companyStaffInvoice.mjs";
+
+// 週払い（業務委託の人）：
+// ・支払明細の「対象期間：◯/1〜［◯日］まで」で最後の日を選ぶと、それより後の勤務は入らない
+// ・スタッフに確認を依頼した後、一覧の「＋次の分を作る」で2枚目（残りの勤務）ができる
+// ・後から承認した前の週の勤務は、まだ明細に入っていなければ次の明細に入る
+// ・Teeは同じ人・同じ月で1回分だけ。請求書は2枚目として作られ、対象期間が入る
+// ・一覧に「（2枚目）◯/8〜◯/15」と出る
+
+function log(label, ok) {
+  console.log(`${ok ? "OK  " : "FAIL"} ${label}`);
+  if (!ok) process.exitCode = 1;
+}
+function psql(sql) {
+  return execSync(`PGPASSWORD=postgres psql -h localhost -U postgres -d teera -t -A -c "${sql.replace(/"/g, '\\"')}"`)
+    .toString()
+    .split("\n")
+    .filter((line) => !/^(INSERT|UPDATE|DELETE)\s/.test(line))
+    .join("\n")
+    .trim();
+}
+async function waitDb(sql, expected, ms = 8000) {
+  const until = Date.now() + ms;
+  while (Date.now() < until) {
+    if (psql(sql) === expected) return true;
+    await new Promise((r) => setTimeout(r, 300));
+  }
+  return false;
+}
+function monthAgo(n) {
+  const d = new Date(Date.now() + 9 * 3600e3);
+  const p = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() - n, 1));
+  return `${p.getUTCFullYear()}-${String(p.getUTCMonth() + 1).padStart(2, "0")}`;
+}
+
+const browser = await chromium.launch({ executablePath: "/opt/pw-browsers/chromium" });
+const admin = await (await browser.newContext()).newPage();
+const suffix = Date.now();
+const companyName = `週払い株式会社${suffix}`;
+const m = monthAgo(1);
+const mm = Number(m.slice(5, 7));
+
+try {
+  await admin.goto("http://localhost:3000/register");
+  await admin.fill("#name", "給与担当");
+  await admin.fill("#email", `weekly-admin-${suffix}@example.com`);
+  await admin.click("button[type=submit]");
+  await admin.waitForTimeout(400);
+  await admin.goto(extractMagicLinkFromLog());
+  await admin.waitForURL("http://localhost:3000/register/company");
+  await admin.fill("#name", companyName);
+  await admin.click("button[type=submit]");
+  await admin.waitForURL("http://localhost:3000/company");
+  const companyId = psql(`select id from "Company" where name='${companyName}';`);
+  psql(`update "Company" set "teeBalance"=5 where id='${companyId}';`);
+
+  const staffId = psql(
+    `with ins as (insert into "User" (id, email, name, "updatedAt") values (gen_random_uuid()::text, 'weekly-staff-${suffix}@example.com', '週払太郎', now()) returning id) select id from ins;`,
+  );
+  psql(`insert into "CompanyMembership" (id, "userId", "companyId", role) values (gen_random_uuid()::text, '${staffId}', '${companyId}', 'STAFF');`);
+  const tpl = psql(
+    `insert into "ContractTemplate" (id, "companyId", title, "employmentType", "workplaceType", "jobDescription", "scheduleType", "wageType", "wageAmount", "contractPeriodType", "contractStartDate", status, "updatedAt") values (gen_random_uuid()::text, '${companyId}', '業務委託契約', 'CONTRACTOR', 'INHOUSE', 'キャディ', 'SHIFT', 'HOURLY', 1000, 'INDEFINITE', '2026-01-01', 'LOCKED', now()) returning id;`,
+  );
+  const contractId = psql(
+    `insert into "StaffContract" (id, "templateId", "staffUserId", "wageAmountSnapshot", "contractStartDate", status, "consentedAt", "partyName", "partyAddress", "updatedAt") values (gen_random_uuid()::text, '${tpl}', '${staffId}', 1000, '2026-01-01', 'ACTIVE', now(), '週払 太郎', '東京都', now()) returning id;`,
+  );
+  psql(`insert into "StaffContractWageVersion" (id, "staffContractId", "wageAmount", "effectiveFrom") values (gen_random_uuid()::text, '${contractId}', 1000, '2026-01-01');`);
+  const addShift = (day, minutes) => {
+    const shiftId = psql(
+      `insert into "Shift" (id, "companyId", "staffUserId", source, "taskName", date, "startTime", "endTime", "isAllDay", "isUndecided", status, "createdVia", "createdAt", "updatedAt") values (gen_random_uuid()::text, '${companyId}', '${staffId}', 'INHOUSE', 'キャディ', '${m}-${day}', '08:00', '17:00', false, false, 'CONFIRMED', 'ASSIGN', now(), now()) returning id;`,
+    );
+    psql(
+      `insert into "WorkReport" (id, "shiftId", "staffUserId", outcome, "approvalStatus", "computedMinutes", "submittedAt", "createdAt", "updatedAt") values (gen_random_uuid()::text, '${shiftId}', '${staffId}', 'WORKED', 'APPROVED', ${minutes}, now(), now(), now());`,
+    );
+    return shiftId;
+  };
+  const d03 = addShift("03", 60);
+  const d10 = addShift("10", 120);
+  const d20 = addShift("20", 180);
+  const slipOf = (seq) => psql(`select id from "SalarySlip" where "staffUserId"='${staffId}' and "targetMonth"='${m}' and sequence=${seq};`);
+  const shiftLines = (slipId) => psql(`select coalesce(string_agg("shiftId", ',' order by description), '') from "SalarySlipLine" where "salarySlipId"='${slipId}' and kind='SHIFT';`);
+
+  // 1枚目：7日までにする
+  await admin.goto(`http://localhost:3000/company/payroll?month=${m}&staff=${staffId}`);
+  await admin.getByRole("heading", { name: "勤務内訳" }).waitFor();
+  const bar = admin.getByTestId("slip-period");
+  log("業務委託の人の明細に「対象期間：◯/1〜［日付］まで」が出る", (await bar.innerText()).includes(`対象期間：${mm}/1〜`) && (await admin.getByTestId("slip-period-end").count()) === 1);
+  const slip1 = slipOf(1);
+  log("最初は月の全部の勤務が入る", shiftLines(slip1).split(",").length === 3);
+  await admin.getByTestId("slip-period-end").fill(`${m}-07`);
+  await waitDb(`select "periodEnd" from "SalarySlip" where id='${slip1}';`, `${m}-07`);
+  await admin.reload();
+  await admin.getByRole("heading", { name: "勤務内訳" }).waitFor();
+  log("7日までにすると、8日以降の勤務は入らない", shiftLines(slip1) === d03);
+
+  // 確認を依頼（1Tee）
+  await requestSlipToStaff(admin);
+  log("依頼で1Tee減る", psql(`select "teeBalance" from "Company" where id='${companyId}';`) === "4");
+  log("請求書の対象期間が「◯/1〜◯/7」", psql(`select "periodRangeLabel" from "StaffInvoice" where "sourceSalarySlipId"='${slip1}';`) === `${mm}/1〜${mm}/7`);
+  log("依頼した後は「＋次の分を作る」が明細にも出る", (await admin.getByTestId("slip-create-next").innerText()).includes(`${mm}/8〜`));
+
+  // 一覧から「＋次の分を作る」
+  await admin.goto(`http://localhost:3000/company/payroll?month=${m}`);
+  const nextBtn = admin.getByTestId("list-create-next");
+  log("一覧の行に「＋次の分を作る（◯/8〜）」が出る", (await nextBtn.innerText()).includes(`${mm}/8〜`));
+  // 後から前の週の勤務を承認した（1枚目は依頼済み）→ 2枚目に入る
+  const d05 = addShift("05", 240);
+  await nextBtn.click();
+  await admin.waitForURL(/seq=2/);
+  await admin.getByRole("heading", { name: "勤務内訳" }).waitFor();
+  const slip2 = slipOf(2);
+  log("2枚目ができて、残りの勤務と後から承認した勤務が入る", shiftLines(slip2).split(",").sort().join(",") === [d05, d10, d20].sort().join(","));
+  log("2枚目の見出しに「2枚目」「◯/8〜」", (await bar.innerText()).includes("2枚目") && (await bar.innerText()).includes(`${mm}/8〜`));
+
+  // 2枚目を15日まで → 依頼（Teeはかからない）
+  await admin.getByTestId("slip-period-end").fill(`${m}-15`);
+  await waitDb(`select "periodEnd" from "SalarySlip" where id='${slip2}';`, `${m}-15`);
+  await admin.reload();
+  await admin.getByRole("heading", { name: "勤務内訳" }).waitFor();
+  log("2枚目を15日までにすると、20日の勤務は入らない", shiftLines(slip2).split(",").sort().join(",") === [d05, d10].sort().join(","));
+  await admin.getByTestId("slip-request").click();
+  const dialog = await admin.locator(".fixed").filter({ hasText: "確認を依頼しますか" }).first().innerText();
+  log("2枚目の依頼はTeeを使うと出ない", !dialog.includes("Tee"));
+  await admin.getByRole("button", { name: "確認を依頼する" }).click();
+  await admin.getByTestId("slip-request-pending").waitFor();
+  log("2枚目の依頼ではTeeは減らない", psql(`select "teeBalance" from "Company" where id='${companyId}';`) === "4");
+  log(
+    "2枚目の請求書は2番・対象期間は「◯/8〜◯/15」",
+    psql(`select sequence || '|' || "periodRangeLabel" from "StaffInvoice" where "sourceSalarySlipId"='${slip2}';`) === `2|${mm}/8〜${mm}/15`,
+  );
+
+  // 一覧の表示
+  await admin.goto(`http://localhost:3000/company/payroll?month=${m}`);
+  const labels = await admin.getByTestId("slip-part-label").allInnerTexts();
+  log("一覧に「（2枚目）◯/8〜◯/15」と出る", labels.includes(`（2枚目）${mm}/8〜${mm}/15`) && labels.includes(`${mm}/1〜${mm}/7`));
+  log("「＋次の分を作る」はいちばん後の明細にだけ出る", (await admin.getByTestId("list-create-next").count()) === 1 && (await admin.getByTestId("list-create-next").innerText()).includes(`${mm}/16〜`));
+  await admin.waitForTimeout(1500);
+  await admin.screenshot({ path: "/tmp/claude-0/-home-user-TeeRA/080a6f73-edd8-511c-aeae-9c93d46ffc7b/scratchpad/weekly-list.png", fullPage: true });
+
+  // 3枚目：月の終わりまで。「＋次の分を作る」は出ない
+  await admin.getByTestId("list-create-next").click();
+  await admin.waitForURL(/seq=3/);
+  await admin.getByRole("heading", { name: "勤務内訳" }).waitFor();
+  log("3枚目には20日の勤務だけ", shiftLines(slipOf(3)) === d20);
+  await admin.waitForTimeout(1500);
+  await admin.screenshot({ path: "/tmp/claude-0/-home-user-TeeRA/080a6f73-edd8-511c-aeae-9c93d46ffc7b/scratchpad/weekly-slip3.png" });
+  await requestSlipToStaff(admin);
+  log("月の終わりまでの明細は依頼しても「＋次の分を作る」が出ない", (await admin.getByTestId("slip-create-next").count()) === 0);
+  log("Teeは月に1回分だけ", psql(`select "teeBalance" from "Company" where id='${companyId}';`) === "4");
+} catch (e) {
+  console.error(e);
+  process.exitCode = 1;
+} finally {
+  await browser.close();
+}

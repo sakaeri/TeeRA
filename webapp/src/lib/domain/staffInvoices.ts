@@ -1,6 +1,6 @@
 import "server-only";
 import { prisma } from "@/lib/prisma";
-import { computeApprovedWorkLines, getEmploymentType, payrollPeriod, staffInvoicedLineShiftIds, type ComputedWorkLine } from "@/lib/domain/payroll";
+import { computeApprovedWorkLines, getEmploymentType, payrollPeriod, salarySlipRange, staffInvoicedLineShiftIds, type ComputedWorkLine } from "@/lib/domain/payroll";
 import { hasRemainingPdfQuota } from "@/lib/domain/plans";
 import { postLedgerEntry } from "@/lib/domain/wallet";
 import { monthContaining } from "@/lib/closingPeriod";
@@ -829,6 +829,8 @@ async function invoiceContentFromSlip(slip: {
   companyId: string;
   staffUserId: string;
   targetMonth: string;
+  sequence: number;
+  periodEnd: string | null;
   lines: SlipLineRow[];
   deductions: unknown;
   paidLeaveDaysUsed: number;
@@ -854,8 +856,8 @@ async function invoiceContentFromSlip(slip: {
   const expenses: StaffInvoiceExpense[] = ((slip.deductions as { label: string; amount: number }[]) ?? [])
     .filter((d) => d && d.amount)
     .map((d) => ({ label: d.label, quantity: 1, unitPrice: -d.amount, amount: -d.amount }));
-  const period = await payrollPeriod(slip.companyId, slip.targetMonth);
-  return { workLines, expenses, periodRangeLabel: period.rangeLabel };
+  const range = await salarySlipRange(slip);
+  return { workLines, expenses, periodRangeLabel: range.label };
 }
 
 export async function salarySlipRequestCost(slip: { companyId: string; staffUserId: string; targetMonth: string; staffInvoice: { chargeSettledAt: Date | null } | null }) {
