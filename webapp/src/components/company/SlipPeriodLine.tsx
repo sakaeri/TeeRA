@@ -12,12 +12,10 @@ function nextDay(ymd: string) {
   return d.toISOString().slice(0, 10);
 }
 
-// 業務委託の人の支払明細の対象期間。ふだん（1か月分）はカレンダーのマークだけ出し、
-// 週払いなどで途中までにした時・2枚目以降は「〜12/7までの分」と文字で出す（日付はカレンダーのマークから選ぶ）。
+// 業務委託の人の支払明細の「〜12/31までの勤務 ▾」（勤務内訳の見出しの下）。押すと、週払いなどで途中の日までの分にできる。
 // スタッフに確認を依頼した（発行した）後は「＋次の分を作る」で、残りの勤務の明細を作る
-export function SlipPeriodBar({
+export function SlipPeriodLine({
   slipId,
-  sequence,
   firstDay,
   lastDay,
   monthLastDay,
@@ -27,12 +25,11 @@ export function SlipPeriodBar({
   canCreateNext,
 }: {
   slipId: string;
-  sequence: number;
   firstDay: string;
   lastDay: string;
   monthLastDay: string;
-  // 期間の表示（「〜12/7までの分」・締め日が末日でない会社の1か月分は「対象期間：11/21〜12/20」。なければ null）
-  label: string | null;
+  // 「〜12/31までの勤務」「2枚目・〜12/15までの勤務」
+  label: string;
   // 途中までにした・2枚目以降
   partial: boolean;
   editable: boolean;
@@ -122,40 +119,24 @@ export function SlipPeriodBar({
     </div>
   ) : null;
 
-  const calendarButton = editable ? (
-    <button
-      type="button"
-      onClick={() => {
-        setValue(lastDay);
-        setOpen(true);
-      }}
-      aria-label="どの日までの分にするか選ぶ"
-      title="どの日までの分にするか選ぶ"
-      className="flex h-7 w-7 items-center justify-center rounded-md text-base hover:bg-sky-100"
-      data-testid="slip-period-open"
-    >
-      📅
-    </button>
-  ) : null;
-
-  // 1か月分のまま：締め日が末日でない会社は期間の文字、あとはカレンダーのマークだけ
-  if (!partial) {
-    if (!label && !editable && !canCreateNext) return null;
-    return (
-      <div className="mb-3 flex flex-wrap items-center gap-2 text-xs" data-testid="slip-period">
-        {label ? <span className="rounded-lg bg-sky-50 px-3 py-1.5 text-sky-900">{label}</span> : null}
-        {editable ? <span className="ml-auto">{calendarButton}</span> : null}
-        {nextButton}
-        {modal}
-      </div>
-    );
-  }
-
+  // 「勤務内訳」の見出しの下に「〜12/31までの勤務 ▾」。押すと日付を選ぶ（依頼した後・発行した後は文字だけ）
   return (
-    <div className="mb-3 flex flex-wrap items-center gap-x-2 gap-y-1.5 rounded-lg bg-sky-50 px-3 py-2 text-xs text-sky-900" data-testid="slip-period">
-      {sequence > 1 ? <span className="font-semibold">{sequence}枚目</span> : null}
-      <span>{label}</span>
-      {calendarButton}
+    <div className="-mt-2 mb-3 flex flex-wrap items-center gap-2 text-xs text-muted" data-testid="slip-period">
+      {editable ? (
+        <button
+          type="button"
+          onClick={() => {
+            setValue(lastDay);
+            setOpen(true);
+          }}
+          className={`rounded-md px-1 py-0.5 hover:bg-background hover:text-primary ${partial ? "font-semibold text-sky-800" : ""}`}
+          data-testid="slip-period-open"
+        >
+          {label} ▾
+        </button>
+      ) : (
+        <span className={partial ? "font-semibold text-sky-800" : ""}>{label}</span>
+      )}
       {nextButton}
       {modal}
     </div>
