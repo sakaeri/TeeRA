@@ -116,7 +116,7 @@ try {
   await agency.waitForTimeout(200);
   log("③ 単価タブが派遣会社側（非オーナー）にも見える", (await agencyPanel.getByText("単価未設定").count()) > 0);
   await agencyPanel.getByRole("button", { name: "変更", exact: true }).click();
-  await agencyPanel.locator('input[type=number]').fill("2800");
+  await agency.getByTestId("rate-settings-dialog").getByPlaceholder("金額").fill("2800");
   await agencyPanel.getByRole("button", { name: "保存" }).click();
   await agency.waitForTimeout(500);
 

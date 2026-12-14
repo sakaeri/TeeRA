@@ -189,7 +189,7 @@ try {
   log("今の規定（キャンセル不可）は「第二業務と同じ」で開く", (await ruleModal.getByLabel("キャンセル規定", { exact: true }).locator("option:checked").innerText()).startsWith("第二業務と同じ"));
   await ruleModal.getByLabel("キャンセル規定", { exact: true }).selectOption("custom");
   await ruleModal.getByLabel("キャンセルの扱い").selectOption("FEE_AFTER_DEADLINE");
-  await ruleModal.locator('input[type="number"]').first().fill("30");
+  await ruleModal.getByLabel("締切（勤務日の◯日前）").fill("30");
   await ruleModal.locator('input[type="time"]').fill("00:00");
   await ruleModal.getByLabel("キャンセル料（1人あたり・円）").fill("5000");
   log("同じ規定の業務をまとめて変えるか聞かれる", (await ruleModal.getByTestId("cancel-rule-also-siblings").innerText()).includes("第二業務"));

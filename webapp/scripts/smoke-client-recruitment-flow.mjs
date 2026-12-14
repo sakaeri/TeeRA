@@ -178,7 +178,7 @@ try {
   log("③ 稼働時間は実働分(300分=5h)を反映する", clientPanelBody.includes("稼働時間") && clientPanelBody.includes("5h"));
   await clientPanel.getByRole("button", { name: "単価", exact: true }).click();
   await clientPanel.getByRole("button", { name: "変更", exact: true }).click();
-  await clientPanel.locator('input[type=number]').fill("3000");
+  await agency.getByTestId("rate-settings-dialog").getByPlaceholder("金額").fill("3000");
   await clientPanel.getByRole("button", { name: "保存" }).click();
   await agency.waitForTimeout(500);
 
