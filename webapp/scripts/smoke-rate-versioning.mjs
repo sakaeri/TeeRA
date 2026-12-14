@@ -97,7 +97,7 @@ try {
 
   // now amend it to 1500円/h, effective from TODAY — should NOT rewrite the
   // old version, just add a new one on top.
-  await panel.getByRole("button", { name: "単価を変更" }).click();
+  await panel.getByRole("button", { name: "変更", exact: true }).click();
   await panel.locator('input[placeholder="金額"]').fill("1500");
   await panel.locator('input[type=date]').fill(today);
   await panel.getByRole("button", { name: "保存" }).click();
@@ -109,7 +109,7 @@ try {
   // 履歴には最初に登録した単価(1000円)も出す（隠すと、いつから・どの種類で
   // 計算されているかが分からず、間違えて入れた単価に気づけないため）。
   // 履歴は「単価を変更」の中に出る
-  await panel.getByRole("button", { name: "単価を変更" }).click();
+  await panel.getByRole("button", { name: "変更", exact: true }).click();
   const amendModal = admin.locator("div.fixed.inset-0.z-40").last();
   await amendModal.getByTestId("rate-history").waitFor();
   let panelText = await amendModal.getByTestId("rate-history").textContent();
@@ -169,7 +169,7 @@ try {
   await panel.getByRole("button", { name: "単価", exact: true }).click();
   log("終了するボタンは廃止されている", (await panel.getByRole("button", { name: "終了する" }).count()) === 0);
   // 削除は「単価を変更」の中
-  await panel.getByRole("button", { name: "単価を変更" }).click();
+  await panel.getByRole("button", { name: "変更", exact: true }).click();
   await admin.locator("div.fixed.inset-0.z-40").last().getByRole("button", { name: "削除する" }).click();
   await admin.waitForTimeout(800);
   const panelTextAfterDeleteAttempt = await panel.textContent();
@@ -192,7 +192,7 @@ try {
   await panel.getByRole("button", { name: "追加", exact: true }).click();
   await admin.waitForTimeout(500);
   const unusedRateId = psql(`select id from "CompanyPlacementRate" where "taskName"='未使用業務' and "companyRelationshipId"='${relId}';`);
-  await panel.locator("li", { hasText: "未使用業務" }).getByRole("button", { name: "単価を変更" }).click();
+  await panel.locator("li", { hasText: "未使用業務" }).getByRole("button", { name: "変更", exact: true }).click();
   await admin.locator("div.fixed.inset-0.z-40").last().getByRole("button", { name: "削除する" }).click();
   await admin.waitForTimeout(400);
   const unusedStillExists = psql(`select count(*) from "CompanyPlacementRate" where id='${unusedRateId}';`);

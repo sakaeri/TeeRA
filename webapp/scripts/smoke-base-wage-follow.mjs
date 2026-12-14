@@ -106,8 +106,8 @@ try {
   const card = panel.getByTestId("staff-rate-card").filter({ hasText: "キャディ" }).first();
   await card.waitFor({ timeout: 15000 });
   log("スタッフ詳細に「基本給と同じ（時給1200円）」と出る", (await card.innerText()).includes("基本給と同じ（時給1200円）"));
-  await card.getByTestId("rate-overtime").getByRole("button", { name: "変える" }).click();
-  const form = card.getByTestId("rate-overtime-form");
+  await card.getByRole("button", { name: "変更", exact: true }).click();
+  const form = admin.getByTestId("rate-settings-dialog");
   await form.getByLabel("残業あり").check();
   await form.getByLabel("残業になる時間").fill("8");
   await form.getByLabel("残業の割増（%）").fill("25");

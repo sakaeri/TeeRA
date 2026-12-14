@@ -149,7 +149,7 @@ try {
   const modal = admin.locator("div.fixed.inset-0.z-40").last();
 
   // 1) 単価を変更：日給を選んだ状態・最初の時給の単価も履歴に出る
-  await card("キャディ業務").getByRole("button", { name: "単価を変更" }).click();
+  await card("キャディ業務").getByRole("button", { name: "変更", exact: true }).click();
   await modal.getByTestId("rate-history").waitFor();
   log("「単価を変更」は今の単価と同じ種類（日給）を選んだ状態で開く", (await modal.locator("select").first().inputValue()) === "DAILY");
   const historyText = await modal.getByTestId("rate-history").textContent();
@@ -174,7 +174,7 @@ try {
 
   // 4) キャディー：開始日より前の勤務がある → 最初の勤務日から使う
   log("開始日より前の勤務が基本給になっていることを単価の行に出す", (await card("キャディー").getByTestId("staff-rate-before-start").count()) === 1);
-  await card("キャディー").getByRole("button", { name: "単価を変更" }).click();
+  await card("キャディー").getByRole("button", { name: "変更", exact: true }).click();
   await modal.getByTestId("rate-before-start").getByRole("button").click();
   await admin.waitForTimeout(800);
   log(

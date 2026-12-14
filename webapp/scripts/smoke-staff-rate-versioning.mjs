@@ -115,7 +115,7 @@ try {
   log("staff task rate registered", Boolean(staffTaskRateId));
 
   // amend it to 9000円 effective TODAY
-  await panel.getByRole("button", { name: "単価を変更" }).click();
+  await panel.getByRole("button", { name: "変更", exact: true }).click();
   await panel.locator("select").selectOption("DAILY");
   await panel.locator('input[placeholder="金額"]').fill("9000");
   await panel.locator('input[type=date]').fill(today);
@@ -172,7 +172,7 @@ try {
   await panel2.getByRole("button", { name: "業務内容単価" }).click();
   log("終了するボタンは廃止されている", (await panel2.getByRole("button", { name: "終了する" }).count()) === 0);
   // 削除は「単価を変更」の中（押すと確認が出る）
-  await panel2.getByRole("button", { name: "単価を変更" }).click();
+  await panel2.getByRole("button", { name: "変更", exact: true }).click();
   await admin.locator("div.fixed.inset-0.z-40").last().getByRole("button", { name: "削除する" }).click();
   await admin.waitForTimeout(200);
   await admin.locator("div.fixed.inset-0").last().getByRole("button", { name: "削除する" }).click();
@@ -189,7 +189,7 @@ try {
   // a never-used task rate CAN be deleted outright.
   await addStaffRateViaForm(admin, panel2, psql, { companyId, task: "未使用業務", wageType: "HOURLY", amount: 1200 });
   const unusedRateId = psql(`select id from "StaffTaskRate" where "taskName"='未使用業務' and "staffUserId"='${staffUserId}';`);
-  await panel2.getByTestId("staff-rate-card").filter({ hasText: "未使用業務" }).getByRole("button", { name: "単価を変更" }).click();
+  await panel2.getByTestId("staff-rate-card").filter({ hasText: "未使用業務" }).getByRole("button", { name: "変更", exact: true }).click();
   await admin.locator("div.fixed.inset-0.z-40").last().getByRole("button", { name: "削除する" }).click();
   await admin.waitForTimeout(200);
   await admin.locator("div.fixed.inset-0").last().getByRole("button", { name: "削除する" }).click();

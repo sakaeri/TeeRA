@@ -89,7 +89,7 @@ try {
   const trainingCard = clientPanel.getByTestId("client-rate-card").filter({ hasText: "研修" });
   log(
     "請求なしの業務内容には「時間の丸め」「残業」を出さない",
-    !(await trainingCard.innerText()).includes("時間の丸め") && (await trainingCard.getByTestId("rate-overtime").count()) === 0,
+    !(await trainingCard.innerText()).includes("丸め") && (await trainingCard.getByTestId("rate-overtime").count()) === 0,
   );
   await admin.screenshot({ path: "/tmp/nocharge-list.png" });
 

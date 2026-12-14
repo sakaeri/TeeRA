@@ -82,7 +82,7 @@ try {
   const row = panel.locator("li", { hasText: "キャディ" }).first();
   await row.getByText("日給15000円").waitFor({ timeout: 15000 });
   // 終了は「単価を変更」の中
-  await row.getByRole("button", { name: "単価を変更" }).click();
+  await row.getByRole("button", { name: "変更", exact: true }).click();
   await admin.locator("div.fixed.inset-0.z-40").last().getByRole("button", { name: "この単価を終了する" }).click();
   const dialog = admin.getByRole("dialog", { name: "単価を終了" });
   await dialog.locator('input[type="date"]').fill("2026-10-15");
@@ -95,7 +95,7 @@ try {
       psql(`select count(*) from "StaffTaskRateVersion" where "staffTaskRateId"='${rateId}' and amount=15000;`) === "1",
   );
   await row.getByText("終了（基本給で計算）").waitFor({ timeout: 15000 }).catch(() => {});
-  await row.getByRole("button", { name: "単価を変更" }).click();
+  await row.getByRole("button", { name: "変更", exact: true }).click();
   const amendAfterEnd = admin.locator("div.fixed.inset-0.z-40").last();
   await amendAfterEnd.getByTestId("rate-history").waitFor();
   log("一覧に「終了（基本給で計算）」と出て、終了ボタンは消える", (await row.innerText()).includes("終了（基本給で計算）") && (await amendAfterEnd.getByRole("button", { name: "この単価を終了する" }).count()) === 0);

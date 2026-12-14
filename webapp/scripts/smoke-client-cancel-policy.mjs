@@ -130,8 +130,8 @@ try {
   await openRatesTab();
   const taskCard = () => clientPanel.getByTestId("client-rate-card").filter({ hasText: "取消テスト業務" });
   log("共通の規定の枠は無い", (await clientPanel.getByRole("button", { name: /共通の規定/ }).count()) === 0);
-  log("業務内容のカードに「キャンセル規定：規定なし」と出る", (await taskCard().getByTestId("rate-cancel-rule").innerText()).includes("規定なし"));
-  await taskCard().getByTestId("rate-cancel-rule").getByRole("button", { name: "変更" }).click();
+  log("業務内容のカードに「キャンセル　なし」と出る", (await taskCard().getByTestId("rate-cancel-rule").innerText()).includes("なし"));
+  await taskCard().getByRole("button", { name: "変更", exact: true }).click();
   let ruleModal = agency.locator("div.fixed.inset-0.z-40").last();
   await ruleModal.getByLabel("キャンセル規定", { exact: true }).selectOption("custom");
   await ruleModal.getByLabel("キャンセルの扱い").selectOption("NOT_ALLOWED");
@@ -184,7 +184,7 @@ try {
   );
 
   // --- agency: 取消テスト業務を「締切後はキャンセル料」に変える（締切は30日前＝もう過ぎている）。同じ規定の第二業務はまとめて変えない ---
-  await taskCard().getByTestId("rate-cancel-rule").getByRole("button", { name: "変更" }).click();
+  await taskCard().getByRole("button", { name: "変更", exact: true }).click();
   ruleModal = agency.locator("div.fixed.inset-0.z-40").last();
   log("今の規定（キャンセル不可）は「第二業務と同じ」で開く", (await ruleModal.getByLabel("キャンセル規定", { exact: true }).locator("option:checked").innerText()).startsWith("第二業務と同じ"));
   await ruleModal.getByLabel("キャンセル規定", { exact: true }).selectOption("custom");
@@ -391,7 +391,7 @@ try {
 
   // --- 規定なしに戻す ---
   await openRatesTab();
-  await taskCard().getByTestId("rate-cancel-rule").getByRole("button", { name: "変更" }).click();
+  await taskCard().getByRole("button", { name: "変更", exact: true }).click();
   ruleModal = agency.locator("div.fixed.inset-0.z-40").last();
   await ruleModal.getByLabel("キャンセル規定", { exact: true }).selectOption("none");
   await ruleModal.getByRole("button", { name: "保存" }).click();
