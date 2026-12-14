@@ -9,6 +9,8 @@ import { requestSlipToStaff } from "./_lib/companyStaffInvoice.mjs";
 // ・後から承認した前の週の勤務は、まだ明細に入っていなければ次の明細に入る
 // ・Teeは同じ人・同じ月で1回分だけ。請求書は2枚目として作られ、対象期間が入る
 // ・一覧に「（2枚目）◯/8〜◯/15」と出る
+// ・ふだん（1か月分）は「途中までにする」だけ出て、日付は押した時の画面で選ぶ
+// ・月をまたぐ週：前の月を途中までにすると、残りは次の月の1枚目に「前の月の残り」として出て、入れると対象期間が「◯/28〜」になる
 
 function log(label, ok) {
   console.log(`${ok ? "OK  " : "FAIL"} ${label}`);
@@ -42,6 +44,8 @@ const suffix = Date.now();
 const companyName = `週払い株式会社${suffix}`;
 const m = monthAgo(1);
 const mm = Number(m.slice(5, 7));
+const m0 = monthAgo(0);
+const mm0 = Number(m0.slice(5, 7));
 
 try {
   await admin.goto("http://localhost:3000/register");
@@ -57,25 +61,37 @@ try {
   const companyId = psql(`select id from "Company" where name='${companyName}';`);
   psql(`update "Company" set "teeBalance"=5 where id='${companyId}';`);
 
-  const staffId = psql(
-    `with ins as (insert into "User" (id, email, name, "updatedAt") values (gen_random_uuid()::text, 'weekly-staff-${suffix}@example.com', '週払太郎', now()) returning id) select id from ins;`,
-  );
-  psql(`insert into "CompanyMembership" (id, "userId", "companyId", role) values (gen_random_uuid()::text, '${staffId}', '${companyId}', 'STAFF');`);
   const tpl = psql(
     `insert into "ContractTemplate" (id, "companyId", title, "employmentType", "workplaceType", "jobDescription", "scheduleType", "wageType", "wageAmount", "contractPeriodType", "contractStartDate", status, "updatedAt") values (gen_random_uuid()::text, '${companyId}', '業務委託契約', 'CONTRACTOR', 'INHOUSE', 'キャディ', 'SHIFT', 'HOURLY', 1000, 'INDEFINITE', '2026-01-01', 'LOCKED', now()) returning id;`,
   );
-  const contractId = psql(
-    `insert into "StaffContract" (id, "templateId", "staffUserId", "wageAmountSnapshot", "contractStartDate", status, "consentedAt", "partyName", "partyAddress", "updatedAt") values (gen_random_uuid()::text, '${tpl}', '${staffId}', 1000, '2026-01-01', 'ACTIVE', now(), '週払 太郎', '東京都', now()) returning id;`,
-  );
-  psql(`insert into "StaffContractWageVersion" (id, "staffContractId", "wageAmount", "effectiveFrom") values (gen_random_uuid()::text, '${contractId}', 1000, '2026-01-01');`);
-  const addShift = (day, minutes) => {
+  const addStaff = (key, name) => {
+    const id = psql(
+      `with ins as (insert into "User" (id, email, name, "updatedAt") values (gen_random_uuid()::text, 'weekly-${key}-${suffix}@example.com', '${name}', now()) returning id) select id from ins;`,
+    );
+    psql(`insert into "CompanyMembership" (id, "userId", "companyId", role) values (gen_random_uuid()::text, '${id}', '${companyId}', 'STAFF');`);
+    const contractId = psql(
+      `insert into "StaffContract" (id, "templateId", "staffUserId", "wageAmountSnapshot", "contractStartDate", status, "consentedAt", "partyName", "partyAddress", "updatedAt") values (gen_random_uuid()::text, '${tpl}', '${id}', 1000, '2026-01-01', 'ACTIVE', now(), '${name}', '東京都', now()) returning id;`,
+    );
+    psql(`insert into "StaffContractWageVersion" (id, "staffContractId", "wageAmount", "effectiveFrom") values (gen_random_uuid()::text, '${contractId}', 1000, '2026-01-01');`);
+    return id;
+  };
+  const staffId = addStaff("staff", "週払太郎");
+  const addShiftFor = (sid, date, minutes) => {
     const shiftId = psql(
-      `insert into "Shift" (id, "companyId", "staffUserId", source, "taskName", date, "startTime", "endTime", "isAllDay", "isUndecided", status, "createdVia", "createdAt", "updatedAt") values (gen_random_uuid()::text, '${companyId}', '${staffId}', 'INHOUSE', 'キャディ', '${m}-${day}', '08:00', '17:00', false, false, 'CONFIRMED', 'ASSIGN', now(), now()) returning id;`,
+      `insert into "Shift" (id, "companyId", "staffUserId", source, "taskName", date, "startTime", "endTime", "isAllDay", "isUndecided", status, "createdVia", "createdAt", "updatedAt") values (gen_random_uuid()::text, '${companyId}', '${sid}', 'INHOUSE', 'キャディ', '${date}', '08:00', '17:00', false, false, 'CONFIRMED', 'ASSIGN', now(), now()) returning id;`,
     );
     psql(
-      `insert into "WorkReport" (id, "shiftId", "staffUserId", outcome, "approvalStatus", "computedMinutes", "submittedAt", "createdAt", "updatedAt") values (gen_random_uuid()::text, '${shiftId}', '${staffId}', 'WORKED', 'APPROVED', ${minutes}, now(), now(), now());`,
+      `insert into "WorkReport" (id, "shiftId", "staffUserId", outcome, "approvalStatus", "computedMinutes", "submittedAt", "createdAt", "updatedAt") values (gen_random_uuid()::text, '${shiftId}', '${sid}', 'WORKED', 'APPROVED', ${minutes}, now(), now(), now());`,
     );
     return shiftId;
+  };
+  const addShift = (day, minutes) => addShiftFor(staffId, `${m}-${day}`, minutes);
+  // 「途中までにする」／「変更」→ 日付を選んで「この日までにする」
+  const setEnd = async (date) => {
+    await admin.getByTestId("slip-period-open").click();
+    await admin.getByTestId("slip-period-end").fill(date);
+    await admin.getByTestId("slip-period-save").click();
+    await admin.getByTestId("slip-period-dialog").waitFor({ state: "detached" });
   };
   const d03 = addShift("03", 60);
   const d10 = addShift("10", 120);
@@ -87,14 +103,18 @@ try {
   await admin.goto(`http://localhost:3000/company/payroll?month=${m}&staff=${staffId}`);
   await admin.getByRole("heading", { name: "勤務内訳" }).waitFor();
   const bar = admin.getByTestId("slip-period");
-  log("業務委託の人の明細に「対象期間：◯/1〜［日付］まで」が出る", (await bar.innerText()).includes(`対象期間：${mm}/1〜`) && (await admin.getByTestId("slip-period-end").count()) === 1);
+  log(
+    "1か月分のままの時は「途中までにする」だけ出て、日付の欄は出ない",
+    (await admin.getByTestId("slip-period-open").innerText()) === "途中までにする" && (await admin.getByTestId("slip-period-end").count()) === 0 && !(await bar.innerText()).includes("対象期間"),
+  );
   const slip1 = slipOf(1);
   log("最初は月の全部の勤務が入る", shiftLines(slip1).split(",").length === 3);
-  await admin.getByTestId("slip-period-end").fill(`${m}-07`);
+  await setEnd(`${m}-07`);
   await waitDb(`select "periodEnd" from "SalarySlip" where id='${slip1}';`, `${m}-07`);
   await admin.reload();
   await admin.getByRole("heading", { name: "勤務内訳" }).waitFor();
   log("7日までにすると、8日以降の勤務は入らない", shiftLines(slip1) === d03);
+  log("途中までにすると「対象期間：◯/1〜◯/7（変更）」と文字で出る", (await bar.innerText()).includes(`対象期間：${mm}/1〜${mm}/7`) && (await admin.getByTestId("slip-period-open").innerText()) === "変更");
 
   // 確認を依頼（1Tee）
   await requestSlipToStaff(admin);
@@ -116,7 +136,7 @@ try {
   log("2枚目の見出しに「2枚目」「◯/8〜」", (await bar.innerText()).includes("2枚目") && (await bar.innerText()).includes(`${mm}/8〜`));
 
   // 2枚目を15日まで → 依頼（Teeはかからない）
-  await admin.getByTestId("slip-period-end").fill(`${m}-15`);
+  await setEnd(`${m}-15`);
   await waitDb(`select "periodEnd" from "SalarySlip" where id='${slip2}';`, `${m}-15`);
   await admin.reload();
   await admin.getByRole("heading", { name: "勤務内訳" }).waitFor();
@@ -150,6 +170,37 @@ try {
   await requestSlipToStaff(admin);
   log("月の終わりまでの明細は依頼しても「＋次の分を作る」が出ない", (await admin.getByTestId("slip-create-next").count()) === 0);
   log("Teeは月に1回分だけ", psql(`select "teeBalance" from "Company" where id='${companyId}';`) === "4");
+
+  // 月をまたぐ週：先月を25日までにして依頼 → 今月の1枚目に「前の月の残り」として出る
+  const crossId = addStaff("cross", "月跨花子");
+  addShiftFor(crossId, `${m}-20`, 60);
+  const late = addShiftFor(crossId, `${m}-28`, 120);
+  addShiftFor(crossId, `${m0}-02`, 180);
+  await admin.goto(`http://localhost:3000/company/payroll?month=${m}&staff=${crossId}`);
+  await admin.getByRole("heading", { name: "勤務内訳" }).waitFor();
+  await setEnd(`${m}-25`);
+  await admin.reload();
+  await admin.getByRole("heading", { name: "勤務内訳" }).waitFor();
+  await requestSlipToStaff(admin);
+  await admin.goto(`http://localhost:3000/company/payroll?month=${m0}&staff=${crossId}`);
+  await admin.getByRole("heading", { name: "勤務内訳" }).waitFor();
+  const leftover = admin.getByTestId("leftover-shifts");
+  log("今月の1枚目に「前の月の残り」として28日の勤務が出る（入れ忘れには出ない）", (await leftover.innerText()).includes(`前の月の残り（1件）`) && (await admin.getByTestId("missed-shifts").count()) === 0);
+  await admin.goto(`http://localhost:3000/company/payroll?month=${m0}`);
+  log("一覧には「前の月の残りあり」と出る", (await admin.locator("[data-testid=missed-shifts-chip]").allInnerTexts()).includes("前の月の残りあり"));
+  await admin.goto(`http://localhost:3000/company/payroll?month=${m0}&staff=${crossId}`);
+  await leftover.getByRole("button", { name: "入れる" }).click();
+  const crossSlip = psql(`select id from "SalarySlip" where "staffUserId"='${crossId}' and "targetMonth"='${m0}';`);
+  await waitDb(`select count(*) from "SalarySlipLine" where "salarySlipId"='${crossSlip}' and "shiftId"='${late}';`, "1");
+  await admin.reload();
+  await admin.getByRole("heading", { name: "勤務内訳" }).waitFor();
+  const lastDay0 = new Date(Date.UTC(Number(m0.slice(0, 4)), mm0, 0)).getUTCDate();
+  log(
+    "入れると対象期間が「前の月の28日〜」になる",
+    (await admin.getByTestId("slip-period").innerText()).includes(`対象期間：${mm}/28〜${mm0}/${lastDay0}`),
+  );
+  await admin.waitForTimeout(1000);
+  await admin.screenshot({ path: "/tmp/claude-0/-home-user-TeeRA/080a6f73-edd8-511c-aeae-9c93d46ffc7b/scratchpad/weekly-cross.png" });
 } catch (e) {
   console.error(e);
   process.exitCode = 1;

@@ -103,7 +103,7 @@ export function SalarySlipEditor({
     // 業務委託の契約の仮スタッフ（確認を依頼せず、会社が支払明細を発行する）
     proxyContractor?: boolean;
     // 前の月までに明細に入っていない承認済みの勤務（入れる／❌）
-    missedShifts?: { shiftId: string; date: string; description: string; amount: number }[];
+    missedShifts?: { shiftId: string; date: string; description: string; amount: number; leftover: boolean }[];
     // ✕で外した手当・残業・月給・勤務から入る控除
     excludedLines?: { key: string; label: string; kind: "line" | "deduction" }[];
     // PDFに載る行と、その並び順（▲▼で変える）
@@ -292,7 +292,12 @@ export function SalarySlipEditor({
       ) : null}
       {slip.contractNotice ? <ContractNotice notice={slip.contractNotice} staffName={staffName} staffUserId={staffUserId} /> : null}
       {slip.unresolved.length > 0 ? <UnresolvedWarning salarySlipId={slip.id} staffUserId={staffUserId} unresolved={slip.unresolved} /> : null}
-      {isEditable && slip.missedShifts && slip.missedShifts.length > 0 ? <MissedEarlierShifts salarySlipId={slip.id} items={slip.missedShifts} /> : null}
+      {isEditable && slip.missedShifts && slip.missedShifts.some((m) => m.leftover) ? (
+        <MissedEarlierShifts salarySlipId={slip.id} items={slip.missedShifts.filter((m) => m.leftover)} leftover />
+      ) : null}
+      {isEditable && slip.missedShifts && slip.missedShifts.some((m) => !m.leftover) ? (
+        <MissedEarlierShifts salarySlipId={slip.id} items={slip.missedShifts.filter((m) => !m.leftover)} />
+      ) : null}
 
       <section className="rounded-2xl border border-border bg-white/60 p-6">
         <div className="mb-3 flex items-center justify-between">
@@ -1311,13 +1316,25 @@ function ExcludedLines({ salarySlipId, items }: { salarySlipId: string; items: {
 
 // 前の月までに明細に入っていない承認済みの勤務（明細を発行した後に承認した勤務など）。
 // 「入れる」でこの明細に入り、「❌」で払わない（この月の「✕で外した勤務」に残り、翌月からは出ない）
-function MissedEarlierShifts({ salarySlipId, items }: { salarySlipId: string; items: { shiftId: string; date: string; description: string; amount: number }[] }) {
+// 前の月までの入れ忘れ／前の月を途中までにした残り（leftover）。「入れる」でこの明細に入れる、❌で払わない
+function MissedEarlierShifts({
+  salarySlipId,
+  items,
+  leftover = false,
+}: {
+  salarySlipId: string;
+  items: { shiftId: string; date: string; description: string; amount: number }[];
+  leftover?: boolean;
+}) {
   const [pending, startTransition] = useTransition();
   const md = (d: string) => `${Number(d.slice(5, 7))}/${Number(d.slice(8, 10))}`;
   return (
-    <section className="rounded-2xl bg-amber-50 px-4 py-3 text-sm text-amber-900" data-testid="missed-shifts">
+    <section
+      className={`rounded-2xl px-4 py-3 text-sm ${leftover ? "bg-sky-50 text-sky-900" : "bg-amber-50 text-amber-900"}`}
+      data-testid={leftover ? "leftover-shifts" : "missed-shifts"}
+    >
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <p className="font-semibold">前の月までの、明細に入っていない勤務（{items.length}件）</p>
+        <p className="font-semibold">{leftover ? `前の月の残り（${items.length}件）` : `前の月までの、明細に入っていない勤務（${items.length}件）`}</p>
         {items.length > 1 ? (
           <button
             type="button"
@@ -1329,7 +1346,11 @@ function MissedEarlierShifts({ salarySlipId, items }: { salarySlipId: string; it
           </button>
         ) : null}
       </div>
-      <p className="mt-1 text-xs">明細を出した後に承認した勤務などです。この明細に入れるか、払わないものは❌にしてください。</p>
+      <p className="mt-1 text-xs">
+        {leftover
+          ? "前の月を途中までの分にしたので、その後の勤務です。この明細に入れると一緒に払えます。"
+          : "明細を出した後に承認した勤務などです。この明細に入れるか、払わないものは❌にしてください。"}
+      </p>
       <ul className="mt-2 flex flex-col divide-y divide-amber-200">
         {items.map((m) => (
           <li key={m.shiftId} className="flex items-center gap-2 py-1.5" data-testid="missed-shift-row">

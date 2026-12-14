@@ -72,7 +72,7 @@ const ymd = (d: Date) => d.toISOString().slice(0, 10);
 // 支払明細の対象期間（週払いで同じ月に何枚も作る時は、前の明細の「◯日まで」の次の日から、この明細の「◯日まで」）。
 // end は次の日の0時（含まない）。勤務を拾うのは月の初めから（前の明細に入った勤務は除く）なので、
 // 後から承認した前の週の勤務も次の明細に入る。label は1枚目で締め日まで・締め日が末日なら null
-export async function salarySlipRange(slip: { companyId: string; staffUserId: string; targetMonth: string; sequence: number; periodEnd: string | null }) {
+export async function salarySlipRange(slip: { companyId: string; staffUserId: string; targetMonth: string; sequence: number; periodEnd: string | null; includedShiftIds?: unknown }) {
   const period = await payrollPeriod(slip.companyId, slip.targetMonth);
   const lastDay = new Date(period.end.getTime() - DAY_MS);
   const prev =
@@ -88,7 +88,10 @@ export async function salarySlipRange(slip: { companyId: string; staffUserId: st
   const until = parseYmd(slip.periodEnd);
   const last = until && until >= start && until < lastDay ? until : lastDay;
   const end = new Date(last.getTime() + DAY_MS);
-  const whole = start.getTime() === period.start.getTime() && last.getTime() === lastDay.getTime();
+  // 前の月を途中までにして、その残りの勤務をこの明細に入れた時は、その日からの期間にする（例：11/28〜12/4）
+  const leftoverStart = slip.sequence === 1 ? await includedLeftoverStart(slip, period.start) : null;
+  const labelStart = leftoverStart ?? start;
+  const whole = labelStart.getTime() === period.start.getTime() && last.getTime() === lastDay.getTime();
   return {
     period,
     start,
@@ -97,10 +100,31 @@ export async function salarySlipRange(slip: { companyId: string; staffUserId: st
     firstDay: ymd(start),
     lastDay: ymd(last),
     monthLastDay: ymd(lastDay),
-    label: whole ? period.rangeLabel : `${md(start)}〜${md(last)}`,
+    label: whole ? period.rangeLabel : `${md(labelStart)}〜${md(last)}`,
     // 一覧などに出す短い期間（1か月分のままなら null）
-    partLabel: whole ? null : `${md(start)}〜${md(last)}`,
+    partLabel: whole ? null : `${md(labelStart)}〜${md(last)}`,
   };
+}
+
+// 前の月のいちばん後の明細の「◯日まで」（途中までにした時だけ。その後の勤務が「前の月の残り」）
+async function previousMonthCutoff(slip: { companyId: string; staffUserId: string }, targetMonth: string) {
+  const last = await prisma.salarySlip.findFirst({
+    where: { companyId: slip.companyId, staffUserId: slip.staffUserId, targetMonth },
+    orderBy: { sequence: "desc" },
+    select: { periodEnd: true, status: true },
+  });
+  return last && last.status !== "DRAFT" ? parseYmd(last.periodEnd) : null;
+}
+
+// この明細に入れた勤務が全部「前の月の残り」なら、そのいちばん早い日
+async function includedLeftoverStart(slip: { companyId: string; staffUserId: string; targetMonth: string; includedShiftIds?: unknown }, periodStart: Date) {
+  const ids = stringList(slip.includedShiftIds);
+  if (ids.length === 0) return null;
+  const cutoff = await previousMonthCutoff(slip, previousTargetMonth(slip.targetMonth));
+  if (!cutoff) return null;
+  const shifts = await prisma.shift.findMany({ where: { id: { in: ids } }, select: { date: true } });
+  if (shifts.length === 0 || shifts.some((x) => x.date <= cutoff || x.date >= periodStart)) return null;
+  return shifts.reduce((a, b) => (b.date < a ? b.date : a), shifts[0].date);
 }
 
 function parseYmd(value: string | null | undefined) {
@@ -1549,13 +1573,13 @@ export async function createNextSalarySlip(params: { companyId: string; staffUse
 }
 
 // 同じ月に何枚もある時（週払い）の「（2枚目）12/8〜12/14」のような見出し
-export async function salarySlipPartLabels(slips: { id: string; companyId: string; staffUserId: string; targetMonth: string; sequence: number; periodEnd: string | null }[]) {
+export async function salarySlipPartLabels(slips: { id: string; companyId: string; staffUserId: string; targetMonth: string; sequence: number; periodEnd: string | null; includedShiftIds?: unknown }[]) {
   const counts = new Map<string, number>();
   for (const s of slips) counts.set(`${s.staffUserId}|${s.targetMonth}`, (counts.get(`${s.staffUserId}|${s.targetMonth}`) ?? 0) + 1);
   const out = new Map<string, string>();
   for (const s of slips) {
-    if (s.sequence === 1 && !s.periodEnd && counts.get(`${s.staffUserId}|${s.targetMonth}`) === 1) continue;
     const range = await salarySlipRange(s);
+    if (s.sequence === 1 && !range.partLabel && counts.get(`${s.staffUserId}|${s.targetMonth}`) === 1) continue;
     out.set(s.id, `${s.sequence > 1 ? `（${s.sequence}枚目）` : ""}${range.partLabel ?? ""}`);
   }
   return out;
@@ -1641,7 +1665,8 @@ function monthsBefore(targetMonth: string, n: number) {
   return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, "0")}`;
 }
 
-export type MissedEarlierShift = { shiftId: string; date: string; description: string; amount: number };
+// leftover：前の月を途中までにした（週払い）残りの勤務。それ以外は入れ忘れ
+export type MissedEarlierShift = { shiftId: string; date: string; description: string; amount: number; leftover: boolean };
 
 // 前の月までに、明細（支払明細）にも請求書にも入っていない承認済みの勤務。
 // その月の明細を発行した後に承認した勤務など。明細を作った月（発行済み・確認を依頼した・請求書になった）だけを見る
@@ -1671,7 +1696,8 @@ export async function listMissedEarlierShifts(slip: { id: string; companyId: str
   }
   for (const id of (await staffInvoicedLineShiftIds(slip.companyId, slip.staffUserId)).work) settled.add(id);
   const out: MissedEarlierShift[] = [];
-  for (const e of earlier) {
+  // 週払いで同じ月に何枚もあっても、月ごとに1回だけ見る
+  for (const e of [...new Set(earlier.map((x) => x.targetMonth))].map((targetMonth) => ({ targetMonth }))) {
     const period = await payrollPeriod(slip.companyId, e.targetMonth);
     // まず軽く数える（ほとんどの月は0件）
     const candidates = await prisma.workReport.count({
@@ -1692,8 +1718,10 @@ export async function listMissedEarlierShifts(slip: { id: string; companyId: str
       targetMonth: e.targetMonth,
       excludedShiftIds: settled,
     });
+    const cutoff = e.targetMonth === previousTargetMonth(slip.targetMonth) ? await previousMonthCutoff(slip, e.targetMonth) : null;
     for (const l of lines.filter(isShiftWorkLine)) {
-      out.push({ shiftId: l.shiftId, date: l.description.slice(0, 10), description: l.description, amount: l.amount });
+      const date = l.description.slice(0, 10);
+      out.push({ shiftId: l.shiftId, date, description: l.description, amount: l.amount, leftover: Boolean(cutoff && date > ymd(cutoff)) });
     }
   }
   return out.sort((a, b) => a.date.localeCompare(b.date));
