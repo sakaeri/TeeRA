@@ -203,7 +203,7 @@ export function StaffInvoiceEditor({
                     {l.kind ? l.description.slice(11) : v.label}
                     {!l.kind || l.kind === "OVERTIME" ? (
                       <span className="ml-2 text-xs text-muted">
-                        {v.isDaily && !l.kind ? "1日" : `${l.hours}時間`} × {yen(l.rate)}
+                        {v.isDaily && !l.kind ? 1 : Math.round(l.hours * 100) / 100} × {yen(l.rate)}
                       </span>
                     ) : null}
                     {allowances.map((a) => (

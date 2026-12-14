@@ -117,7 +117,8 @@ export function StaffInvoiceDocument({ data }: { data: StaffInvoicePdfData }) {
         {data.lines.map((l, i) => (
           <View key={i} style={styles.tr} wrap={false}>
             <Text style={styles.colDesc}>{l.description}</Text>
-            <Text style={styles.colQty}>{l.unit === "COUNT" ? `${l.hours}件` : l.isDaily ? `${l.hours}日` : `${Math.round(l.hours * 100) / 100}時間`}</Text>
+            {/* 業務委託の請求書の数量は数字だけ（日・時間は付けない） */}
+            <Text style={styles.colQty}>{Math.round(l.hours * 100) / 100}</Text>
             <Text style={styles.colRate}>{l.mixedRate ? "" : yen(l.rate)}</Text>
             <Text style={styles.colAmount}>{yen(l.amount)}</Text>
           </View>
