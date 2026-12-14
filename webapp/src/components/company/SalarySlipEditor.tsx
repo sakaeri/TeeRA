@@ -71,7 +71,10 @@ export function SalarySlipEditor({
   staffUserId,
   willUseFreeQuota,
   pdfQuota,
+  periodSlot = null,
 }: {
+  // 業務委託の人の「〜12/31までの勤務 ▾」（勤務内訳の見出しの下に出す）
+  periodSlot?: React.ReactNode;
   // 単価をその場で入れる時のスタッフ
   staffUserId: string;
   slip: {
@@ -306,6 +309,7 @@ export function SalarySlipEditor({
             {slip.status === "DRAFT" ? "下書き" : slip.status === "REQUESTED" ? "スタッフの確認待ち" : slip.status === "INVOICED" ? "請求書を発行済み" : "発行済み"}
           </span>
         </div>
+        {periodSlot}
         {/* PDFへの載せ方を先に選び、下の内訳はPDFと同じ行・同じ順で並べる（請求書と同じ） */}
         <p className="mb-1 text-xs text-muted">PDFへの載せ方</p>
         <div role="radiogroup" aria-label="勤務内訳の載せ方" className="mb-1 flex gap-2">

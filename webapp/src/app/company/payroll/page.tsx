@@ -18,7 +18,7 @@ import { IssueHistory } from "@/components/company/IssueHistory";
 import { DraftSlipActions } from "@/components/company/DraftSlipActions";
 import { approvedStaffInvoiceStaffIds, checkStaffInvoiceRates, listReceivedStaffInvoices, listStaffInvoiceMessages, staffInvoiceOpenCost, sanitizeExpenses, salarySlipRequestCost, usesStaffConfirmation } from "@/lib/domain/staffInvoices";
 import type { ComputedWorkLine } from "@/lib/domain/payroll";
-import { SlipPeriodBar, CreateNextSlipButton } from "@/components/company/SlipPeriodBar";
+import { SlipPeriodLine, CreateNextSlipButton } from "@/components/company/SlipPeriodLine";
 import { ReceivedStaffInvoiceList, ReceivedStaffInvoiceView, type ReceivedInvoiceDetail } from "@/components/company/ReceivedStaffInvoices";
 
 function currentMonth() {
@@ -147,11 +147,10 @@ export default async function PayrollPage({
   // 業務委託の人の支払明細の対象期間（「◯日まで」・次の分を作る）
   let slipPeriod: {
     slipId: string;
-    sequence: number;
     firstDay: string;
     lastDay: string;
     monthLastDay: string;
-    label: string | null;
+    label: string;
     partial: boolean;
     editable: boolean;
     canCreateNext: boolean;
@@ -189,12 +188,11 @@ export default async function PayrollPage({
         })) === 0;
       slipPeriod = {
         slipId: slip.id,
-        sequence: slip.sequence,
         firstDay: range.firstDay,
         lastDay: range.lastDay,
         monthLastDay: range.monthLastDay,
-        // 1か月分のまま：締め日が末日でない会社だけ「対象期間：11/21〜12/20」、途中までにした時は「〜12/7までの分」
-        label: range.partLabel !== null || slip.sequence > 1 ? `${range.untilLabel}までの分` : range.label ? `対象期間：${range.label}` : null,
+        // 「〜12/31までの勤務」「2枚目・〜12/15までの勤務」（始まりは前の月の残りを入れることもあるので書かない）
+        label: `${slip.sequence > 1 ? `${slip.sequence}枚目・` : ""}${range.untilLabel}までの勤務`,
         partial: range.partLabel !== null || slip.sequence > 1,
         editable: slip.status === "DRAFT" && isLatest,
         canCreateNext: slip.status !== "DRAFT" && isLatest && range.lastDay < range.monthLastDay,
@@ -456,9 +454,7 @@ export default async function PayrollPage({
           <Link href={`/company/payroll?month=${targetMonth}`} className="mb-4 inline-block text-sm text-primary underline">
             ← 一覧に戻る
           </Link>
-          {slipPeriod ? (
-            <SlipPeriodBar {...slipPeriod} />
-          ) : payrollPeriodRange ? (
+          {!slipPeriod && payrollPeriodRange ? (
             <p className="mb-3 rounded-lg bg-sky-50 px-3 py-2 text-xs text-sky-900" data-testid="payroll-period-range">
               対象期間：{payrollPeriodRange}（{payrollClosingLabel}）
             </p>
@@ -466,6 +462,7 @@ export default async function PayrollPage({
           <SalarySlipEditor
             staffUserId={staffUserId!}
             slip={slipData}
+            periodSlot={slipPeriod ? <SlipPeriodLine {...slipPeriod} /> : null}
             staffName={selectedStaffName}
             willUseFreeQuota={pdfQuota.unlimited || (pdfQuota.quota > 0 && pdfQuota.remaining > 0)}
             pdfQuota={
