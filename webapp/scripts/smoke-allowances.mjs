@@ -10,8 +10,8 @@ import { expandSalaryGroups } from "./_lib/salarySlip.mjs";
 // ・会社は業務報告の詳細で手当を付け外しできる
 // ・業務内容をまとめる時に、まとめた勤務へ手当を付けられる
 
-function log(label, ok) {
-  console.log(`${ok ? "OK  " : "FAIL"} ${label}`);
+function log(label, ok, detail = "") {
+  console.log(`${ok ? "OK  " : "FAIL"} ${label}${ok ? "" : ` ${detail}`}`);
   if (!ok) process.exitCode = 1;
 }
 function psql(sql) {
@@ -142,6 +142,40 @@ try {
   const pdf = await admin.request.get(`http://localhost:3000/api/salary-slips/${slipId}/pdf`);
   log("手当の行が入った給料明細のPDFを作れる", pdf.ok() && (pdf.headers()["content-type"] ?? "").includes("pdf"));
   log("給料明細の手当の行は✕で消せない（業務報告の詳細で付け外しする）", (await admin.locator("tr[data-kind=ALLOWANCE]").first().getByRole("button", { name: "✕" }).count()) === 0);
+
+  // --- 同じ手当（チップ）で金額が日によって違っても、まとめる時は1行（回数と合計だけ） ---
+  const date2 = psql(`select ((now() at time zone 'Asia/Tokyo')::date - 3)::text;`);
+  if (date2.slice(0, 7) === month) {
+    const shift2 = psql(
+      `insert into "Shift" (id, "companyId", "staffUserId", source, "companyRelationshipId", date, "startTime", "endTime", "taskName", status, "createdVia", "updatedAt") values (gen_random_uuid()::text, '${companyId}', '${staffId}', 'CLIENT', '${relId}', '${date2}', '08:00', '17:00', 'キャディ', 'CONFIRMED', 'ASSIGN', now()) returning id;`,
+    );
+    psql(
+      `insert into "WorkReport" select (jsonb_populate_record(null::"WorkReport", to_jsonb(w) || jsonb_build_object('id', gen_random_uuid()::text, 'shiftId', '${shift2}'))).* from "WorkReport" w where w."shiftId"='${shiftId}';`,
+    );
+    const chipId = psql(`select id from "Allowance" where "companyId"='${companyId}' and name='チップ';`);
+    psql(`insert into "ShiftAllowance" (id, "shiftId", "allowanceId", amount, "clientAmount") values (gen_random_uuid()::text, '${shift2}', '${chipId}', 2000, 2000);`);
+    // 明細の作り直しが同時に何回走っても、手当の行が二重にならない
+    const payrollUrl = `http://localhost:3000/company/payroll?month=${month}&staff=${staffId}`;
+    await Promise.all([1, 2, 3, 4].map(() => admin.request.get(payrollUrl)));
+    const allowanceLines = psql(
+      `select string_agg(l.amount::text, ',' order by l.amount) from "SalarySlipLine" l where l."salarySlipId"='${slipId}' and l.kind='ALLOWANCE';`,
+    );
+    log("明細を同時に何回開いても手当の行は二重にならない（帯同手当1,000円・チップ2,000円・3,000円）", allowanceLines === "1000,2000,3000", allowanceLines);
+    await admin.goto(payrollUrl);
+    const chipGroup = admin.getByTestId("salary-line-group-label").filter({ hasText: /^チップ$/ });
+    await chipGroup.first().waitFor({ timeout: 15000 });
+    const groupText = await chipGroup.first().locator("xpath=..").innerText();
+    log("金額の違うチップも1行にまとまり、単価は出さず回数と件数だけ（2回・2件・5,000円）", (await chipGroup.count()) === 1 && groupText.includes("2回・2件") && !groupText.includes("×"), groupText);
+    const pdf2 = await admin.request.get(`http://localhost:3000/api/salary-slips/${slipId}/pdf`);
+    const pdfDoc = await (await import("pdfjs-dist/legacy/build/pdf.mjs")).getDocument({ data: new Uint8Array(await pdf2.body()) }).promise;
+    let ptext = "";
+    for (let i = 1; i <= pdfDoc.numPages; i++) ptext += (await (await pdfDoc.getPage(i)).getTextContent()).items.map((it) => it.str).join("|") + "\n";
+    log("PDFでもチップは1行（5,000円）", ptext.split("チップ").length === 2 && ptext.includes("5,000円"), ptext.slice(0, 400));
+    psql(`delete from "Shift" where id='${shift2}';`);
+    await admin.goto(payrollUrl);
+    await admin.waitForTimeout(1000);
+    await expandSalaryGroups(admin);
+  }
 
   // --- 依頼主への請求書：チップだけ入る ---
   await admin.goto(`http://localhost:3000/company/invoices?month=${month}&client=${relId}`);

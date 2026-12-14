@@ -2,7 +2,7 @@ import { requireCompanyAdminOrEditor } from "@/lib/auth/session";
 import { closingDayLabel } from "@/lib/closingPeriod";
 import { canManageAny, isCompanyScopeAdmin, isLeaderOnly } from "@/lib/auth/permissions";
 import { listStaff } from "@/lib/domain/roster";
-import { type SalaryContractNotice, payrollPeriod, getOrCreateSalarySlip, salaryContractNotice, listExcludedSalaryShifts, excludedLineItems, listPayrollCancellations, getTotals, listSalarySlipsForCompany, resolveWorkplaceNamesByShiftId, workLineLabel, buildSalarySlipPdfGroups, salarySlipPdfLineKey } from "@/lib/domain/payroll";
+import { type SalaryContractNotice, payrollPeriod, getEmploymentType, getOrCreateSalarySlip, salaryContractNotice, listExcludedSalaryShifts, excludedLineItems, listPayrollCancellations, getTotals, listSalarySlipsForCompany, resolveWorkplaceNamesByShiftId, workLineLabel, buildSalarySlipPdfGroups, salarySlipPdfLineKey } from "@/lib/domain/payroll";
 import { pdfQuotaRemaining } from "@/lib/domain/plans";
 import { prisma } from "@/lib/prisma";
 import { SalarySlipEditor } from "@/components/company/SalarySlipEditor";
@@ -95,13 +95,14 @@ export default async function PayrollPage({
     issueDate: string | null;
     groupShiftLines: boolean;
     showWorkplace: boolean;
-    pdfGroups: { orderKey: string; description: string; hours: number; unit: string | null; rate: number; amount: number; memberIds: string[] }[];
+    pdfGroups: { orderKey: string; description: string; hours: number; unit: string | null; rate: number; amount: number; mixedRate: boolean; memberIds: string[] }[];
     lineOrder: string[];
     note: string | null;
     paidLeaveDaysUsed: number;
     paidLeaveDailyRate: number;
     paidLeaveBalance: number;
     paidLeaveNextGrantDate: string | null;
+    hidePaidLeave: boolean;
     totals: ReturnType<typeof getTotals>;
     issues: { id: string; issuedAt: string; chargedTee: boolean; hidden: boolean }[];
     unresolved: {
@@ -198,6 +199,7 @@ export default async function PayrollPage({
         unit: row.unit ?? null,
         rate: row.rate,
         amount: row.amount,
+        mixedRate: row.mixedRate ?? false,
         memberIds: members.map((m) => m.id),
       })),
       lineOrder: Array.isArray(slip.lineOrder) ? slip.lineOrder.filter((k): k is string => typeof k === "string") : [],
@@ -208,6 +210,12 @@ export default async function PayrollPage({
       paidLeaveNextGrantDate: staffMembership.nextPaidLeaveGrantDate
         ? staffMembership.nextPaidLeaveGrantDate.toISOString().slice(0, 10)
         : null,
+      // 有給休暇は雇用の契約の人のもの。業務委託の契約（支払明細）の人は、有給の記録も使用もなければ欄を出さない
+      hidePaidLeave:
+        slip.paidLeaveDaysUsed === 0 &&
+        staffMembership.paidLeaveBalance === 0 &&
+        !staffMembership.nextPaidLeaveGrantDate &&
+        (await getEmploymentType(slip.companyId, slip.staffUserId, slip.targetMonth)) === "CONTRACTOR",
       totals,
       issues: issues.map((i) => ({ id: i.id, issuedAt: i.issuedAt.toISOString(), chargedTee: i.chargedTee, hidden: i.hiddenAt !== null })),
       unresolved: slip.unresolved,

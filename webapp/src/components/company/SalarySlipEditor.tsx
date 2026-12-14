@@ -83,6 +83,8 @@ export function SalarySlipEditor({
     paidLeaveDailyRate: number;
     paidLeaveBalance: number;
     paidLeaveNextGrantDate: string | null;
+    // 業務委託の契約の人（支払明細）で、有給の記録も使用もない時は有給休暇の欄を出さない
+    hidePaidLeave: boolean;
     totals: Totals;
     unresolved: UnresolvedShift[];
     // スタッフの請求書で受け取った（ので載せていない）勤務の数
@@ -94,7 +96,7 @@ export function SalarySlipEditor({
     // ✕で外した手当・残業・月給・勤務から入る控除
     excludedLines?: { key: string; label: string; kind: "line" | "deduction" }[];
     // PDFに載る行と、その並び順（▲▼で変える）
-    pdfGroups?: { orderKey: string; description: string; hours: number; unit: string | null; rate: number; amount: number; memberIds: string[] }[];
+    pdfGroups?: { orderKey: string; description: string; hours: number; unit: string | null; rate: number; amount: number; mixedRate?: boolean; memberIds: string[] }[];
     lineOrder?: string[];
     // この月のキャンセル（金額を入れて「明細に入れる」でキャンセル補償の行が入る）
     monthCancellations?: MonthCancellation[];
@@ -314,7 +316,7 @@ export function SalarySlipEditor({
         />
       ) : null}
 
-      <PaidLeaveSection slip={slip} isEditable={isEditable} pending={pending} startTransition={startTransition} />
+      {slip.hidePaidLeave ? null : <PaidLeaveSection slip={slip} isEditable={isEditable} pending={pending} startTransition={startTransition} />}
       <DeductionsSection
         key={slip.deductions.map((d) => d.id).join(",")}
         slip={slip}
@@ -1170,7 +1172,7 @@ function SalaryLineGroups({
   renderLine,
 }: {
   salarySlipId: string;
-  groups: { orderKey: string; description: string; hours: number; unit: string | null; rate: number; amount: number; memberIds: string[] }[];
+  groups: { orderKey: string; description: string; hours: number; unit: string | null; rate: number; amount: number; mixedRate?: boolean; memberIds: string[] }[];
   lines: Line[];
   initialOrder: string[];
   editable: boolean;
@@ -1259,7 +1261,8 @@ function SalaryLineGroups({
                   {isFixedAmountRow(g) && members.length === 1 ? null : (
                     <span className="block text-xs text-muted">
                       {g.hours}
-                      {unitLabel(g.unit)} × {g.rate.toLocaleString()}円・{members.length}件
+                      {unitLabel(g.unit)}
+                      {g.mixedRate ? "" : ` × ${g.rate.toLocaleString()}円`}・{members.length}件
                     </span>
                   )}
                 </span>
