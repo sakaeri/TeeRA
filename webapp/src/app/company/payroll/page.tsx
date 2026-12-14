@@ -145,7 +145,17 @@ export default async function PayrollPage({
 
   let slipData: SlipData | null = null;
   // 業務委託の人の支払明細の対象期間（「◯日まで」・次の分を作る）
-  let slipPeriod: { slipId: string; sequence: number; firstDay: string; lastDay: string; monthLastDay: string; editable: boolean; canCreateNext: boolean } | null = null;
+  let slipPeriod: {
+    slipId: string;
+    sequence: number;
+    firstDay: string;
+    lastDay: string;
+    monthLastDay: string;
+    label: string | null;
+    partial: boolean;
+    editable: boolean;
+    canCreateNext: boolean;
+  } | null = null;
   const targetStaffTeamIds = staffUserId
     ? (await prisma.teamMembership.findMany({ where: { userId: staffUserId }, select: { teamId: true } })).map((r) => r.teamId)
     : [];
@@ -183,6 +193,8 @@ export default async function PayrollPage({
         firstDay: range.firstDay,
         lastDay: range.lastDay,
         monthLastDay: range.monthLastDay,
+        label: range.partLabel ?? range.label,
+        partial: range.partLabel !== null || slip.sequence > 1,
         editable: slip.status === "DRAFT" && isLatest,
         canCreateNext: slip.status !== "DRAFT" && isLatest && range.lastDay < range.monthLastDay,
       };
@@ -313,12 +325,20 @@ export default async function PayrollPage({
   const draftSlips = slipsThisMonth.filter((s) => s.status === "DRAFT" || s.status === "REQUESTED");
   const issuedSlips = slipsThisMonth.filter((s) => s.status === "ISSUED");
   // 前の月までの入れ忘れがあるスタッフ（下書き中の一覧に「入れ忘れあり」と出す）
-  const missedSlipIds = new Set(
+  // 前の月を途中までにした（週払い）残りは「前の月の残りあり」、それ以外は「入れ忘れあり」
+  const missedChipBySlipId = new Map(
     (
       await Promise.all(
-        draftSlips.filter((s) => s.status === "DRAFT" && s.sequence === 1).map(async (s) => ((await listMissedEarlierShifts(s)).length > 0 ? s.id : null)),
+        draftSlips
+          .filter((s) => s.status === "DRAFT" && s.sequence === 1)
+          .map(async (s) => {
+            const missed = await listMissedEarlierShifts(s);
+            if (missed.length === 0) return null;
+            const chip: string = missed.some((m) => !m.leftover) ? "入れ忘れあり" : "前の月の残りあり";
+            return [s.id, chip] as const;
+          }),
       )
-    ).filter((id): id is string => id !== null),
+    ).filter((x): x is readonly [string, string] => x !== null),
   );
   // 週払い：「（2枚目）12/8〜12/14」と、次の分を作れる明細（業務委託の人の、確認を依頼した・発行したいちばん後の明細）
   const partLabels = await salarySlipPartLabels(slipsThisMonth);
@@ -494,9 +514,9 @@ export default async function PayrollPage({
                       ) : slip.issues.length > 0 ? (
                         <span className="shrink-0 whitespace-nowrap rounded-full bg-accent/20 px-2 py-0.5 text-[11px] text-accent">修正中</span>
                       ) : null}
-                      {missedSlipIds.has(slip.id) ? (
+                      {missedChipBySlipId.has(slip.id) ? (
                         <span className="shrink-0 whitespace-nowrap rounded-full bg-amber-100 px-2 py-0.5 text-[11px] text-amber-900" data-testid="missed-shifts-chip">
-                          入れ忘れあり
+                          {missedChipBySlipId.get(slip.id)}
                         </span>
                       ) : null}
                       {invoicedStaffIds.has(slip.staffUserId) ? (
