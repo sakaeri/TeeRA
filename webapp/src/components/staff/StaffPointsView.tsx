@@ -267,6 +267,9 @@ export function StaffPointsView({
               <strong className="font-bold text-accent">{remaining}</strong>件
             </p>
           )}
+          <p className="mt-2 text-[11px] text-primary-foreground/55" data-testid="points-earn-note">
+            自分で出した業務報告が承認されると付きます（会社が代わりに入力した分は付きません）
+          </p>
         </div>
       </section>
 
