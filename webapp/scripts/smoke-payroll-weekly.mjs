@@ -4,13 +4,13 @@ import { extractMagicLinkFromLog } from "./_lib/magicLinkAuth.mjs";
 import { requestSlipToStaff } from "./_lib/companyStaffInvoice.mjs";
 
 // 週払い（業務委託の人）：
-// ・支払明細の「対象期間：◯/1〜［◯日］まで」で最後の日を選ぶと、それより後の勤務は入らない
+// ・支払明細のカレンダーのマークで「〜［◯日］まで」を選ぶと、それより後の勤務は入らない
 // ・スタッフに確認を依頼した後、一覧の「＋次の分を作る」で2枚目（残りの勤務）ができる
 // ・後から承認した前の週の勤務は、まだ明細に入っていなければ次の明細に入る
 // ・Teeは同じ人・同じ月で1回分だけ。請求書は2枚目として作られ、対象期間が入る
 // ・一覧に「（2枚目）◯/8〜◯/15」と出る
-// ・ふだん（1か月分）は「途中までにする」だけ出て、日付は押した時の画面で選ぶ
-// ・月をまたぐ週：前の月を途中までにすると、残りは次の月の1枚目に「前の月の残り」として出て、入れると対象期間が「◯/28〜」になる
+// ・ふだん（1か月分）はカレンダーのマークだけ出て、日付は押した時の画面で選ぶ。途中までにすると「〜◯/7までの分」
+// ・月をまたぐ週：前の月を途中までにすると、残りは次の月の1枚目に「前の月の残り」として出て、入れると請求書の対象期間が「◯/28〜」になる
 
 function log(label, ok) {
   console.log(`${ok ? "OK  " : "FAIL"} ${label}`);
@@ -86,7 +86,7 @@ try {
     return shiftId;
   };
   const addShift = (day, minutes) => addShiftFor(staffId, `${m}-${day}`, minutes);
-  // 「途中までにする」／「変更」→ 日付を選んで「この日までにする」
+  // カレンダーのマーク → 日付を選んで「この日までにする」
   const setEnd = async (date) => {
     await admin.getByTestId("slip-period-open").click();
     await admin.getByTestId("slip-period-end").fill(date);
@@ -104,8 +104,8 @@ try {
   await admin.getByRole("heading", { name: "勤務内訳" }).waitFor();
   const bar = admin.getByTestId("slip-period");
   log(
-    "1か月分のままの時は「途中までにする」だけ出て、日付の欄は出ない",
-    (await admin.getByTestId("slip-period-open").innerText()) === "途中までにする" && (await admin.getByTestId("slip-period-end").count()) === 0 && !(await bar.innerText()).includes("対象期間"),
+    "1か月分のままの時はカレンダーのマークだけ出て、日付の欄・期間の文字は出ない",
+    (await admin.getByTestId("slip-period-open").innerText()) === "📅" && (await admin.getByTestId("slip-period-end").count()) === 0 && !(await bar.innerText()).includes("まで"),
   );
   const slip1 = slipOf(1);
   log("最初は月の全部の勤務が入る", shiftLines(slip1).split(",").length === 3);
@@ -114,7 +114,7 @@ try {
   await admin.reload();
   await admin.getByRole("heading", { name: "勤務内訳" }).waitFor();
   log("7日までにすると、8日以降の勤務は入らない", shiftLines(slip1) === d03);
-  log("途中までにすると「対象期間：◯/1〜◯/7（変更）」と文字で出る", (await bar.innerText()).includes(`対象期間：${mm}/1〜${mm}/7`) && (await admin.getByTestId("slip-period-open").innerText()) === "変更");
+  log("途中までにすると「〜◯/7までの分」と出る（始まりの日は書かない）", (await bar.innerText()).includes(`〜${mm}/7までの分`) && !(await bar.innerText()).includes(`${mm}/1〜`));
 
   // 確認を依頼（1Tee）
   await requestSlipToStaff(admin);
@@ -133,7 +133,8 @@ try {
   await admin.getByRole("heading", { name: "勤務内訳" }).waitFor();
   const slip2 = slipOf(2);
   log("2枚目ができて、残りの勤務と後から承認した勤務が入る", shiftLines(slip2).split(",").sort().join(",") === [d05, d10, d20].sort().join(","));
-  log("2枚目の見出しに「2枚目」「◯/8〜」", (await bar.innerText()).includes("2枚目") && (await bar.innerText()).includes(`${mm}/8〜`));
+  const lastDayM = new Date(Date.UTC(Number(m.slice(0, 4)), mm, 0)).getUTCDate();
+  log("2枚目の見出しに「2枚目」「〜月末までの分」", (await bar.innerText()).includes("2枚目") && (await bar.innerText()).includes(`〜${mm}/${lastDayM}までの分`));
 
   // 2枚目を15日まで → 依頼（Teeはかからない）
   await setEnd(`${m}-15`);
@@ -155,7 +156,7 @@ try {
   // 一覧の表示
   await admin.goto(`http://localhost:3000/company/payroll?month=${m}`);
   const labels = await admin.getByTestId("slip-part-label").allInnerTexts();
-  log("一覧に「（2枚目）◯/8〜◯/15」と出る", labels.includes(`（2枚目）${mm}/8〜${mm}/15`) && labels.includes(`${mm}/1〜${mm}/7`));
+  log("一覧に「（2枚目）〜◯/15」と出る", labels.includes(`（2枚目）〜${mm}/15`) && labels.includes(`〜${mm}/7`));
   log("「＋次の分を作る」はいちばん後の明細にだけ出る", (await admin.getByTestId("list-create-next").count()) === 1 && (await admin.getByTestId("list-create-next").innerText()).includes(`${mm}/16〜`));
   await admin.waitForTimeout(1500);
   await admin.screenshot({ path: "/tmp/claude-0/-home-user-TeeRA/080a6f73-edd8-511c-aeae-9c93d46ffc7b/scratchpad/weekly-list.png", fullPage: true });
@@ -195,9 +196,11 @@ try {
   await admin.reload();
   await admin.getByRole("heading", { name: "勤務内訳" }).waitFor();
   const lastDay0 = new Date(Date.UTC(Number(m0.slice(0, 4)), mm0, 0)).getUTCDate();
+  log("入れると画面には「〜月末までの分」と出る", (await admin.getByTestId("slip-period").innerText()).includes(`〜${mm0}/${lastDay0}までの分`));
+  await requestSlipToStaff(admin);
   log(
-    "入れると対象期間が「前の月の28日〜」になる",
-    (await admin.getByTestId("slip-period").innerText()).includes(`対象期間：${mm}/28〜${mm0}/${lastDay0}`),
+    "請求書の対象期間は「前の月の28日〜」になる",
+    psql(`select "periodRangeLabel" from "StaffInvoice" where "sourceSalarySlipId"='${crossSlip}';`) === `${mm}/28〜${mm0}/${lastDay0}`,
   );
   await admin.waitForTimeout(1000);
   await admin.screenshot({ path: "/tmp/claude-0/-home-user-TeeRA/080a6f73-edd8-511c-aeae-9c93d46ffc7b/scratchpad/weekly-cross.png" });
