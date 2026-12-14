@@ -4,7 +4,7 @@ import { verifySession, getActiveMembership } from "@/lib/auth/session";
 import { prisma } from "@/lib/prisma";
 import { canManageAny } from "@/lib/auth/permissions";
 import { getStaffTeamIds } from "@/lib/domain/teams";
-import { getTotals, getEmploymentType, payrollPeriod, buildSalarySlipPdfLines, orderSalarySlipPdfLines, resolveWorkplaceNamesByShiftId } from "@/lib/domain/payroll";
+import { getTotals, getEmploymentType, salarySlipRange, buildSalarySlipPdfLines, orderSalarySlipPdfLines, resolveWorkplaceNamesByShiftId } from "@/lib/domain/payroll";
 import { todayJst } from "@/lib/date";
 import { SalarySlipDocument, type SalarySlipPdfData } from "@/lib/pdf/salarySlip";
 import { previewInvoiceFromSlip, usesStaffConfirmation } from "@/lib/domain/staffInvoices";
@@ -110,7 +110,7 @@ export async function GET(request: Request, { params }: RouteContext<"/api/salar
       companyPhoneNumber: slip.company.phoneNumber,
       staffName: slip.staff.name,
       targetMonth: slip.targetMonth,
-      periodRangeLabel: (await payrollPeriod(slip.companyId, slip.targetMonth)).rangeLabel,
+      periodRangeLabel: (await salarySlipRange(slip)).label,
       issuedAt: slip.issueDate && /^\d{4}-\d{2}-\d{2}$/.test(slip.issueDate) ? slip.issueDate : todayJst(),
       paymentDay: slip.paymentDay,
       note: slip.note,

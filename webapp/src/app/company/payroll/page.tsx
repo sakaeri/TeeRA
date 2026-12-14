@@ -2,7 +2,7 @@ import { requireCompanyAdminOrEditor } from "@/lib/auth/session";
 import { closingDayLabel } from "@/lib/closingPeriod";
 import { canManageAny, isCompanyScopeAdmin, isLeaderOnly } from "@/lib/auth/permissions";
 import { listStaff } from "@/lib/domain/roster";
-import { type SalaryContractNotice, payrollPeriod, getEmploymentType, getOrCreateSalarySlip, salaryContractNotice, listExcludedSalaryShifts, excludedLineItems, listPayrollCancellations, listMissedEarlierShifts, getTotals, listSalarySlipsForCompany, resolveWorkplaceNamesByShiftId, workLineLabel, buildSalarySlipPdfGroups, salarySlipPdfLineKey } from "@/lib/domain/payroll";
+import { type SalaryContractNotice, payrollPeriod, getEmploymentType, getOrCreateSalarySlip, salaryContractNotice, listExcludedSalaryShifts, excludedLineItems, listPayrollCancellations, listMissedEarlierShifts, getTotals, listSalarySlipsForCompany, salarySlipRange, salarySlipPartLabels, resolveWorkplaceNamesByShiftId, workLineLabel, buildSalarySlipPdfGroups, salarySlipPdfLineKey } from "@/lib/domain/payroll";
 import { pdfQuotaRemaining } from "@/lib/domain/plans";
 import { prisma } from "@/lib/prisma";
 import { SalarySlipEditor } from "@/components/company/SalarySlipEditor";
@@ -18,6 +18,7 @@ import { IssueHistory } from "@/components/company/IssueHistory";
 import { DraftSlipActions } from "@/components/company/DraftSlipActions";
 import { approvedStaffInvoiceStaffIds, checkStaffInvoiceRates, listReceivedStaffInvoices, listStaffInvoiceMessages, staffInvoiceOpenCost, sanitizeExpenses, salarySlipRequestCost, usesStaffConfirmation } from "@/lib/domain/staffInvoices";
 import type { ComputedWorkLine } from "@/lib/domain/payroll";
+import { SlipPeriodBar, CreateNextSlipButton } from "@/components/company/SlipPeriodBar";
 import { ReceivedStaffInvoiceList, ReceivedStaffInvoiceView, type ReceivedInvoiceDetail } from "@/components/company/ReceivedStaffInvoices";
 
 function currentMonth() {
@@ -54,6 +55,8 @@ export default async function PayrollPage({
   const sp = await searchParams;
   const requestedMonth = typeof sp.month === "string" ? sp.month : previousMonth();
   const staffUserId = typeof sp.staff === "string" ? sp.staff : undefined;
+  // 週払いで同じ月に何枚もある時の、何枚目か
+  const slipSequence = typeof sp.seq === "string" && /^\d{1,2}$/.test(sp.seq) ? Number(sp.seq) : 1;
   const staffInvoiceId = typeof sp.staffInvoice === "string" ? sp.staffInvoice : undefined;
   // 業務委託のスタッフの請求書を会社が作る画面（スタッフのID）
 
@@ -141,6 +144,8 @@ export default async function PayrollPage({
   };
 
   let slipData: SlipData | null = null;
+  // 業務委託の人の支払明細の対象期間（「◯日まで」・次の分を作る）
+  let slipPeriod: { slipId: string; sequence: number; firstDay: string; lastDay: string; monthLastDay: string; editable: boolean; canCreateNext: boolean } | null = null;
   const targetStaffTeamIds = staffUserId
     ? (await prisma.teamMembership.findMany({ where: { userId: staffUserId }, select: { teamId: true } })).map((r) => r.teamId)
     : [];
@@ -152,6 +157,7 @@ export default async function PayrollPage({
       companyId: membership.companyId,
       staffUserId,
       targetMonth,
+      sequence: slipSequence,
     });
     const totals = getTotals(slip);
     const issues = await prisma.salarySlipIssue.findMany({
@@ -165,6 +171,22 @@ export default async function PayrollPage({
     const isContractorSlip = (await getEmploymentType(slip.companyId, slip.staffUserId, slip.targetMonth)) === "CONTRACTOR";
     // 仮スタッフ（ログインできない）は確認できないので、会社が支払明細を発行する
     const staffConfirms = isContractorSlip && (await usesStaffConfirmation(slip));
+    if (isContractorSlip) {
+      const range = await salarySlipRange(slip);
+      const isLatest =
+        (await prisma.salarySlip.count({
+          where: { companyId: slip.companyId, staffUserId: slip.staffUserId, targetMonth: slip.targetMonth, sequence: { gt: slip.sequence } },
+        })) === 0;
+      slipPeriod = {
+        slipId: slip.id,
+        sequence: slip.sequence,
+        firstDay: range.firstDay,
+        lastDay: range.lastDay,
+        monthLastDay: range.monthLastDay,
+        editable: slip.status === "DRAFT" && isLatest,
+        canCreateNext: slip.status !== "DRAFT" && isLatest && range.lastDay < range.monthLastDay,
+      };
+    }
     const linkedInvoice = staffConfirms ? await prisma.staffInvoice.findUnique({ where: { sourceSalarySlipId: slip.id } }) : null;
     const slipQuota = staffConfirms ? await pdfQuotaRemaining(membership.companyId, targetMonth) : null;
     // 残業の行がある勤務（勤務の行は残業の前までなので、「丸めて計算」は出さない）
@@ -250,7 +272,8 @@ export default async function PayrollPage({
               return (await listExcludedSalaryShifts(slip.id)).map((x) => ({ ...x, earlier: x.date < periodStart }));
             })()
           : [],
-      missedShifts: slip.status === "DRAFT" ? await listMissedEarlierShifts(slip) : [],
+      // 前の月までの入れ忘れは、その月の1枚目の明細にだけ出す
+      missedShifts: slip.status === "DRAFT" && slip.sequence === 1 ? await listMissedEarlierShifts(slip) : [],
       excludedLines: slip.status === "DRAFT" ? excludedLineItems(slip.excludedLineKeys) : [],
       // この月のキャンセル（まだキャンセル補償を明細に入れていないもの）
       monthCancellations:
@@ -290,13 +313,27 @@ export default async function PayrollPage({
   const draftSlips = slipsThisMonth.filter((s) => s.status === "DRAFT" || s.status === "REQUESTED");
   const issuedSlips = slipsThisMonth.filter((s) => s.status === "ISSUED");
   // 前の月までの入れ忘れがあるスタッフ（下書き中の一覧に「入れ忘れあり」と出す）
-  const missedStaffIds = new Set(
+  const missedSlipIds = new Set(
     (
       await Promise.all(
-        draftSlips.filter((s) => s.status === "DRAFT").map(async (s) => ((await listMissedEarlierShifts(s)).length > 0 ? s.staffUserId : null)),
+        draftSlips.filter((s) => s.status === "DRAFT" && s.sequence === 1).map(async (s) => ((await listMissedEarlierShifts(s)).length > 0 ? s.id : null)),
       )
     ).filter((id): id is string => id !== null),
   );
+  // 週払い：「（2枚目）12/8〜12/14」と、次の分を作れる明細（業務委託の人の、確認を依頼した・発行したいちばん後の明細）
+  const partLabels = await salarySlipPartLabels(slipsThisMonth);
+  const slipById = new Map(slipsThisMonth.map((s) => [s.id, s]));
+  const slipHref = (s: { staffUserId: string; sequence: number }) =>
+    `/company/payroll?month=${targetMonth}&staff=${s.staffUserId}${s.sequence > 1 ? `&seq=${s.sequence}` : ""}`;
+  const nextFromBySlipId = new Map<string, string>();
+  for (const s of slipsThisMonth) {
+    if (s.status === "DRAFT" || slipsThisMonth.some((o) => o.staffUserId === s.staffUserId && o.sequence > s.sequence)) continue;
+    if ((await getEmploymentType(s.companyId, s.staffUserId, s.targetMonth)) !== "CONTRACTOR") continue;
+    const range = await salarySlipRange(s);
+    if (range.lastDay >= range.monthLastDay) continue;
+    const next = new Date(new Date(`${range.lastDay}T00:00:00.000Z`).getTime() + 24 * 3600e3);
+    nextFromBySlipId.set(s.id, `${next.getUTCMonth() + 1}/${next.getUTCDate()}`);
+  }
   // ＋新しく作成の選択肢は、この月にまだ何も無いスタッフだけに絞る
   // （既にある人は下書き中/発行履歴の行から直接開けるため）。
   const staffWithRecordIds = new Set(slipsThisMonth.map((s) => s.staffUserId));
@@ -398,7 +435,9 @@ export default async function PayrollPage({
           <Link href={`/company/payroll?month=${targetMonth}`} className="mb-4 inline-block text-sm text-primary underline">
             ← 一覧に戻る
           </Link>
-          {payrollPeriodRange ? (
+          {slipPeriod ? (
+            <SlipPeriodBar {...slipPeriod} />
+          ) : payrollPeriodRange ? (
             <p className="mb-3 rounded-lg bg-sky-50 px-3 py-2 text-xs text-sky-900" data-testid="payroll-period-range">
               対象期間：{payrollPeriodRange}（{payrollClosingLabel}）
             </p>
@@ -436,11 +475,18 @@ export default async function PayrollPage({
                 {draftSlips.map((slip) => (
                   <li key={slip.id} className="flex items-center gap-1" data-testid="draft-slip-row">
                     <Link
-                      href={`/company/payroll?month=${targetMonth}&staff=${slip.staffUserId}`}
+                      href={slipHref(slip)}
                       className="flex min-w-0 flex-1 items-center gap-2 rounded-lg border border-border bg-white/60 px-4 py-2.5 text-sm hover:bg-background"
                     >
                       {/* 名前と札を1行にそろえる（長い名前は…で切る） */}
-                      <span className="min-w-0 flex-1 truncate font-medium">{slip.staff.name}</span>
+                      <span className="min-w-0 flex-1 truncate font-medium">
+                        {slip.staff.name}
+                        {partLabels.get(slip.id) ? (
+                          <span className="ml-1.5 text-xs font-normal text-muted" data-testid="slip-part-label">
+                            {partLabels.get(slip.id)}
+                          </span>
+                        ) : null}
+                      </span>
                       {slip.status === "REQUESTED" ? (
                         <span className="shrink-0 whitespace-nowrap rounded-full bg-amber-100 px-2 py-0.5 text-[11px] text-amber-900">スタッフの確認待ち</span>
                       ) : slip.staffInvoice?.returnReason ? (
@@ -448,7 +494,7 @@ export default async function PayrollPage({
                       ) : slip.issues.length > 0 ? (
                         <span className="shrink-0 whitespace-nowrap rounded-full bg-accent/20 px-2 py-0.5 text-[11px] text-accent">修正中</span>
                       ) : null}
-                      {missedStaffIds.has(slip.staffUserId) ? (
+                      {missedSlipIds.has(slip.id) ? (
                         <span className="shrink-0 whitespace-nowrap rounded-full bg-amber-100 px-2 py-0.5 text-[11px] text-amber-900" data-testid="missed-shifts-chip">
                           入れ忘れあり
                         </span>
@@ -459,7 +505,8 @@ export default async function PayrollPage({
                         </span>
                       ) : null}
                     </Link>
-                    {slip.status === "DRAFT" ? <DraftSlipActions slipId={slip.id} staffName={slip.staff.name} revising={slip.issues.length > 0} /> : null}
+                    {slip.status === "DRAFT" && !slipsThisMonth.some((o) => o.staffUserId === slip.staffUserId && o.sequence > slip.sequence) ? <DraftSlipActions slipId={slip.id} staffName={slip.staff.name} revising={slip.issues.length > 0} /> : null}
+                    {nextFromBySlipId.has(slip.id) ? <CreateNextSlipButton slipId={slip.id} fromLabel={nextFromBySlipId.get(slip.id)!} /> : null}
                   </li>
                 ))}
               </ul>
@@ -504,7 +551,7 @@ export default async function PayrollPage({
                       href={
                         // 支払明細から作った請求書は、その支払明細の画面で見る
                         inv.sourceSalarySlipId
-                          ? `/company/payroll?month=${targetMonth}&staff=${inv.staffUserId}`
+                          ? slipHref(slipById.get(inv.sourceSalarySlipId) ?? { staffUserId: inv.staffUserId, sequence: 1 })
                           : `/company/payroll?month=${targetMonth}&staffInvoice=${inv.id}`
                       }
                       className="flex min-w-0 flex-1 items-center gap-1.5 font-medium text-primary underline"
@@ -522,6 +569,9 @@ export default async function PayrollPage({
                     <PdfLink href={`/api/staff-invoices/${inv.id}/pdf`} className={PDF_BUTTON_CLASS}>
                       PDF
                     </PdfLink>
+                    {inv.sourceSalarySlipId && nextFromBySlipId.has(inv.sourceSalarySlipId) ? (
+                      <CreateNextSlipButton slipId={inv.sourceSalarySlipId} fromLabel={nextFromBySlipId.get(inv.sourceSalarySlipId)!} />
+                    ) : null}
                   </li>
                 ))}
                 {issuedSlips.map((slip) => {
@@ -533,16 +583,15 @@ export default async function PayrollPage({
                   return (
                     // 名前・金額・PDFを1行にそろえる（発行日時はPDFに書いてあるので一覧には出さない）
                     <li key={slip.id} className={ISSUED_ROW_CLASS}>
-                      <Link
-                        href={`/company/payroll?month=${targetMonth}&staff=${slip.staffUserId}`}
-                        className="min-w-0 flex-1 truncate font-medium text-primary underline"
-                      >
+                      <Link href={slipHref(slip)} className="min-w-0 flex-1 truncate font-medium text-primary underline">
                         {slip.staff.name}
+                        {partLabels.get(slip.id) ? <span className="ml-1.5 text-xs font-normal text-muted no-underline">{partLabels.get(slip.id)}</span> : null}
                       </Link>
                       <span className="shrink-0 tabular-nums text-muted">{getTotals(slip).net.toLocaleString()}円</span>
                       <PdfLink href={`/api/salary-slips/${slip.id}/pdf?issueId=${latestIssue.id}`} className={PDF_BUTTON_CLASS}>
                         PDF
                       </PdfLink>
+                      {nextFromBySlipId.has(slip.id) ? <CreateNextSlipButton slipId={slip.id} fromLabel={nextFromBySlipId.get(slip.id)!} /> : null}
                     </li>
                   );
                 })}

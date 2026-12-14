@@ -1433,8 +1433,12 @@ model SalarySlip {
   issues  SalarySlipIssue[]
   // スタッフに確認を依頼した時に作る請求書（業務委託の人）
   staffInvoice StaffInvoice?
+  // 週払い（業務委託の人）：同じ月の何枚目か（1枚目は1）
+  sequence             Int              @default(1)
+  // この明細に入れる勤務の最後の日（YYYY-MM-DD・その日を含む）。null＝締め日まで
+  periodEnd            String?
 
-  @@unique([companyId, staffUserId, targetMonth])
+  @@unique([companyId, staffUserId, targetMonth, sequence])
 }
 
 enum SalarySlipLineKind {
