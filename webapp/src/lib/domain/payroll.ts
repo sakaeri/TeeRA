@@ -354,6 +354,7 @@ async function computeCancelPayLines(params: {
   start: Date;
   end: Date;
   excludedShiftIds?: Set<string>;
+  excludedCancelPayShiftIds?: Set<string>;
 }): Promise<ComputedWorkLine[]> {
   const shifts = await prisma.shift.findMany({
     where: {
@@ -365,7 +366,7 @@ async function computeCancelPayLines(params: {
     include: { cancellation: true, workReport: { select: { taskName: true } } },
   });
   return shifts
-    .filter((s) => !params.excludedShiftIds?.has(s.id))
+    .filter((s) => !params.excludedShiftIds?.has(s.id) && !params.excludedCancelPayShiftIds?.has(s.id))
     .map((s) => {
       const amount = s.cancellation!.staffPayAmount!;
       return {
@@ -451,8 +452,10 @@ export async function computeApprovedWorkLines(params: {
   excludedShiftIds?: Set<string>;
   // 対象月の期間の代わりに使う期間（スタッフの請求書：前月以前の未請求分も入れる・◯日まで）
   range?: { start: Date; end: Date };
-  // 給料明細だけ：キャンセル補償の行も入れる（スタッフの請求書には出さない）
+  // キャンセル補償の行も入れる（給料明細・業務委託のスタッフの請求書）
   includeCancelPay?: boolean;
+  // キャンセル補償の行だけ外す勤務（スタッフの請求書に入れたキャンセル補償）。勤務の行とは別に数える
+  excludedCancelPayShiftIds?: Set<string>;
 }): Promise<{ lines: ComputedWorkLine[]; unresolved: UnresolvedSalaryShift[]; hasContract: boolean; deductionUses: { allowanceId: string; name: string; amount: number }[] }> {
   const { start, end } = params.range ?? (await payrollPeriod(params.companyId, params.targetMonth));
   const reports = await prisma.workReport.findMany({
@@ -709,10 +712,11 @@ export async function regenerateShiftLines(params: { companyId: string; staffUse
   const manuallyExcludedShiftIds = new Set((slip.excludedShiftIds as string[]) ?? []);
   const excludedKeys = excludedKeysOf(slip.excludedLineKeys);
   // 業務委託のスタッフが請求書（確認待ち・承認済み）に入れた勤務は、支払明細には載せない（二重に払わないため）
-  const invoicedShiftIds = await staffInvoicedShiftIds(params.companyId, params.staffUserId);
+  const invoiced = await staffInvoicedLineShiftIds(params.companyId, params.staffUserId);
   const { lines, unresolved, hasContract, deductionUses } = await computeApprovedWorkLines({
     ...params,
-    excludedShiftIds: new Set([...manuallyExcludedShiftIds, ...invoicedShiftIds]),
+    excludedShiftIds: new Set([...manuallyExcludedShiftIds, ...invoiced.work]),
+    excludedCancelPayShiftIds: invoiced.cancelPay,
     includeCancelPay: true,
   });
   // 食堂の利用など、勤務に付けた「給料から引くもの」を控除に入れ直す
@@ -731,13 +735,13 @@ export async function regenerateShiftLines(params: { companyId: string; staffUse
   const periodWage = periodContract ? resolveContractWageVersion(periodContract.wageVersions, lastDayOfPeriod) : null;
   const monthlyWage = periodContract?.template.wageType === "MONTHLY" && periodWage && periodWage.wageAmount > 0 ? { amount: periodWage.wageAmount } : null;
   const invoicedCount =
-    invoicedShiftIds.size > 0
+    invoiced.work.size > 0
       ? await prisma.workReport.count({
           where: {
             staffUserId: params.staffUserId,
             outcome: "WORKED",
             approvalStatus: "APPROVED",
-            shiftId: { in: [...invoicedShiftIds] },
+            shiftId: { in: [...invoiced.work] },
             shift: { companyId: params.companyId, date: { gte: period.start, lt: period.end } },
           },
         })
@@ -871,23 +875,27 @@ export async function setFollowsBaseWage(params: {
 
 // 業務委託のスタッフが請求書に入れた勤務（提出済み・承認済み。差し戻されたら外れる）。
 // 請求書どうしの二重請求と、支払明細との二重払いを防ぐのに使う
-export async function staffInvoicedShiftIds(companyId: string, staffUserId: string, excludeInvoiceId: string | null = null) {
+// 勤務の行とキャンセル補償の行は別に数える（勤務を請求したあとでキャンセル補償を決めた時も、次の請求書・明細に出るように）
+export async function staffInvoicedLineShiftIds(companyId: string, staffUserId: string, excludeInvoiceId: string | null = null) {
   const rows = await prisma.staffInvoice.findMany({
     where: {
       companyId,
       staffUserId,
-      status: { in: ["SUBMITTED", "APPROVED"] },
+      status: { in: ["SUBMITTED", "APPROVED", "REQUESTED"] },
       ...(excludeInvoiceId ? { id: { not: excludeInvoiceId } } : {}),
     },
     select: { workLines: true },
   });
-  const ids = new Set<string>();
+  const work = new Set<string>();
+  const cancelPay = new Set<string>();
   for (const r of rows) {
-    for (const l of (Array.isArray(r.workLines) ? r.workLines : []) as { shiftId?: string }[]) {
-      if (l?.shiftId) ids.add(l.shiftId);
+    for (const l of (Array.isArray(r.workLines) ? r.workLines : []) as { shiftId?: string; kind?: string }[]) {
+      if (!l?.shiftId) continue;
+      if (l.kind === "CANCEL_PAY") cancelPay.add(l.shiftId);
+      else work.add(l.shiftId);
     }
   }
-  return ids;
+  return { work, cancelPay };
 }
 
 // 給与計算画面の「単価未設定」警告から、対象のシフトをまとめて選んで

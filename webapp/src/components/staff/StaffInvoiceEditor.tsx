@@ -5,14 +5,17 @@ import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { PdfLink } from "@/components/PdfLink";
 import { WorkReportThread, type WorkReportThreadMessage } from "@/components/WorkReportThread";
-import { saveStaffInvoiceAction, withdrawStaffInvoiceAction } from "@/app/staff/actions";
+import { saveStaffInvoiceAction, withdrawStaffInvoiceAction, issueStaffInvoiceAction, askStaffInvoiceFixAction } from "@/app/staff/actions";
+import { saveCompanyStaffInvoiceAction, cancelStaffInvoiceRequestAction, deleteCompanyStaffInvoiceDraftAction } from "@/app/company/payroll/actions";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { computeStaffInvoiceTotals, sanitizeExpenses, type StaffInvoiceExpense } from "@/lib/staffInvoiceTotals";
 
 type Invoice = {
   id: string | null;
-  status: "DRAFT" | "SUBMITTED" | "RETURNED" | "APPROVED" | "WITHDRAWN";
+  status: "DRAFT" | "SUBMITTED" | "RETURNED" | "APPROVED" | "WITHDRAWN" | "REQUESTED";
   editable: boolean;
+  // 請求する人（名前・住所・登録番号）を直せるか（スタッフが確認を依頼された時）
+  issuerEditable: boolean;
   workLines: { shiftId: string; description: string; hours: number; rate: number; amount: number; kind?: "ALLOWANCE" | "CANCEL_PAY" | "OVERTIME" }[];
   expenses: StaffInvoiceExpense[];
   note: string;
@@ -79,6 +82,9 @@ export function StaffInvoiceEditor({
   invoice,
   nextHref = null,
   itemOptions = [],
+  mode = "staff",
+  staffUserId = null,
+  requestCostNote = null,
 }: {
   companyId: string;
   companyName: string;
@@ -87,12 +93,29 @@ export function StaffInvoiceEditor({
   // 提出した後、まだ請求していない勤務が残っている時の「次の請求書を作る」
   nextHref?: string | null;
   itemOptions?: InvoiceItemOption[];
+  // company＝会社が下書きを作る画面／staff＝スタッフの画面
+  mode?: "staff" | "company";
+  // 会社の画面：対象のスタッフ
+  staffUserId?: string | null;
+  // 会社の画面：確認を依頼する時に1件分使うかの説明（「1Teeを使います」など。無料ならnull）
+  requestCostNote?: string | null;
 }) {
+  const isCompany = mode === "company";
   const router = useRouter();
   const [pending, startTransition] = useTransition();
   const [confirmWithdraw, setConfirmWithdraw] = useState(false);
   const [withdrawError, setWithdrawError] = useState<string | null>(null);
-  const canWithdraw = Boolean(invoice.id) && (invoice.status === "SUBMITTED" || invoice.status === "RETURNED");
+  const canWithdraw = !isCompany && Boolean(invoice.id) && (invoice.status === "SUBMITTED" || invoice.status === "RETURNED");
+  const issuerEditable = !isCompany && invoice.issuerEditable;
+  // スタッフ：会社が作った請求書を確かめる（直せるのは名前・住所・登録番号だけ）
+  const reviewing = !isCompany && invoice.status === "REQUESTED";
+  const [fixForm, setFixForm] = useState<string | null>(null);
+  const [confirmIssue, setConfirmIssue] = useState(false);
+  const [confirmRequest, setConfirmRequest] = useState(false);
+  const [confirmDelete, setConfirmDelete] = useState(false);
+  // 会社：源泉徴収・消費税（スタッフごとの設定。次からの請求書にも使う）
+  const [withholding, setWithholding] = useState(invoice.withholding);
+  const [taxExclusive, setTaxExclusive] = useState(invoice.taxExclusive);
   function withdraw() {
     if (!invoice.id) return;
     setWithdrawError(null);
@@ -165,10 +188,10 @@ export function StaffInvoiceEditor({
           <ul className="divide-y divide-border/60 text-sm">
             {/* 手当の行は、その日の勤務の下に「＋帯同手当」で出す（✅は勤務と一緒に付け外しされる） */}
             {lines
-              .filter((l) => l.kind !== "ALLOWANCE" || !invoice.workLines.some((w) => w.kind !== "ALLOWANCE" && w.shiftId === l.shiftId))
+              .filter((l) => l.kind !== "ALLOWANCE" || !invoice.workLines.some((w) => !w.kind && w.shiftId === l.shiftId))
               .map((l) => {
               const v = splitLine(l.description);
-              const allowances = l.kind === "ALLOWANCE" ? [] : invoice.workLines.filter((a) => a.kind === "ALLOWANCE" && a.shiftId === l.shiftId);
+              const allowances = l.kind ? [] : invoice.workLines.filter((a) => a.kind === "ALLOWANCE" && a.shiftId === l.shiftId);
               const off = editable && unchecked.has(l.shiftId);
               return (
                 // 直せる間は、行のどこを押しても✅を付け外しできる（小さい四角を狙わなくていいように）
@@ -218,13 +241,83 @@ export function StaffInvoiceEditor({
 
   const cleanExpenses = sanitizeExpenses(expenses);
   const totals = editable
-    ? computeStaffInvoiceTotals({ workLines: includedWorkLines, expenses: cleanExpenses, withholding: invoice.withholding, taxExclusive: invoice.taxExclusive })
+    ? computeStaffInvoiceTotals({
+        workLines: includedWorkLines,
+        expenses: cleanExpenses,
+        withholding: isCompany ? withholding : invoice.withholding,
+        taxExclusive: isCompany ? taxExclusive : invoice.taxExclusive,
+      })
     : invoice;
   const bankFilled = Boolean(invoice.bank.bankName && invoice.bank.accountNumber);
 
   const [ty, tm] = targetMonth.split("-").map(Number);
   const suggestedLabel = invoice.suggestedMonth ? `${Number(invoice.suggestedMonth.slice(5, 7))}月分` : null;
   const suggestedHref = invoice.suggestedMonth ? `/staff/invoices?month=${invoice.suggestedMonth}&newFor=${companyId}` : null;
+
+  // 会社：下書きの保存・スタッフに確認を依頼
+  function saveCompany(request: boolean) {
+    setMessage(null);
+    setConfirmRequest(false);
+    startTransition(async () => {
+      const result = await saveCompanyStaffInvoiceAction({
+        staffUserId: staffUserId!,
+        targetMonth,
+        sequence: invoice.sequence,
+        request,
+        input: { expenses: cleanExpenses, note, uncheckedShiftIds: [...unchecked], withholding, taxExclusive },
+      });
+      if (result.ok) {
+        setMessage({ ok: true, text: request ? "スタッフに確認を依頼しました ✓ スタッフが発行すると「発行履歴」に入ります。" : "下書きを保存しました ✓" });
+        router.refresh();
+      } else {
+        setMessage({ ok: false, text: result.message });
+      }
+    });
+  }
+  // 会社：確認の依頼を取り消す・下書きを消す
+  function companyAction(kind: "cancel" | "delete") {
+    if (!invoice.id) return;
+    setMessage(null);
+    setConfirmDelete(false);
+    startTransition(async () => {
+      const result = kind === "cancel" ? await cancelStaffInvoiceRequestAction(invoice.id!) : await deleteCompanyStaffInvoiceDraftAction(invoice.id!);
+      if (!result.ok) {
+        setMessage({ ok: false, text: result.message });
+        return;
+      }
+      if (kind === "delete") router.replace(`/company/payroll?month=${targetMonth}`);
+      else router.refresh();
+    });
+  }
+  // スタッフ：この内容で発行する・直してほしい
+  function issue() {
+    if (!invoice.id) return;
+    setMessage(null);
+    setConfirmIssue(false);
+    startTransition(async () => {
+      const result = await issueStaffInvoiceAction({ invoiceId: invoice.id!, issuerName, issuerAddress, registrationNumber });
+      if (result.ok) {
+        setMessage({ ok: true, text: "請求書を発行しました ✓" });
+        router.refresh();
+      } else {
+        setMessage({ ok: false, text: result.message });
+      }
+    });
+  }
+  function askFix() {
+    if (!invoice.id || fixForm === null) return;
+    setMessage(null);
+    startTransition(async () => {
+      const result = await askStaffInvoiceFixAction(invoice.id!, fixForm);
+      if (result.ok) {
+        setFixForm(null);
+        setMessage({ ok: true, text: "会社に「直してほしい」と送りました ✓ 直した請求書が届いたら、お知らせします。" });
+        router.refresh();
+      } else {
+        setMessage({ ok: false, text: result.message });
+      }
+    });
+  }
 
   function save(submit: boolean) {
     setMessage(null);
@@ -263,7 +356,42 @@ export function StaffInvoiceEditor({
 
   return (
     <div className="flex flex-col gap-4" data-testid="staff-invoice-editor">
-      {invoice.status === "SUBMITTED" ? (
+      {isCompany ? (
+        invoice.status === "REQUESTED" ? (
+          <div className="rounded-2xl bg-amber-50 px-4 py-3 text-sm text-amber-900" data-testid="company-invoice-requested">
+            <p>スタッフに確認を依頼しています。スタッフが「この内容で発行する」を押すと、発行履歴に入ります。</p>
+            <button
+              type="button"
+              disabled={pending}
+              onClick={() => companyAction("cancel")}
+              className="mt-2 rounded-lg border border-amber-400 bg-white px-3 py-1.5 text-xs font-semibold text-amber-900 disabled:opacity-60"
+            >
+              依頼を取り消して直す
+            </button>
+          </div>
+        ) : invoice.status === "APPROVED" ? (
+          <div className="rounded-2xl bg-emerald-50 px-4 py-3 text-sm text-emerald-900">
+            <p>スタッフが発行しました ✓</p>
+          </div>
+        ) : invoice.returnReason ? (
+          <div className="rounded-2xl bg-red-50 px-4 py-3 text-sm text-red-900" data-testid="company-invoice-fix-requested">
+            <p className="font-semibold">スタッフから「直してほしい」と返ってきました。</p>
+            <p className="mt-1 whitespace-pre-wrap wrap-anywhere">{invoice.returnReason}</p>
+            {invoice.messages.length > 0 ? (
+              <div className="mt-2">
+                <WorkReportThread messages={invoice.messages} viewer="COMPANY" />
+              </div>
+            ) : null}
+          </div>
+        ) : null
+      ) : reviewing ? (
+        <div className="rounded-2xl bg-sky-50 px-4 py-3 text-sm text-sky-900" data-testid="staff-invoice-review-help">
+          <p className="font-semibold">{companyName}が請求書を作りました。</p>
+          <p className="mt-1">
+            内容を確かめて、よければ「この内容で発行する」を押してください。違うところがあれば「直してほしい」で会社に知らせてください。
+          </p>
+        </div>
+      ) : invoice.status === "SUBMITTED" ? (
         <div className="rounded-2xl bg-amber-50 px-4 py-3 text-sm text-amber-900">
           <p>提出済みです。会社が確認するまでお待ちください。</p>
           {invoice.messages.length > 0 ? (
@@ -323,7 +451,7 @@ export function StaffInvoiceEditor({
         />
       ) : null}
 
-      {nextHref ? (
+      {!isCompany && nextHref ? (
         <a
           href={nextHref}
           className="rounded-2xl border border-primary bg-white px-4 py-3 text-center text-sm font-semibold text-primary"
@@ -333,7 +461,7 @@ export function StaffInvoiceEditor({
         </a>
       ) : null}
 
-      {editable && suggestedHref ? (
+      {!isCompany && editable && suggestedHref ? (
         <div className="rounded-2xl border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-900" data-testid="staff-invoice-suggest-month">
           <p>
             {tm}月の勤務はありません。入っているのは前の月以前の勤務だけなので、{suggestedLabel}として出すのが普通です。
@@ -398,7 +526,7 @@ export function StaffInvoiceEditor({
         {editable && invoice.workLines.length > 0 ? (
           <p className="mt-2 text-xs text-muted">✅を外した勤務はこの請求書に入らず、まだ請求していない分として次の請求書に入れられます。</p>
         ) : null}
-        <p className="mt-2 text-xs text-muted">金額は会社が決めた単価で計算されます。違っている時は、会社に連絡してください。</p>
+        {isCompany ? null : <p className="mt-2 text-xs text-muted">金額は会社が決めた単価で計算されます。違っている時は、会社に連絡してください。</p>}
       </section>
 
       <section className={card}>
@@ -464,13 +592,13 @@ export function StaffInvoiceEditor({
             <dt className="text-muted">報酬（勤務）</dt>
             <dd>{yen(totals.workSubtotal)}</dd>
           </div>
-          {invoice.taxExclusive ? (
+          {(isCompany && editable ? taxExclusive : invoice.taxExclusive) ? (
             <div className="flex justify-between">
               <dt className="text-muted">消費税（10%）</dt>
               <dd>{yen(totals.taxAmount)}</dd>
             </div>
           ) : null}
-          {invoice.withholding ? (
+          {(isCompany && editable ? withholding : invoice.withholding) ? (
             <div className="flex justify-between">
               <dt className="text-muted">源泉徴収税</dt>
               <dd>−{yen(totals.withholdingAmount)}</dd>
@@ -487,28 +615,45 @@ export function StaffInvoiceEditor({
             <dd data-testid="staff-invoice-total">{yen(totals.total)}</dd>
           </div>
         </dl>
-        <p className="mt-2 text-xs text-muted">
-          消費税は{invoice.taxExclusive ? "報酬に10%を上乗せ" : "報酬に含む"}、源泉徴収は{invoice.withholding ? "あり" : "なし"}です（会社の設定です）。
-        </p>
+        {isCompany && editable ? (
+          <div className="mt-3 flex flex-col gap-1.5 border-t border-border pt-3 text-sm">
+            <label className="flex items-center gap-2">
+              <input type="checkbox" checked={withholding} onChange={(e) => setWithholding(e.target.checked)} />
+              源泉徴収する（報酬から引く）
+            </label>
+            <label className="flex items-center gap-2">
+              <input type="checkbox" checked={taxExclusive} onChange={(e) => setTaxExclusive(e.target.checked)} />
+              報酬に消費税（10%）を上乗せする
+            </label>
+            <p className="text-xs text-muted">このスタッフの設定として、次からの請求書にも使います。</p>
+          </div>
+        ) : (
+          <p className="mt-2 text-xs text-muted">
+            消費税は{invoice.taxExclusive ? "報酬に10%を上乗せ" : "報酬に含む"}、源泉徴収は{invoice.withholding ? "あり" : "なし"}です（会社の設定です）。
+          </p>
+        )}
       </section>
 
       <section className={card}>
         <h2 className="mb-2 text-sm font-semibold text-primary">請求する人</h2>
+        {isCompany ? (
+          <p className="mb-2 text-xs text-muted">名前・住所・登録番号は、スタッフが確認する時に直せます（振込先はスタッフの登録から入ります）。</p>
+        ) : null}
         <div className="flex flex-col gap-2">
           <label className="text-xs text-muted">
             名前
-            <input className={input} value={issuerName} disabled={!editable} onChange={(e) => setIssuerName(e.target.value)} />
+            <input className={input} value={issuerName} disabled={!issuerEditable} onChange={(e) => setIssuerName(e.target.value)} />
           </label>
           <label className="text-xs text-muted">
             住所
-            <input className={input} value={issuerAddress} disabled={!editable} onChange={(e) => setIssuerAddress(e.target.value)} />
+            <input className={input} value={issuerAddress} disabled={!issuerEditable} onChange={(e) => setIssuerAddress(e.target.value)} />
           </label>
           <label className="text-xs text-muted">
             インボイスの登録番号（持っている人だけ。例：T1234567890123）
             <input
               className={input}
               value={registrationNumber}
-              disabled={!editable}
+              disabled={!issuerEditable}
               placeholder="無ければ空欄のまま"
               onChange={(e) => setRegistrationNumber(e.target.value)}
             />
@@ -520,7 +665,7 @@ export function StaffInvoiceEditor({
                 ? `${invoice.bank.bankName} ${invoice.bank.branchName ?? ""} ${invoice.bank.accountType ?? ""} ${invoice.bank.accountNumber} ${invoice.bank.accountHolderName ?? ""}`
                 : "未登録"}
             </p>
-            {editable ? (
+            {issuerEditable ? (
               <Link href={`/staff/contracts/${companyId}`} className="mt-1 inline-block text-primary underline">
                 振込先を{bankFilled ? "直す" : "登録する"}（契約書の画面）
               </Link>
@@ -537,28 +682,131 @@ export function StaffInvoiceEditor({
         <p className={`rounded-xl px-4 py-2 text-sm ${message.ok ? "bg-emerald-50 text-emerald-900" : "bg-red-50 text-red-800"}`}>{message.text}</p>
       ) : null}
 
-      {editable ? (
+      {isCompany ? (
+        editable ? (
+          <div className="flex flex-col gap-2">
+            <div className="grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                disabled={pending}
+                onClick={() => saveCompany(false)}
+                className="rounded-lg border border-primary px-4 py-2.5 text-sm font-semibold text-primary disabled:opacity-60"
+              >
+                下書きを保存
+              </button>
+              <button
+                type="button"
+                disabled={pending}
+                onClick={() => setConfirmRequest(true)}
+                className="rounded-lg bg-primary px-4 py-2.5 text-sm font-semibold text-primary-foreground disabled:opacity-60"
+                data-testid="company-invoice-request"
+              >
+                スタッフに確認を依頼
+              </button>
+            </div>
+            {invoice.id ? (
+              <button type="button" disabled={pending} onClick={() => setConfirmDelete(true)} className="self-end text-xs text-muted underline hover:text-red-700">
+                この下書きを消す
+              </button>
+            ) : null}
+          </div>
+        ) : null
+      ) : reviewing ? (
         <div className="grid grid-cols-2 gap-2">
           <button
             type="button"
             disabled={pending}
-            onClick={() => save(false)}
+            onClick={() => setFixForm("")}
             className="rounded-lg border border-primary px-4 py-2.5 text-sm font-semibold text-primary disabled:opacity-60"
           >
-            下書きを保存
+            直してほしい
           </button>
           <button
             type="button"
             disabled={pending}
-            onClick={() => save(true)}
+            onClick={() => setConfirmIssue(true)}
             className="rounded-lg bg-primary px-4 py-2.5 text-sm font-semibold text-primary-foreground disabled:opacity-60"
+            data-testid="staff-invoice-issue"
           >
-            {invoice.status === "RETURNED" ? "もう一度提出する" : "提出する"}
+            この内容で発行する
           </button>
+        </div>
+      ) : editable ? (
+          <div className="grid grid-cols-2 gap-2">
+            <button
+              type="button"
+              disabled={pending}
+              onClick={() => save(false)}
+              className="rounded-lg border border-primary px-4 py-2.5 text-sm font-semibold text-primary disabled:opacity-60"
+            >
+              下書きを保存
+            </button>
+            <button
+              type="button"
+              disabled={pending}
+              onClick={() => save(true)}
+              className="rounded-lg bg-primary px-4 py-2.5 text-sm font-semibold text-primary-foreground disabled:opacity-60"
+            >
+              {invoice.status === "RETURNED" ? "もう一度提出する" : "提出する"}
+            </button>
+          </div>
+        ) : null}
+      {confirmRequest ? (
+        <ConfirmDialog
+          message={`この内容でスタッフに確認を依頼しますか？${requestCostNote ? `（${requestCostNote}）` : ""}スタッフが「この内容で発行する」を押すと、請求書になります。`}
+          confirmLabel="確認を依頼する"
+          pending={pending}
+          onConfirm={() => saveCompany(true)}
+          onCancel={() => setConfirmRequest(false)}
+        />
+      ) : null}
+      {confirmDelete ? (
+        <ConfirmDialog
+          message="この下書きを消しますか？入っていた勤務は、また次の下書きに入ります。"
+          confirmLabel="消す"
+          pending={pending}
+          onConfirm={() => companyAction("delete")}
+          onCancel={() => setConfirmDelete(false)}
+        />
+      ) : null}
+      {confirmIssue ? (
+        <ConfirmDialog
+          message={`この内容で${companyName}への請求書を発行しますか？発行すると直せません。`}
+          confirmLabel="発行する"
+          pending={pending}
+          onConfirm={issue}
+          onCancel={() => setConfirmIssue(false)}
+        />
+      ) : null}
+      {fixForm !== null ? (
+        <div className="fixed inset-0 z-30 flex items-center justify-center bg-black/30 p-4" onClick={() => setFixForm(null)}>
+          <div className="w-full max-w-sm rounded-2xl bg-white p-5 shadow-lg" onClick={(e) => e.stopPropagation()} data-testid="staff-invoice-fix-form">
+            <div className="mb-3 flex items-center justify-between">
+              <h3 className="font-serif-jp text-lg font-bold text-primary">直してほしいところ</h3>
+              <button type="button" onClick={() => setFixForm(null)} className="text-muted" aria-label="閉じる">
+                ✕
+              </button>
+            </div>
+            <textarea
+              className={input}
+              rows={4}
+              value={fixForm}
+              placeholder="例：11/15の交通費が入っていません"
+              onChange={(e) => setFixForm(e.target.value)}
+            />
+            <button
+              type="button"
+              disabled={pending || !fixForm.trim()}
+              onClick={askFix}
+              className="mt-3 w-full rounded-lg bg-primary px-4 py-2.5 text-sm font-semibold text-primary-foreground disabled:opacity-40"
+            >
+              会社に送る
+            </button>
+          </div>
         </div>
       ) : null}
 
-      {invoice.id && invoice.status !== "DRAFT" ? (
+      {invoice.id && invoice.status !== "DRAFT" && invoice.status !== "REQUESTED" ? (
         <PdfLink href={`/api/staff-invoices/${invoice.id}/pdf`} className="text-center text-sm font-semibold text-primary underline">
           請求書のPDFを見る
         </PdfLink>

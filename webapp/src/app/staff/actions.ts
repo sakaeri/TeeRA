@@ -30,13 +30,14 @@ import {
   notifyCompanyOfWorkReportSubmission,
   notifyCompanyOfRecruitmentEntry,
   notifyCompanyOfStaffInvoiceSubmitted,
+  notifyCompanyOfStaffInvoiceAnswered,
 } from "@/lib/domain/emailNotifications";
 import { markStaffNoticeRead, markAllStaffNoticesRead } from "@/lib/domain/notices";
 import { updateMembershipIdDocument, updateMembershipBankInfo, updateStaffAddressPhone } from "@/lib/domain/roster";
 import { addStaffRelationshipNote } from "@/lib/domain/relationships";
 import { prisma } from "@/lib/prisma";
 import { consentToElectronicPayslip } from "@/lib/domain/staffPayslips";
-import { saveStaffInvoice, withdrawStaffInvoice, StaffInvoiceError, type StaffInvoiceInput } from "@/lib/domain/staffInvoices";
+import { saveStaffInvoice, withdrawStaffInvoice, issueStaffInvoiceByStaff, askStaffInvoiceFix, StaffInvoiceError, type StaffInvoiceInput } from "@/lib/domain/staffInvoices";
 
 async function assertOwnShift(shiftId: string, staffUserId: string) {
   const shift = await prisma.shift.findUniqueOrThrow({ where: { id: shiftId } });
@@ -499,5 +500,40 @@ export async function saveStaffInvoiceAction(params: {
     throw e;
   }
   revalidatePath("/staff/invoices");
+  return { ok: true };
+}
+
+// 会社が作った請求書を確かめて発行する
+export async function issueStaffInvoiceAction(params: {
+  invoiceId: string;
+  issuerName: string;
+  issuerAddress: string;
+  registrationNumber: string;
+}): Promise<{ ok: true } | { ok: false; message: string }> {
+  const { userId } = await requireCompanyStaffRole();
+  try {
+    await issueStaffInvoiceByStaff({ staffUserId: userId, ...params });
+  } catch (e) {
+    if (e instanceof StaffInvoiceError) return { ok: false, message: e.message };
+    throw e;
+  }
+  await notifyCompanyOfStaffInvoiceAnswered(params.invoiceId, "issued").catch(() => {});
+  revalidatePath("/staff/invoices");
+  revalidatePath("/company/payroll");
+  return { ok: true };
+}
+
+// 会社が作った請求書を「直してほしい」と返す
+export async function askStaffInvoiceFixAction(invoiceId: string, reason: string): Promise<{ ok: true } | { ok: false; message: string }> {
+  const { userId } = await requireCompanyStaffRole();
+  try {
+    await askStaffInvoiceFix({ staffUserId: userId, invoiceId, reason });
+  } catch (e) {
+    if (e instanceof StaffInvoiceError) return { ok: false, message: e.message };
+    throw e;
+  }
+  await notifyCompanyOfStaffInvoiceAnswered(invoiceId, "fix").catch(() => {});
+  revalidatePath("/staff/invoices");
+  revalidatePath("/company/payroll");
   return { ok: true };
 }

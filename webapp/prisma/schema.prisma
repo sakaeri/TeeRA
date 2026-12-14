@@ -1492,6 +1492,8 @@ enum StaffInvoiceStatus {
   APPROVED
   // スタッフが取り下げた（会社が一度開いた後の取り下げだけ残す。開く前なら消す）
   WITHDRAWN
+  // 会社が下書きを作って、スタッフに確認を依頼した（スタッフが「この内容で発行する」を押すと APPROVED）
+  REQUESTED
 }
 
 model StaffInvoice {
@@ -1529,6 +1531,8 @@ model StaffInvoice {
   expensesTotal      Int                @default(0)
   total              Int                @default(0)
   submittedAt        DateTime?
+  // 会社がスタッフに確認を依頼した日時
+  requestedAt        DateTime?
   openedAt           DateTime?
   openedByUserId     String?
   chargeSettledAt    DateTime?
@@ -1557,7 +1561,7 @@ model StaffInvoiceMessage {
   staffInvoiceId String
   // COMPANY＝会社 / STAFF＝スタッフ
   author         String
-  // REJECT＝差し戻し / RESUBMIT＝スタッフが出し直した
+  // REJECT＝差し戻し / RESUBMIT＝スタッフが出し直した / REQUEST＝会社が確認を依頼 / FIX_REQUEST＝スタッフが「直してほしい」 / ISSUE＝スタッフが発行
   kind           String
   body           String
   userId         String?

@@ -668,7 +668,7 @@ export async function issuedDocumentsForShift(shiftId: string) {
       select: { periodLabel: true, companyRelationship: { select: { proxyName: true, clientCompany: { select: { name: true } } } } },
     }),
     prisma.staffInvoice.findMany({
-      where: { staffUserId: shift.staffUserId, status: { in: ["SUBMITTED", "APPROVED"] } },
+      where: { staffUserId: shift.staffUserId, status: { in: ["SUBMITTED", "APPROVED", "REQUESTED"] } },
       select: { targetMonth: true, status: true, workLines: true },
     }),
   ]);
@@ -682,7 +682,11 @@ export async function issuedDocumentsForShift(shiftId: string) {
   for (const si of staffInvoices) {
     const lines = Array.isArray(si.workLines) ? (si.workLines as { shiftId?: string }[]) : [];
     if (!lines.some((l) => l?.shiftId === shiftId)) continue;
-    docs.push(`スタッフから届いた${monthLabel(si.targetMonth)}の請求書（${si.status === "APPROVED" ? "承認済み" : "提出済み"}）`);
+    docs.push(
+      si.status === "REQUESTED"
+        ? `スタッフに確認を依頼中の${monthLabel(si.targetMonth)}の請求書`
+        : `スタッフから届いた${monthLabel(si.targetMonth)}の請求書（${si.status === "APPROVED" ? "承認済み" : "提出済み"}）`,
+    );
   }
   return docs;
 }
