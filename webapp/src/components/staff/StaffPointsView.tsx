@@ -231,9 +231,9 @@ export function StaffPointsView({
 
         <div className="relative px-8 pb-7 pt-5 text-left">
           <div className="mb-3.5 flex items-baseline justify-between gap-3">
-            <span className="text-xs font-bold text-primary-foreground/85">このランクでの進捗</span>
+            <span className="text-xs font-bold text-primary-foreground/85">承認された業務報告</span>
             <span className="text-[11px] tabular-nums text-primary-foreground/60">
-              {isMaxRank ? `承認済み ${tier.approvedCount}件` : `${tierProgress} / ${tierTotal}件`}
+              {isMaxRank ? `承認済み ${tier.approvedCount}件` : `${tier.approvedCount} / ${tierThreshold}件`}
             </span>
           </div>
           <div className="relative h-2.5 overflow-hidden rounded-full bg-white/10">
