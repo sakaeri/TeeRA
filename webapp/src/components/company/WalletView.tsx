@@ -25,13 +25,24 @@ const PLAN_LABEL: Record<PlanTier, string> = {
   ENTERPRISE: "エンタープライズ",
 };
 
-const PLAN_INFO: Record<PlanTier, { yen: number; quota: number; detail: string }> = {
-  FREE: { yen: 0, quota: 0, detail: "過去データの閲覧は直近3ヶ月まで" },
-  STANDARD: { yen: 3980, quota: 30, detail: "閲覧無制限・PDF発行 月30件まで無料" },
-  BUSINESS: { yen: 7980, quota: 100, detail: "閲覧無制限・PDF発行 月100件まで無料" },
-  PRO: { yen: 19800, quota: 500, detail: "閲覧無制限・PDF発行 月500件まで無料" },
-  ENTERPRISE: { yen: 39800, quota: 0, detail: "閲覧無制限・PDF発行 無制限" },
+// プランの内容は「閲覧」と「PDF発行」の2行に分けて表示する（スマホでも読みやすく）
+const PLAN_INFO: Record<PlanTier, { yen: number; quota: number; detail: [string, string] }> = {
+  FREE: { yen: 0, quota: 0, detail: ["閲覧：直近3ヶ月まで", "PDF発行：1件 1 Tee"] },
+  STANDARD: { yen: 3980, quota: 30, detail: ["閲覧：無制限", "PDF発行：月30件まで無料"] },
+  BUSINESS: { yen: 7980, quota: 100, detail: ["閲覧：無制限", "PDF発行：月100件まで無料"] },
+  PRO: { yen: 19800, quota: 500, detail: ["閲覧：無制限", "PDF発行：月500件まで無料"] },
+  ENTERPRISE: { yen: 39800, quota: 0, detail: ["閲覧：無制限", "PDF発行：無制限"] },
 };
+
+function PlanDetail({ tier, className }: { tier: PlanTier; className: string }) {
+  return (
+    <ul className={className}>
+      {PLAN_INFO[tier].detail.map((line) => (
+        <li key={line}>{line}</li>
+      ))}
+    </ul>
+  );
+}
 
 export function WalletView({
   teeBalance,
@@ -130,7 +141,7 @@ export function WalletView({
           <div>
             <p className="text-[10px] uppercase tracking-widest text-primary-foreground/55">現在のプラン</p>
             <p className="mt-0.5 font-serif-jp text-base font-bold">{PLAN_LABEL[planTier]}プラン</p>
-            <p className="mt-0.5 text-xs text-primary-foreground/70">{PLAN_INFO[planTier].detail}</p>
+            <PlanDetail tier={planTier} className="mt-1 space-y-0.5 text-xs text-primary-foreground/70" />
             {planCancel?.cancelAtPeriodEnd ? (
               <p className="mt-1.5 text-xs text-accent" data-testid="plan-cancel-scheduled">
                 {periodEndLabel ? `${periodEndLabel}に` : "今の期間の終わりに"}無料プランに戻ります。
@@ -196,14 +207,9 @@ export function WalletView({
             />
             <UsageRow
               last
-              label="追加チームの作成"
-              detail={
-                <>
-                  1チーム目は無料
-                  <br />
-                  2チーム目以降 1チーム 10 Tee
-                </>
-              }
+              label="チームを増やす"
+              note="最初の1チームは無料"
+              detail="1チーム 10 Tee"
               icon={
                 <>
                   <path d="M7 9a2.5 2.5 0 100-5 2.5 2.5 0 000 5z" stroke="currentColor" strokeWidth="1.4" />
@@ -404,7 +410,7 @@ export function WalletView({
                           <p className="mt-0.5 text-xs text-muted">
                             {tier === "FREE" ? "¥0 / 月" : `¥${PLAN_INFO[tier].yen.toLocaleString()} / 月`}
                           </p>
-                          <p className="text-xs text-muted">{PLAN_INFO[tier].detail}</p>
+                          <PlanDetail tier={tier} className="mt-1 space-y-0.5 text-xs text-muted" />
                         </div>
                         {isCurrent ? (
                           <span className="shrink-0 rounded-full bg-accent/20 px-3 py-1 text-xs font-semibold text-accent">
@@ -493,11 +499,13 @@ export function WalletView({
 
 function UsageRow({
   label,
+  note,
   detail,
   icon,
   last,
 }: {
   label: string;
+  note?: string;
   detail: React.ReactNode;
   icon: React.ReactNode;
   last?: boolean;
@@ -509,8 +517,11 @@ function UsageRow({
           {icon}
         </svg>
       </span>
-      <span className="text-sm text-foreground">{label}</span>
-      <span className="ml-auto text-right text-xs text-muted">{detail}</span>
+      <span className="min-w-0">
+        <span className="block text-sm text-foreground">{label}</span>
+        {note ? <span className="mt-0.5 block text-[11px] text-muted">{note}</span> : null}
+      </span>
+      <span className="ml-auto shrink-0 whitespace-nowrap text-right text-xs text-muted">{detail}</span>
     </div>
   );
 }
