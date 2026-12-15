@@ -226,13 +226,14 @@ export function WorkReportDetailModal({
             {mode === "correct" || detail.outcome === "ABSENT" || detail.outcome === "CANCELLED_BY_EMPLOYER" ? null : (
               <dl className="grid grid-cols-[80px_1fr] gap-y-1.5 rounded-xl bg-background px-3 py-2.5 text-xs">
                 <dt className="text-muted">出勤〜退勤</dt>
-                <dd className="flex flex-wrap items-center gap-1.5">
-                  {detail.clockIn || detail.clockOut ? `${detail.clockIn ?? "--:--"}〜${detail.clockOut ?? "--:--"}` : "打刻なし"}
+                {/* 時刻の下に印と「i」を1行にまとめて置く（「i」だけ次の行に落ちないように） */}
+                <dd className="flex flex-col items-start gap-1">
+                  <span>{detail.clockIn || detail.clockOut ? `${detail.clockIn ?? "--:--"}〜${detail.clockOut ?? "--:--"}` : "打刻なし"}</span>
                   {detail.clockSource ? (
-                    <>
+                    <span className="flex items-center gap-1">
                       <ClockSourceBadge source={detail.clockSource} />
                       <InfoPopupButton title="時刻の印">{CLOCK_SOURCE_HELP}</InfoPopupButton>
-                    </>
+                    </span>
                   ) : null}
                 </dd>
                 {detail.submitted ? (
