@@ -101,7 +101,7 @@ try {
   await submitContractConsent(staff, consentModal);
   await staff.waitForTimeout(600);
   body = await staff.textContent("body");
-  log("staff now shows contract as 契約中", body.includes("契約中") && body.includes("1200円"));
+  log("staff now shows contract as 契約中", body.includes("契約中") && body.includes("1,200円"));
 
   // admin: template should now be locked
   await admin.goto("http://localhost:3000/company/settings?tab=contracts");

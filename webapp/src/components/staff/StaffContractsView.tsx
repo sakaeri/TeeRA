@@ -144,9 +144,10 @@ export function StaffContractsView({
   const [accountNumber, setAccountNumber] = useState(bankInfo.accountNumber);
   const [accountHolderName, setAccountHolderName] = useState(bankInfo.accountHolderName);
   const [saved, setSaved] = useState(false);
-  const [idEditing, setIdEditing] = useState(false);
-  const [bankEditing, setBankEditing] = useState(false);
-  const [addressEditing, setAddressEditing] = useState(false);
+  // 登録情報（本人確認書類・振込先・住所）は1行ずつの要約にして、押すとモーダルで確認・編集する
+  const [infoModal, setInfoModal] = useState<"id" | "bank" | "address" | null>(null);
+  const [savedBank, setSavedBank] = useState(bankInfo);
+  const [savedAddress, setSavedAddress] = useState({ address: currentAddress ?? "", phoneNumber: currentPhoneNumber ?? "" });
   const [address, setAddress] = useState(currentAddress ?? "");
   const [phoneNumber, setPhoneNumber] = useState(currentPhoneNumber ?? "");
   const [showPastContracts, setShowPastContracts] = useState(false);
@@ -188,18 +189,35 @@ export function StaffContractsView({
   // 間違えて送って署名しないまま終わった契約書は出さない（残っていると揉めるため）
   const pastContracts = myContracts.filter((c) => c.status === "ENDED" && (c.consentedAt || c.uploadedDocumentUrl));
 
+  const rateGroups = groupTaskRatesByWorkplace(taskRates);
+  const inHouseRates = rateGroups.filter((g) => !g.companyRelationshipId).flatMap((g) => g.rates);
+  const workplaceRateGroups = rateGroups.filter((g): g is typeof g & { companyRelationshipId: string } => !!g.companyRelationshipId);
+
   function uploadIdDocument(side: "front" | "back", url: string) {
     if (side === "front") setFrontUrl(url);
     else setBackUrl(url);
     startTransition(() => updateMyIdDocumentAction(companyId, side, url));
   }
 
+  // 保存せずに閉じたら、入力途中の内容は元に戻す
+  function closeInfoModal() {
+    setBankName(savedBank.bankName);
+    setBranchName(savedBank.branchName);
+    setAccountType(savedBank.accountType);
+    setAccountNumber(savedBank.accountNumber);
+    setAccountHolderName(savedBank.accountHolderName);
+    setAddress(savedAddress.address);
+    setPhoneNumber(savedAddress.phoneNumber);
+    setInfoModal(null);
+  }
+
   function submitBankInfo() {
     setSaved(false);
     startTransition(async () => {
       await updateMyBankInfoAction(companyId, { bankName, branchName, accountType, accountNumber, accountHolderName });
+      setSavedBank({ bankName, branchName, accountType, accountNumber, accountHolderName });
       setSaved(true);
-      setBankEditing(false);
+      setInfoModal(null);
       setTimeout(() => setSaved(false), 2000);
     });
   }
@@ -207,7 +225,10 @@ export function StaffContractsView({
   function submitAddressPhone() {
     startTransition(async () => {
       await updateMyAddressPhoneAction(companyId, { address, phoneNumber });
-      setAddressEditing(false);
+      setSavedAddress({ address, phoneNumber });
+      setSaved(true);
+      setInfoModal(null);
+      setTimeout(() => setSaved(false), 2000);
     });
   }
 
@@ -360,80 +381,34 @@ export function StaffContractsView({
       </section>
 
       {baseWage || taskRates.length > 0 || workplaces.length > 0 ? (
-        <section className="rounded-2xl border border-border bg-white/60 p-6">
-          <h2 className="mb-4 font-serif-jp text-lg font-bold text-primary">業務単価</h2>
-          {baseWage ? (
-            <ul className="mb-4 flex flex-col gap-2">
-              <li className="rounded-lg border border-border bg-background/40 p-3 text-sm">
-                <p className="font-medium">
-                  基本給・{baseWage.employmentTypeLabel} / <span className="text-muted">{baseWage.currentLabel}</span>
-                </p>
-                <p className="mt-0.5 text-xs font-normal text-muted">（{baseWage.jobDescription}）</p>
-                {baseWage.versions.length > 0 ? (
-                  <button
-                    type="button"
-                    onClick={() => setExpandedRateId(expandedRateId === "__base__" ? null : "__base__")}
-                    className="mt-2 text-xs text-muted hover:text-primary"
-                  >
-                    {expandedRateId === "__base__" ? "▲ 履歴を閉じる" : `▼ 履歴（${baseWage.versions.length}件）`}
-                  </button>
-                ) : null}
-                {expandedRateId === "__base__" ? (
-                  <ul className="mt-2 flex flex-col text-xs text-muted">
-                    {baseWage.versions.map((v) => (
-                      <li key={v.id} className="flex items-center justify-between border-t border-border/50 py-1">
-                        <span>{v.effectiveFrom} 〜</span>
-                        <span>{v.label}</span>
-                      </li>
-                    ))}
-                  </ul>
-                ) : null}
+        <section className="rounded-2xl border border-border bg-white/60 p-5">
+          <h2 className="mb-1 font-serif-jp text-lg font-bold text-primary">業務単価</h2>
+          <ul className="divide-y divide-dashed divide-border">
+            {baseWage ? (
+              <li className="py-2.5" data-testid="staff-base-wage">
+                <div className="flex items-baseline justify-between gap-3 text-sm">
+                  <span className="text-foreground">基本給（{baseWage.employmentTypeLabel}）</span>
+                  <span className="shrink-0 text-foreground">{baseWage.currentLabel}</span>
+                </div>
+                {baseWage.jobDescription ? <p className="mt-0.5 text-xs text-muted">{baseWage.jobDescription}</p> : null}
+                <RateHistory
+                  open={expandedRateId === "__base__"}
+                  versions={baseWage.versions}
+                  onToggle={() => setExpandedRateId(expandedRateId === "__base__" ? null : "__base__")}
+                />
               </li>
-            </ul>
-          ) : null}
-          {groupTaskRatesByWorkplace(taskRates).map((group) => (
-            <div key={group.key} className="mb-4 last:mb-0">
-              {group.companyRelationshipId ? (
-                <button
-                  type="button"
-                  onClick={() => setOpenWorkplaceId(group.companyRelationshipId)}
-                  className="mb-2 flex w-full items-center justify-between gap-2 border-b border-border pb-1 text-left text-sm font-semibold text-primary hover:opacity-70"
-                >
-                  {group.label}
-                  <svg viewBox="0 0 20 20" fill="none" className="h-4 w-4 shrink-0 text-muted">
-                    <path d="M7.5 5L12.5 10L7.5 15" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
-                  </svg>
-                </button>
-              ) : (
-                <p className="mb-2 border-b border-border pb-1 text-sm font-semibold text-primary">{group.label}</p>
-              )}
-              <ul className="flex flex-col gap-2">
+            ) : null}
+            {/* 社内の単価は見出しなしで基本給の下に並べる（勤務先の見出しは依頼主の分だけ） */}
+            {inHouseRates.map((r) => (
+              <RateRow key={r.id} rate={r} open={expandedRateId === r.id} onToggle={() => setExpandedRateId(expandedRateId === r.id ? null : r.id)} />
+            ))}
+          </ul>
+          {workplaceRateGroups.map((group) => (
+            <div key={group.key} className="mt-4">
+              <WorkplaceHeading label={group.label} onOpen={() => setOpenWorkplaceId(group.companyRelationshipId)} />
+              <ul className="divide-y divide-dashed divide-border">
                 {group.rates.map((r) => (
-                  <li key={r.id} className="rounded-lg border border-border/60 p-3 text-sm">
-                    <div className="flex items-center justify-between">
-                      <span className="font-medium">{r.taskName}</span>
-                      <span className="text-muted">{r.currentLabel}</span>
-                    </div>
-                    {r.versions.length > 0 ? (
-                      <button
-                        type="button"
-                        onClick={() => setExpandedRateId(expandedRateId === r.id ? null : r.id)}
-                        className="mt-2 text-xs text-muted hover:text-primary"
-                      >
-                        {expandedRateId === r.id ? "▲ 履歴を閉じる" : `▼ 履歴（${r.versions.length}件）`}
-                      </button>
-                    ) : null}
-                    {expandedRateId === r.id ? (
-                      <ul className="mt-2 flex flex-col text-xs text-muted">
-                        {r.versions.map((v) => (
-                          <li key={v.id} className="flex items-center justify-between border-t border-border/50 py-1">
-                            <span>{v.effectiveFrom} 〜</span>
-                            <span>{v.label}</span>
-                          </li>
-                        ))}
-                      </ul>
-                    ) : null}
-                  </li>
+                  <RateRow key={r.id} rate={r} open={expandedRateId === r.id} onToggle={() => setExpandedRateId(expandedRateId === r.id ? null : r.id)} />
                 ))}
               </ul>
             </div>
@@ -441,17 +416,10 @@ export function StaffContractsView({
           {workplaces
             .filter((w) => !taskRates.some((r) => r.companyRelationshipId === w.companyRelationshipId))
             .map((w) => (
-              <button
-                key={w.companyRelationshipId}
-                type="button"
-                onClick={() => setOpenWorkplaceId(w.companyRelationshipId)}
-                className="mb-2 flex w-full items-center justify-between gap-2 border-b border-border pb-1 text-left text-sm font-semibold text-primary last:mb-0 hover:opacity-70"
-              >
-                {w.name}
-                <svg viewBox="0 0 20 20" fill="none" className="h-4 w-4 shrink-0 text-muted">
-                  <path d="M7.5 5L12.5 10L7.5 15" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
-                </svg>
-              </button>
+              <div key={w.companyRelationshipId} className="mt-4">
+                <WorkplaceHeading label={w.name} onOpen={() => setOpenWorkplaceId(w.companyRelationshipId)} />
+                <p className="py-2.5 text-xs text-muted">業務ごとの単価はまだありません</p>
+              </div>
             ))}
         </section>
       ) : null}
@@ -539,62 +507,57 @@ export function StaffContractsView({
           })()
         : null}
 
-      <section className="rounded-lg border border-border p-3 text-sm">
-        <div className="flex items-center justify-between">
-          <p className="font-semibold">本人確認書類</p>
-          <button type="button" onClick={() => setIdEditing((v) => !v)} className="text-xs text-primary hover:underline">
-            {idEditing ? "閉じる" : "アップロード"}
-          </button>
-        </div>
-        <div className="mt-1 flex flex-col gap-1">
-          {(["front", "back"] as const).map((side) => {
-            const url = side === "front" ? frontUrl : backUrl;
-            return (
-              <div key={side} className="flex items-center justify-between text-xs">
-                <span className="text-muted">{side === "front" ? "表面" : "裏面"}</span>
-                {url ? (
-                  <a href={url} target="_blank" rel="noreferrer" className="text-primary hover:underline">
-                    📎 画像を見る
-                  </a>
-                ) : (
-                  <span className="rounded-md bg-gray-100 px-1.5 py-0.5 font-semibold text-gray-600">未提出</span>
-                )}
-              </div>
-            );
-          })}
-        </div>
-        {idEditing ? (
-          <div className="mt-4 flex gap-6 border-t border-border/60 pt-4">
-            <div className="w-40">
-              <ImageDropzone label="表面" required imageUrl={frontUrl} onChange={(url) => uploadIdDocument("front", url)} />
-            </div>
-            <div className="w-40">
-              <ImageDropzone label="裏面" required imageUrl={backUrl} onChange={(url) => uploadIdDocument("back", url)} />
-            </div>
-          </div>
-        ) : null}
+      <section className="rounded-2xl border border-border bg-white/60 p-5" data-testid="staff-info-card">
+        <h2 className="mb-1 font-serif-jp text-lg font-bold text-primary">登録情報</h2>
+        <ul className="divide-y divide-dashed divide-border">
+          <InfoSummaryRow
+            label="本人確認書類"
+            value={!frontUrl && !backUrl ? "未提出" : !frontUrl ? "表面が未提出" : !backUrl ? "裏面が未提出" : "提出済み"}
+            missing={!frontUrl || !backUrl}
+            onOpen={() => setInfoModal("id")}
+          />
+          <InfoSummaryRow
+            label="振込先"
+            value={savedBank.bankName ? `${savedBank.bankName} ${savedBank.branchName}${savedBank.accountType ? `（${savedBank.accountType}）` : ""}` : "未設定"}
+            missing={!savedBank.bankName}
+            onOpen={() => setInfoModal("bank")}
+          />
+          <InfoSummaryRow
+            label="住所・電話番号"
+            value={savedAddress.address || savedAddress.phoneNumber || "未設定"}
+            missing={!savedAddress.address && !savedAddress.phoneNumber}
+            onOpen={() => setInfoModal("address")}
+          />
+        </ul>
+        {saved ? <p className="mt-2 text-xs text-primary">保存しました</p> : null}
       </section>
 
-      <section className="rounded-lg border border-border p-3 text-sm">
-        <div className="flex items-center justify-between">
-          <p className="font-semibold">振込先情報</p>
-          <button type="button" onClick={() => setBankEditing((v) => !v)} className="text-xs text-primary hover:underline">
-            {saved ? "保存しました" : bankName ? "編集" : "登録"}
-          </button>
-        </div>
-        {bankName ? (
-          <div className="mt-1 flex flex-col gap-0.5 text-xs text-muted">
-            <span>
-              {bankName} {branchName}（{accountType}）
-            </span>
-            <span>口座番号: {accountNumber}</span>
-            <span>口座名義: {accountHolderName}</span>
-          </div>
-        ) : (
-          <p className="mt-1 text-xs text-muted">未設定</p>
-        )}
-        {bankEditing ? (
-          <div className="mt-4 flex flex-col gap-3 border-t border-border/60 pt-4">
+      {infoModal ? (
+        <div className="fixed inset-0 z-30 flex items-center justify-center bg-black/30 p-4" onClick={closeInfoModal}>
+          <div
+            className="max-h-popup w-full max-w-md overflow-y-auto rounded-2xl bg-white p-6 shadow-lg"
+            onClick={(e) => e.stopPropagation()}
+            data-testid="staff-info-modal"
+          >
+            <div className="mb-4 flex items-center justify-between">
+              <h3 className="font-serif-jp text-base font-bold text-primary">
+                {infoModal === "id" ? "本人確認書類" : infoModal === "bank" ? "振込先" : "住所・電話番号"}
+              </h3>
+              <button type="button" onClick={closeInfoModal} className="text-muted hover:text-foreground" aria-label="閉じる">
+                ✕
+              </button>
+            </div>
+            {infoModal === "id" ? (
+              <div className="flex gap-4">
+                <div className="w-1/2">
+                  <ImageDropzone label="表面" required imageUrl={frontUrl} onChange={(url) => uploadIdDocument("front", url)} />
+                </div>
+                <div className="w-1/2">
+                  <ImageDropzone label="裏面" required imageUrl={backUrl} onChange={(url) => uploadIdDocument("back", url)} />
+                </div>
+              </div>
+            ) : infoModal === "bank" ? (
+              <div className="flex flex-col gap-3">
             <label className="flex flex-col gap-1 text-xs">
               <span className="text-muted">銀行名</span>
               <input
@@ -644,38 +607,16 @@ export function StaffContractsView({
               />
             </label>
             <button
-              type="button"
-              disabled={pending}
-              onClick={submitBankInfo}
-              className="self-start rounded-lg bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground disabled:opacity-60"
-            >
-              保存する
-            </button>
-          </div>
-        ) : null}
-      </section>
-
-      <section className="rounded-lg border border-border p-3 text-sm">
-        <div className="flex items-center justify-between">
-          <p className="font-semibold">住所・電話番号</p>
-          <button
-            type="button"
-            onClick={() => setAddressEditing((v) => !v)}
-            className="text-xs text-primary hover:underline"
-          >
-            {address ? "編集" : "登録"}
-          </button>
-        </div>
-        {address || phoneNumber ? (
-          <div className="mt-1 flex flex-col gap-0.5 text-xs text-muted">
-            <span>住所：{address || "未設定"}</span>
-            <span>電話番号：{phoneNumber || "未設定"}</span>
-          </div>
-        ) : (
-          <p className="mt-1 text-xs text-muted">未設定</p>
-        )}
-        {addressEditing ? (
-          <div className="mt-4 flex flex-col gap-3 border-t border-border/60 pt-4">
+                  type="button"
+                  disabled={pending}
+                  onClick={submitBankInfo}
+                  className="mt-1 w-full rounded-lg bg-primary px-4 py-2.5 text-sm font-semibold text-primary-foreground disabled:opacity-60"
+                >
+                  保存する
+                </button>
+              </div>
+            ) : (
+              <div className="flex flex-col gap-3">
             <label className="flex flex-col gap-1 text-xs">
               <span className="text-muted">住所</span>
               <input
@@ -695,16 +636,97 @@ export function StaffContractsView({
               />
             </label>
             <button
-              type="button"
-              disabled={pending}
-              onClick={submitAddressPhone}
-              className="self-start rounded-lg bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground disabled:opacity-60"
-            >
-              保存する
-            </button>
+                  type="button"
+                  disabled={pending}
+                  onClick={submitAddressPhone}
+                  className="mt-1 w-full rounded-lg bg-primary px-4 py-2.5 text-sm font-semibold text-primary-foreground disabled:opacity-60"
+                >
+                  保存する
+                </button>
+              </div>
+            )}
           </div>
-        ) : null}
-      </section>
+        </div>
+      ) : null}
     </div>
+  );
+}
+
+// 「業務単価」の勤務先の見出し（押すと勤務先の詳細を開く）
+function WorkplaceHeading({ label, onOpen }: { label: string; onOpen?: () => void }) {
+  const inner = (
+    <>
+      <span className="min-w-0 truncate">{label}</span>
+      {onOpen ? (
+        <svg viewBox="0 0 20 20" fill="none" className="h-4 w-4 shrink-0 text-muted">
+          <path d="M7.5 5L12.5 10L7.5 15" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
+        </svg>
+      ) : null}
+    </>
+  );
+  const cls = "flex w-full items-center justify-between gap-2 border-b border-border pb-1.5 text-left text-sm font-semibold text-primary";
+  return onOpen ? (
+    <button type="button" onClick={onOpen} className={`${cls} hover:opacity-70`}>
+      {inner}
+    </button>
+  ) : (
+    <p className={cls}>{inner}</p>
+  );
+}
+
+function RateRow({ rate, open, onToggle }: { rate: TaskRate; open: boolean; onToggle: () => void }) {
+  return (
+    <li className="py-2.5">
+      <div className="flex items-baseline justify-between gap-3 text-sm">
+        <span className="text-foreground">{rate.taskName}</span>
+        <span className="shrink-0 text-foreground">{rate.currentLabel}</span>
+      </div>
+      <RateHistory open={open} versions={rate.versions} onToggle={onToggle} />
+    </li>
+  );
+}
+
+// 単価の変更履歴（開閉）
+function RateHistory({
+  open,
+  versions,
+  onToggle,
+}: {
+  open: boolean;
+  versions: { id: string; label: string; effectiveFrom: string }[];
+  onToggle: () => void;
+}) {
+  if (versions.length === 0) return null;
+  return (
+    <>
+      <button type="button" onClick={onToggle} className="mt-1.5 text-xs text-muted hover:text-primary">
+        {open ? "▲ 履歴を閉じる" : `▼ 履歴（${versions.length}件）`}
+      </button>
+      {open ? (
+        <ul className="mt-1.5 flex flex-col text-xs text-muted">
+          {versions.map((v) => (
+            <li key={v.id} className="flex items-center justify-between border-t border-border/50 py-1">
+              <span>{v.effectiveFrom} 〜</span>
+              <span>{v.label}</span>
+            </li>
+          ))}
+        </ul>
+      ) : null}
+    </>
+  );
+}
+
+// 登録情報の1行（押すとモーダルが開く）。未提出・未設定は赤っぽく出して気づきやすくする
+function InfoSummaryRow({ label, value, missing, onOpen }: { label: string; value: string; missing: boolean; onOpen: () => void }) {
+  return (
+    <li>
+      <button type="button" onClick={onOpen} className="flex w-full items-center gap-3 py-3 text-left hover:opacity-70">
+        <span className="w-24 shrink-0 text-xs text-muted">{label}</span>
+        <span className={`min-w-0 flex-1 truncate text-sm ${missing ? "text-red-600" : "text-foreground"}`}>{value}</span>
+        <svg viewBox="0 0 20 20" fill="none" className="h-4 w-4 shrink-0 text-muted">
+          <path d="M7.5 5L12.5 10L7.5 15" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
+        </svg>
+      </button>
+    </li>
   );
 }
