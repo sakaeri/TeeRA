@@ -491,7 +491,9 @@ export default async function PayrollPage({
             ) : (
               <ul className="flex flex-col gap-1">
                 {draftSlips.map((slip) => (
-                  <li key={slip.id} className="flex items-center gap-1" data-testid="draft-slip-row">
+                  <li key={slip.id} className="flex flex-col gap-1" data-testid="draft-slip-row">
+                    {/* 名前の行。「＋次の分を作る」はスマホで名前がつぶれないよう、その下に右寄せで出す */}
+                    <div className="flex items-center gap-1">
                     <Link
                       href={slipHref(slip)}
                       className="flex min-w-0 flex-1 items-center gap-2 rounded-lg border border-border bg-white/60 px-4 py-2.5 text-sm hover:bg-background"
@@ -524,7 +526,12 @@ export default async function PayrollPage({
                       ) : null}
                     </Link>
                     {slip.status === "DRAFT" && !slipsThisMonth.some((o) => o.staffUserId === slip.staffUserId && o.sequence > slip.sequence) ? <DraftSlipActions slipId={slip.id} staffName={slip.staff.name} revising={slip.issues.length > 0} /> : null}
-                    {nextFromBySlipId.has(slip.id) ? <CreateNextSlipButton slipId={slip.id} fromLabel={nextFromBySlipId.get(slip.id)!} /> : null}
+                    </div>
+                    {nextFromBySlipId.has(slip.id) ? (
+                      <div className="flex justify-end">
+                        <CreateNextSlipButton slipId={slip.id} fromLabel={nextFromBySlipId.get(slip.id)!} />
+                      </div>
+                    ) : null}
                   </li>
                 ))}
               </ul>
@@ -572,24 +579,21 @@ export default async function PayrollPage({
                           ? slipHref(slipById.get(inv.sourceSalarySlipId) ?? { staffUserId: inv.staffUserId, sequence: 1 })
                           : `/company/payroll?month=${targetMonth}&staffInvoice=${inv.id}`
                       }
-                      className="flex min-w-0 flex-1 items-center gap-1.5 font-medium text-primary underline"
+                      className="flex min-w-0 flex-1 items-center gap-1.5 font-medium text-primary"
                     >
-                      <span className="truncate">{inv.staff.name}</span>
+                      <span className="min-w-0 truncate underline">{inv.staff.name}</span>
                       {/* 週払いなどで同じ人の請求書が何枚もある時は、どの期間の分かを添えて見分けられるようにする */}
                       {approvedInvoices.filter((x) => x.staffUserId === inv.staffUserId).length > 1 ? (
                         <span className="shrink-0 text-xs font-normal text-muted no-underline" data-testid="invoice-work-range">
                           {workRangeLabel(inv.workLines)}
                         </span>
                       ) : null}
-                      <span className="shrink-0 rounded-full bg-emerald-100 px-1.5 py-0.5 text-[10px] text-emerald-800 no-underline">請求書</span>
+                      <span className="shrink-0 whitespace-nowrap rounded-full bg-emerald-100 px-1.5 py-0.5 text-[10px] text-emerald-800 no-underline">請求書</span>
                     </Link>
                     <span className="shrink-0 tabular-nums text-muted">{inv.total.toLocaleString()}円</span>
                     <PdfLink href={`/api/staff-invoices/${inv.id}/pdf`} className={PDF_BUTTON_CLASS}>
                       PDF
                     </PdfLink>
-                    {inv.sourceSalarySlipId && nextFromBySlipId.has(inv.sourceSalarySlipId) ? (
-                      <CreateNextSlipButton slipId={inv.sourceSalarySlipId} fromLabel={nextFromBySlipId.get(inv.sourceSalarySlipId)!} />
-                    ) : null}
                   </li>
                 ))}
                 {issuedSlips.map((slip) => {
@@ -609,7 +613,6 @@ export default async function PayrollPage({
                       <PdfLink href={`/api/salary-slips/${slip.id}/pdf?issueId=${latestIssue.id}`} className={PDF_BUTTON_CLASS}>
                         PDF
                       </PdfLink>
-                      {nextFromBySlipId.has(slip.id) ? <CreateNextSlipButton slipId={slip.id} fromLabel={nextFromBySlipId.get(slip.id)!} /> : null}
                     </li>
                   );
                 })}
