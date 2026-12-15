@@ -360,79 +360,40 @@ export function StaffContractsView({
       </section>
 
       {baseWage || taskRates.length > 0 || workplaces.length > 0 ? (
-        <section className="rounded-2xl border border-border bg-white/60 p-6">
-          <h2 className="mb-4 font-serif-jp text-lg font-bold text-primary">業務単価</h2>
+        <section className="rounded-2xl border border-border bg-white/60 p-5">
+          <h2 className="mb-3 font-serif-jp text-lg font-bold text-primary">業務単価</h2>
           {baseWage ? (
-            <ul className="mb-4 flex flex-col gap-2">
-              <li className="rounded-lg border border-border bg-background/40 p-3 text-sm">
-                <p className="font-medium">
-                  基本給・{baseWage.employmentTypeLabel} / <span className="text-muted">{baseWage.currentLabel}</span>
-                </p>
-                <p className="mt-0.5 text-xs font-normal text-muted">（{baseWage.jobDescription}）</p>
-                {baseWage.versions.length > 0 ? (
-                  <button
-                    type="button"
-                    onClick={() => setExpandedRateId(expandedRateId === "__base__" ? null : "__base__")}
-                    className="mt-2 text-xs text-muted hover:text-primary"
-                  >
-                    {expandedRateId === "__base__" ? "▲ 履歴を閉じる" : `▼ 履歴（${baseWage.versions.length}件）`}
-                  </button>
-                ) : null}
-                {expandedRateId === "__base__" ? (
-                  <ul className="mt-2 flex flex-col text-xs text-muted">
-                    {baseWage.versions.map((v) => (
-                      <li key={v.id} className="flex items-center justify-between border-t border-border/50 py-1">
-                        <span>{v.effectiveFrom} 〜</span>
-                        <span>{v.label}</span>
-                      </li>
-                    ))}
-                  </ul>
-                ) : null}
-              </li>
-            </ul>
+            <div className="rounded-xl border border-border bg-background/40 px-4 py-3" data-testid="staff-base-wage">
+              <div className="flex items-baseline justify-between gap-3">
+                <span className="text-sm font-semibold text-foreground">基本給（{baseWage.employmentTypeLabel}）</span>
+                <span className="shrink-0 text-sm font-semibold text-foreground">{baseWage.currentLabel}</span>
+              </div>
+              {baseWage.jobDescription ? <p className="mt-1 text-xs text-muted">{baseWage.jobDescription}</p> : null}
+              <RateHistory
+                open={expandedRateId === "__base__"}
+                versions={baseWage.versions}
+                onToggle={() => setExpandedRateId(expandedRateId === "__base__" ? null : "__base__")}
+              />
+            </div>
           ) : null}
           {groupTaskRatesByWorkplace(taskRates).map((group) => (
-            <div key={group.key} className="mb-4 last:mb-0">
-              {group.companyRelationshipId ? (
-                <button
-                  type="button"
-                  onClick={() => setOpenWorkplaceId(group.companyRelationshipId)}
-                  className="mb-2 flex w-full items-center justify-between gap-2 border-b border-border pb-1 text-left text-sm font-semibold text-primary hover:opacity-70"
-                >
-                  {group.label}
-                  <svg viewBox="0 0 20 20" fill="none" className="h-4 w-4 shrink-0 text-muted">
-                    <path d="M7.5 5L12.5 10L7.5 15" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
-                  </svg>
-                </button>
-              ) : (
-                <p className="mb-2 border-b border-border pb-1 text-sm font-semibold text-primary">{group.label}</p>
-              )}
-              <ul className="flex flex-col gap-2">
+            <div key={group.key} className="mt-4">
+              <WorkplaceHeading
+                label={group.label}
+                onOpen={group.companyRelationshipId ? () => setOpenWorkplaceId(group.companyRelationshipId) : undefined}
+              />
+              <ul className="divide-y divide-dashed divide-border">
                 {group.rates.map((r) => (
-                  <li key={r.id} className="rounded-lg border border-border/60 p-3 text-sm">
-                    <div className="flex items-center justify-between">
-                      <span className="font-medium">{r.taskName}</span>
-                      <span className="text-muted">{r.currentLabel}</span>
+                  <li key={r.id} className="py-2.5">
+                    <div className="flex items-baseline justify-between gap-3 text-sm">
+                      <span className="text-foreground">{r.taskName}</span>
+                      <span className="shrink-0 text-foreground">{r.currentLabel}</span>
                     </div>
-                    {r.versions.length > 0 ? (
-                      <button
-                        type="button"
-                        onClick={() => setExpandedRateId(expandedRateId === r.id ? null : r.id)}
-                        className="mt-2 text-xs text-muted hover:text-primary"
-                      >
-                        {expandedRateId === r.id ? "▲ 履歴を閉じる" : `▼ 履歴（${r.versions.length}件）`}
-                      </button>
-                    ) : null}
-                    {expandedRateId === r.id ? (
-                      <ul className="mt-2 flex flex-col text-xs text-muted">
-                        {r.versions.map((v) => (
-                          <li key={v.id} className="flex items-center justify-between border-t border-border/50 py-1">
-                            <span>{v.effectiveFrom} 〜</span>
-                            <span>{v.label}</span>
-                          </li>
-                        ))}
-                      </ul>
-                    ) : null}
+                    <RateHistory
+                      open={expandedRateId === r.id}
+                      versions={r.versions}
+                      onToggle={() => setExpandedRateId(expandedRateId === r.id ? null : r.id)}
+                    />
                   </li>
                 ))}
               </ul>
@@ -441,17 +402,10 @@ export function StaffContractsView({
           {workplaces
             .filter((w) => !taskRates.some((r) => r.companyRelationshipId === w.companyRelationshipId))
             .map((w) => (
-              <button
-                key={w.companyRelationshipId}
-                type="button"
-                onClick={() => setOpenWorkplaceId(w.companyRelationshipId)}
-                className="mb-2 flex w-full items-center justify-between gap-2 border-b border-border pb-1 text-left text-sm font-semibold text-primary last:mb-0 hover:opacity-70"
-              >
-                {w.name}
-                <svg viewBox="0 0 20 20" fill="none" className="h-4 w-4 shrink-0 text-muted">
-                  <path d="M7.5 5L12.5 10L7.5 15" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
-                </svg>
-              </button>
+              <div key={w.companyRelationshipId} className="mt-4">
+                <WorkplaceHeading label={w.name} onOpen={() => setOpenWorkplaceId(w.companyRelationshipId)} />
+                <p className="py-2.5 text-xs text-muted">業務ごとの単価はまだありません</p>
+              </div>
             ))}
         </section>
       ) : null}
@@ -539,30 +493,24 @@ export function StaffContractsView({
           })()
         : null}
 
-      <section className="rounded-lg border border-border p-3 text-sm">
-        <div className="flex items-center justify-between">
-          <p className="font-semibold">本人確認書類</p>
-          <button type="button" onClick={() => setIdEditing((v) => !v)} className="text-xs text-primary hover:underline">
-            {idEditing ? "閉じる" : "アップロード"}
-          </button>
-        </div>
-        <div className="mt-1 flex flex-col gap-1">
+      <section className="rounded-2xl border border-border bg-white/60 p-5 text-sm">
+        <CardHeading title="本人確認書類" action={idEditing ? "閉じる" : "アップロード"} onAction={() => setIdEditing((v) => !v)} />
+        <dl className="flex flex-col gap-1.5">
           {(["front", "back"] as const).map((side) => {
             const url = side === "front" ? frontUrl : backUrl;
             return (
-              <div key={side} className="flex items-center justify-between text-xs">
-                <span className="text-muted">{side === "front" ? "表面" : "裏面"}</span>
+              <InfoRow key={side} label={side === "front" ? "表面" : "裏面"}>
                 {url ? (
-                  <a href={url} target="_blank" rel="noreferrer" className="text-primary hover:underline">
-                    📎 画像を見る
+                  <a href={url} target="_blank" rel="noreferrer" className="text-primary underline underline-offset-2">
+                    画像を見る
                   </a>
                 ) : (
-                  <span className="rounded-md bg-gray-100 px-1.5 py-0.5 font-semibold text-gray-600">未提出</span>
+                  <span className="rounded-md bg-gray-100 px-1.5 py-0.5 text-xs font-semibold text-gray-600">未提出</span>
                 )}
-              </div>
+              </InfoRow>
             );
           })}
-        </div>
+        </dl>
         {idEditing ? (
           <div className="mt-4 flex gap-6 border-t border-border/60 pt-4">
             <div className="w-40">
@@ -575,23 +523,23 @@ export function StaffContractsView({
         ) : null}
       </section>
 
-      <section className="rounded-lg border border-border p-3 text-sm">
-        <div className="flex items-center justify-between">
-          <p className="font-semibold">振込先情報</p>
-          <button type="button" onClick={() => setBankEditing((v) => !v)} className="text-xs text-primary hover:underline">
-            {saved ? "保存しました" : bankName ? "編集" : "登録"}
-          </button>
-        </div>
+      <section className="rounded-2xl border border-border bg-white/60 p-5 text-sm">
+        <CardHeading
+          title="振込先情報"
+          action={saved ? "保存しました" : bankName ? "編集" : "登録"}
+          onAction={() => setBankEditing((v) => !v)}
+        />
         {bankName ? (
-          <div className="mt-1 flex flex-col gap-0.5 text-xs text-muted">
-            <span>
-              {bankName} {branchName}（{accountType}）
-            </span>
-            <span>口座番号: {accountNumber}</span>
-            <span>口座名義: {accountHolderName}</span>
-          </div>
+          <dl className="flex flex-col gap-1.5">
+            <InfoRow label="銀行">
+              {bankName} {branchName}
+              {accountType ? `（${accountType}）` : ""}
+            </InfoRow>
+            <InfoRow label="口座番号">{accountNumber || "未設定"}</InfoRow>
+            <InfoRow label="口座名義">{accountHolderName || "未設定"}</InfoRow>
+          </dl>
         ) : (
-          <p className="mt-1 text-xs text-muted">未設定</p>
+          <p className="text-xs text-muted">未設定</p>
         )}
         {bankEditing ? (
           <div className="mt-4 flex flex-col gap-3 border-t border-border/60 pt-4">
@@ -655,24 +603,15 @@ export function StaffContractsView({
         ) : null}
       </section>
 
-      <section className="rounded-lg border border-border p-3 text-sm">
-        <div className="flex items-center justify-between">
-          <p className="font-semibold">住所・電話番号</p>
-          <button
-            type="button"
-            onClick={() => setAddressEditing((v) => !v)}
-            className="text-xs text-primary hover:underline"
-          >
-            {address ? "編集" : "登録"}
-          </button>
-        </div>
+      <section className="rounded-2xl border border-border bg-white/60 p-5 text-sm">
+        <CardHeading title="住所・電話番号" action={address ? "編集" : "登録"} onAction={() => setAddressEditing((v) => !v)} />
         {address || phoneNumber ? (
-          <div className="mt-1 flex flex-col gap-0.5 text-xs text-muted">
-            <span>住所：{address || "未設定"}</span>
-            <span>電話番号：{phoneNumber || "未設定"}</span>
-          </div>
+          <dl className="flex flex-col gap-1.5">
+            <InfoRow label="住所">{address || "未設定"}</InfoRow>
+            <InfoRow label="電話番号">{phoneNumber || "未設定"}</InfoRow>
+          </dl>
         ) : (
-          <p className="mt-1 text-xs text-muted">未設定</p>
+          <p className="text-xs text-muted">未設定</p>
         )}
         {addressEditing ? (
           <div className="mt-4 flex flex-col gap-3 border-t border-border/60 pt-4">
@@ -705,6 +644,83 @@ export function StaffContractsView({
           </div>
         ) : null}
       </section>
+    </div>
+  );
+}
+
+// 「業務単価」の勤務先の見出し（押すと勤務先の詳細を開く）
+function WorkplaceHeading({ label, onOpen }: { label: string; onOpen?: () => void }) {
+  const inner = (
+    <>
+      <span className="min-w-0 truncate">{label}</span>
+      {onOpen ? (
+        <svg viewBox="0 0 20 20" fill="none" className="h-4 w-4 shrink-0 text-muted">
+          <path d="M7.5 5L12.5 10L7.5 15" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
+        </svg>
+      ) : null}
+    </>
+  );
+  const cls = "flex w-full items-center justify-between gap-2 border-b border-border pb-1.5 text-left text-sm font-semibold text-primary";
+  return onOpen ? (
+    <button type="button" onClick={onOpen} className={`${cls} hover:opacity-70`}>
+      {inner}
+    </button>
+  ) : (
+    <p className={cls}>{inner}</p>
+  );
+}
+
+// 単価の変更履歴（開閉）
+function RateHistory({
+  open,
+  versions,
+  onToggle,
+}: {
+  open: boolean;
+  versions: { id: string; label: string; effectiveFrom: string }[];
+  onToggle: () => void;
+}) {
+  if (versions.length === 0) return null;
+  return (
+    <>
+      <button type="button" onClick={onToggle} className="mt-1.5 text-xs text-muted hover:text-primary">
+        {open ? "▲ 履歴を閉じる" : `▼ 履歴（${versions.length}件）`}
+      </button>
+      {open ? (
+        <ul className="mt-1.5 flex flex-col text-xs text-muted">
+          {versions.map((v) => (
+            <li key={v.id} className="flex items-center justify-between border-t border-border/50 py-1">
+              <span>{v.effectiveFrom} 〜</span>
+              <span>{v.label}</span>
+            </li>
+          ))}
+        </ul>
+      ) : null}
+    </>
+  );
+}
+
+// 下の3つのカード（本人確認書類・振込先・住所）の見出しと右上の操作
+function CardHeading({ title, action, onAction }: { title: string; action: string; onAction: () => void }) {
+  return (
+    <div className="mb-3 flex items-center justify-between gap-3">
+      <h2 className="font-serif-jp text-base font-bold text-primary">{title}</h2>
+      <button
+        type="button"
+        onClick={onAction}
+        className="shrink-0 rounded-lg border border-border px-3 py-1 text-xs font-semibold text-primary hover:border-primary"
+      >
+        {action}
+      </button>
+    </div>
+  );
+}
+
+function InfoRow({ label, children }: { label: string; children: React.ReactNode }) {
+  return (
+    <div className="flex gap-3">
+      <dt className="w-16 shrink-0 text-xs leading-5 text-muted">{label}</dt>
+      <dd className="min-w-0 break-words text-sm leading-5 text-foreground">{children}</dd>
     </div>
   );
 }
