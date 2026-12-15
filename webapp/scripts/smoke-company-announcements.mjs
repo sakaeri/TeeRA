@@ -103,6 +103,8 @@ try {
 
   // ダッシュボードの「よく使う操作」から開ける
   await admin.goto("http://localhost:3000/company?announce=1#announcements");
+  // ポップアップは画面の読み込みが終わってから開くので、開くのを待ってから数える
+  await admin.getByRole("dialog", { name: "お知らせを作成" }).getByLabel("件名（必須）").waitFor({ timeout: 10000 }).catch(() => {});
   log(
     "「お知らせを作成」で作成のポップアップが開いた状態になる",
     (await admin.getByRole("dialog", { name: "お知らせを作成" }).getByLabel("件名（必須）").count()) === 1,
@@ -141,6 +143,12 @@ try {
   await admin.locator("#announcements").getByText("個別（2人）").waitFor({ timeout: 15000 }).catch(() => {});
   let card = await admin.locator("#announcements").innerText();
   log("会社側の一覧に宛先が出る", card.includes("チームA") && card.includes("個別（2人）") && card.includes("自社スタッフのみ"));
+  // 個別のお知らせは、開くと誰に送ったかが分かる
+  await admin.locator("#announcements li", { hasText: "個別のお知らせ" }).getByRole("button", { name: /個別のお知らせ/ }).first().click();
+  const recipients = admin.locator("#announcements").getByTestId("announcement-recipients");
+  await recipients.waitFor({ timeout: 10000 }).catch(() => {});
+  const recipientsText = (await recipients.textContent().catch(() => "")) ?? "";
+  log("個別のお知らせを開くと送った人の名前が出る", recipientsText.includes("お知らせスタッフ") && recipientsText.includes("派遣スタッフ"));
   log("既読の人数は出さない", !card.includes("既読"));
 
   // 添付（DBに直接付ける）— 受け取った人は開ける、受け取っていない人は開けない

@@ -195,7 +195,7 @@ export async function listCompanyAnnouncements(companyId: string, restrictToTeam
   const [rows, teams] = await Promise.all([
     prisma.companyAnnouncement.findMany({
       where: { companyId },
-      include: { attachments: { orderBy: { createdAt: "asc" } }, notices: { select: { staffUserId: true } } },
+      include: { attachments: { orderBy: { createdAt: "asc" } }, notices: { select: { staffUserId: true, staff: { select: { name: true } } } } },
       orderBy: [{ pinned: "desc" }, { createdAt: "desc" }],
       take: 50,
     }),
@@ -224,6 +224,9 @@ export async function listCompanyAnnouncements(companyId: string, restrictToTeam
         title: r.title,
         body: r.body,
         audienceLabel,
+        // 個別に送った分は、誰に送ったか開いた時に見られるようにする
+        recipientNames:
+          r.audience === "INDIVIDUAL" ? r.notices.map((n) => n.staff.name?.trim() || "名前未設定").sort((a, b) => a.localeCompare(b, "ja")) : [],
         createdAt: r.createdAt.toISOString(),
         edited: Boolean(r.editedAt),
         pinned: r.pinned,

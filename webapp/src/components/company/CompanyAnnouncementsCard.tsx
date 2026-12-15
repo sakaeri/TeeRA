@@ -16,6 +16,7 @@ type Announcement = {
   title: string;
   body: string;
   audienceLabel: string;
+  recipientNames: string[];
   createdAt: string;
   edited: boolean;
   pinned: boolean;
@@ -144,6 +145,11 @@ export function CompanyAnnouncementsCard({
               </div>
               {isOpen ? (
                 <div className="border-t border-border/60 px-3 pb-3 pt-2">
+                  {a.recipientNames.length > 0 ? (
+                    <p className="mb-2 rounded-lg bg-background/60 px-2.5 py-1.5 text-xs text-muted" data-testid="announcement-recipients">
+                      送った人：<span className="text-foreground">{a.recipientNames.join("、")}</span>
+                    </p>
+                  ) : null}
                   {a.body ? <p className="whitespace-pre-wrap break-words text-xs text-foreground/80">{a.body}</p> : null}
                   <NoteAttachmentList attachments={a.attachments.map((x) => x.view)} />
                 </div>
