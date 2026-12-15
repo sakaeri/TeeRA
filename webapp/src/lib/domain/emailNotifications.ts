@@ -953,6 +953,16 @@ export async function notifyStaffPayslipIssued(salarySlipId: string) {
   await sendPushToUser(slip.staffUserId, { title, body, url: "/staff/payslips" });
 }
 
+// 会社が通知から請求書を開く時の行き先。支払明細から作った請求書はその支払明細の画面（中身・発行したPDF・直してほしい理由が見られる）、
+// スタッフが作って出した請求書はその請求書の画面（まだ開いていない時はその月の一覧）
+async function staffInvoiceCompanyUrl(invoice: { id: string; targetMonth: string; sourceSalarySlipId: string | null }) {
+  const slip = invoice.sourceSalarySlipId
+    ? await prisma.salarySlip.findUnique({ where: { id: invoice.sourceSalarySlipId }, select: { staffUserId: true, sequence: true, targetMonth: true } })
+    : null;
+  if (slip) return `/company/payroll?month=${slip.targetMonth}&staff=${slip.staffUserId}${slip.sequence > 1 ? `&seq=${slip.sequence}` : ""}`;
+  return `/company/payroll?month=${invoice.targetMonth}&staffInvoice=${invoice.id}`;
+}
+
 // 業務委託のスタッフが請求書を提出したら、支払明細を発行できる人（本部の管理者・編集者と、
 // そのスタッフのチームのマネージャー）にプッシュ通知する。金額は通知に載せない（開く時に1件分使うため）。
 export async function notifyCompanyOfStaffInvoiceSubmitted(staffInvoiceId: string, resubmitted: boolean) {
@@ -974,7 +984,7 @@ export async function notifyCompanyOfStaffInvoiceSubmitted(staffInvoiceId: strin
   await sendPushToUsers(targets, {
     title: resubmitted ? "直した請求書が届きました" : "請求書が届きました",
     body: `${invoice.staff.name}さんの${y}年${m}月分`,
-    url: `/company/payroll?month=${invoice.targetMonth}`,
+    url: await staffInvoiceCompanyUrl(invoice),
   });
 }
 
@@ -1067,6 +1077,6 @@ export async function notifyCompanyOfStaffInvoiceAnswered(staffInvoiceId: string
   await sendPushToUsers(targets, {
     title: answer === "issued" ? "請求書が発行されました" : "請求書を直してほしいと返ってきました",
     body: `${invoice.staff.name}さんの${y}年${m}月分`,
-    url: `/company/payroll?month=${invoice.targetMonth}`,
+    url: await staffInvoiceCompanyUrl(invoice),
   });
 }
