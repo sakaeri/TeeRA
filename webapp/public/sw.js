@@ -38,10 +38,8 @@ self.addEventListener("notificationclick", (event) => {
   const url = event.notification.data && event.notification.data.url ? event.notification.data.url : "/";
   event.waitUntil(
     clients.matchAll({ type: "window", includeUncontrolled: true }).then((windowClients) => {
-      for (const client of windowClients) {
-        if (client.url.includes(url) && "focus" in client) return client.focus();
-      }
-      // アプリがすでに開いている時は、その画面を通知の行き先（打刻画面など）に切り替えて前に出す
+      // アプリがすでに開いている時は、その画面を通知の行き先（打刻画面など）に切り替えて前に出す。
+      // 同じ画面を開いたままでも読み込み直して、通知の後の新しい内容を出す
       for (const client of windowClients) {
         if ("navigate" in client && "focus" in client) {
           return client
