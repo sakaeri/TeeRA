@@ -85,6 +85,7 @@ type ShiftHistoryRow = {
   taskName: string | null;
   timeLabel: string | null; // 「別の枠に変更」で時間だけ変えた時だけ（何が変わったか分かるように）
   movedToLabel?: string | null; // 「別の枠に変更」の移動先（勤務先・業務内容、時間だけ変えた時は時間）
+  changeLabel?: string | null; // 「別の枠に変更」で何が変わったか（時間変更／業務内容の変更／勤務先の変更）。無ければ状態の名前
   reasonLabel: string | null; // 取り消しの理由・キャンセル料
 };
 
@@ -2479,7 +2480,7 @@ function ShiftHistorySection({ history }: { history: ShiftHistoryRow[] }) {
                           h.status === "ON_HOLD" ? "bg-red-50 text-red-600" : "bg-white text-gray-600 ring-1 ring-gray-200"
                         }`}
                       >
-                        {SHIFT_HISTORY_LABEL[h.status] ?? h.status}
+                        {h.changeLabel ?? SHIFT_HISTORY_LABEL[h.status] ?? h.status}
                       </span>
                     </span>
                     {h.movedToLabel ? <span data-testid="history-moved-to">→ {h.movedToLabel}</span> : null}

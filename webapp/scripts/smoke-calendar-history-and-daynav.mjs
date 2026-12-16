@@ -109,6 +109,8 @@ try {
     psql(`insert into "ConflictOverride" (id, "newShiftId", "overriddenShiftId", "confirmedByUserId") values (gen_random_uuid()::text, '${toId}', '${fromId}', '${adminId}');`);
   // 業務内容が変わった：A業務 → B業務（時間は出さない）
   override(addShift("A業務", "10:00", "15:00", "SUPERSEDED"), addShift("B業務", "11:00", "16:00", "CANCELLED"));
+  // 何も変わっていない入れ替え：D業務 08:00〜12:00 → 同じ（「別の枠に変更」のまま）
+  override(addShift("D業務", "08:00", "12:00", "SUPERSEDED"), addShift("D業務", "08:00", "12:00", "CANCELLED"));
   // 時間だけ変わった：C業務 09:00〜18:00 → C業務 07:00〜16:00
   override(addShift("C業務", "09:00", "18:00", "SUPERSEDED"), addShift("C業務", "07:00", "16:00", "CANCELLED"));
   await page.reload();
@@ -119,8 +121,9 @@ try {
   await page.waitForTimeout(200);
   const movedTo = await dayModal.getByTestId("history-moved-to").allInnerTexts();
   const historyText2 = await dayModal.locator("ul").last().innerText();
-  log("業務内容が変わった「別の枠に変更」は「→ 移動先」が出て、時間は出ない", movedTo.includes("→ 自社・B業務") && !historyText2.includes("10:00〜15:00") && !historyText2.includes("11:00〜16:00"));
-  log("時間だけ変わった「別の枠に変更」は前の時間と「→ 新しい時間」が出る", movedTo.includes("→ 07:00〜16:00") && historyText2.includes("自社・C業務 09:00〜18:00"));
+  log("業務内容が変わった時は「業務内容の変更」で「→ 新しい業務内容」、時間は出ない", historyText2.includes("業務内容の変更") && movedTo.includes("→ B業務") && !historyText2.includes("10:00〜15:00") && !historyText2.includes("11:00〜16:00"));
+  log("時間だけ変わった時は「時間変更」で前の時間と「→ 新しい時間」", historyText2.includes("時間変更") && movedTo.includes("→ 07:00〜16:00") && historyText2.includes("自社・C業務 09:00〜18:00"));
+  log("何も変わっていない入れ替えは「別の枠に変更」のままで「→」は出ない", historyText2.includes("別の枠に変更") && historyText2.includes("自社・D業務 08:00〜12:00") && movedTo.length === 2);
   await dayModal.getByRole("button", { name: "閉じる", exact: true }).click();
   await page.waitForTimeout(200);
 
