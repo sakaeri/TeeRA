@@ -98,6 +98,35 @@ try {
   await dayModal.getByRole("button", { name: "閉じる", exact: true }).click();
   await page.waitForTimeout(200);
 
+  // --- ①-2 「別の枠に変更」は移動先を「→」で出す。時間は、勤務先・業務内容が同じで時間だけ変えた時だけ ---
+  const adminId = psql(`select id from "User" where email='${adminEmail}';`);
+  const addShift = (task, start, end, status) =>
+    psql(
+      `with ins as (insert into "Shift" (id, "companyId", "staffUserId", source, date, "startTime", "endTime", "taskName", status, "createdVia", "updatedAt") ` +
+        `values (gen_random_uuid()::text, '${companyId}', '${staffId}', 'INHOUSE', '${targetDateStr}', '${start}', '${end}', '${task}', '${status}', 'ASSIGN', now()) returning id) select id from ins;`,
+    );
+  const override = (fromId, toId) =>
+    psql(`insert into "ConflictOverride" (id, "newShiftId", "overriddenShiftId", "confirmedByUserId") values (gen_random_uuid()::text, '${toId}', '${fromId}', '${adminId}');`);
+  // 業務内容が変わった：A業務 → B業務（時間は出さない）
+  override(addShift("A業務", "10:00", "15:00", "SUPERSEDED"), addShift("B業務", "11:00", "16:00", "CANCELLED"));
+  // 何も変わっていない入れ替え：D業務 08:00〜12:00 → 同じ（「別の枠に変更」のまま）
+  override(addShift("D業務", "08:00", "12:00", "SUPERSEDED"), addShift("D業務", "08:00", "12:00", "CANCELLED"));
+  // 時間だけ変わった：C業務 09:00〜18:00 → C業務 07:00〜16:00
+  override(addShift("C業務", "09:00", "18:00", "SUPERSEDED"), addShift("C業務", "07:00", "16:00", "CANCELLED"));
+  await page.reload();
+  await page.waitForTimeout(500);
+  await page.locator(`button:has-text("${target.d}")`).first().click();
+  await page.waitForTimeout(300);
+  await dayModal.getByRole("button", { name: /変更履歴/ }).click();
+  await page.waitForTimeout(200);
+  const movedTo = await dayModal.getByTestId("history-moved-to").allInnerTexts();
+  const historyText2 = await dayModal.locator("ul").last().innerText();
+  log("業務内容が変わった時は「業務内容の変更」で「→ 新しい業務内容」、時間は出ない", historyText2.includes("業務内容の変更") && movedTo.includes("→ B業務") && !historyText2.includes("10:00〜15:00") && !historyText2.includes("11:00〜16:00"));
+  log("時間だけ変わった時は「時間変更」で前の時間と「→ 新しい時間」", historyText2.includes("時間変更") && movedTo.includes("→ 07:00〜16:00") && historyText2.includes("自社・C業務 09:00〜18:00"));
+  log("何も変わっていない入れ替えは「別の枠に変更」のままで「→」は出ない", historyText2.includes("別の枠に変更") && historyText2.includes("自社・D業務 08:00〜12:00") && movedTo.length === 2);
+  await dayModal.getByRole("button", { name: "閉じる", exact: true }).click();
+  await page.waitForTimeout(200);
+
   // --- ②日別詳細モーダルの＞で月をまたぐと、翌月の実データが表示されるか ---
   // 今月末日を開いて「＞」を押すと翌月1日に移動する。翌月1日には別スタッフ
   // のシフトをあらかじめ用意しておく。

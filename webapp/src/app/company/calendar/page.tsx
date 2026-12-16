@@ -178,10 +178,9 @@ export default async function CompanyCalendarPage({
           clientCancelled: Boolean(s.cancellation && s.cancellation.source !== "AGENCY_OWN"),
           workplaceLabel: historyWorkplaceLabel(s, membership.companyId),
           taskName: s.taskName,
-          // 時間は「別の枠に変更」の時だけ出す — 何が変わったかを見るのに要る。
-          // 取り消しでは勤務先・理由の方が大事で、時間は行を長くするだけ。
-          timeLabel:
-            s.status === "SUPERSEDED" ? (s.isUndecided ? "時間未定" : s.isAllDay ? "終日" : `${s.startTime}〜${s.endTime}`) : null,
+          // 「別の枠に変更」は移動先を「→ 勤務先・業務内容」で添える。時間は、勤務先・業務内容が同じで
+          // 時間だけ変えた時だけ出す（それ以外は、どこに移ったかが分かれば足りる）。取り消しでは出さない。
+          ...supersededLabels(s, membership.companyId),
           reasonLabel: historyReasonLabel(s.cancellation),
           // キャンセルのメモ（変更履歴から書ける。請求書・給料明細の「この月のキャンセル」に出る）
           cancellationNote: s.cancellation ? (s.cancellation.note ?? "") : null,
@@ -202,6 +201,8 @@ export default async function CompanyCalendarPage({
                   workplaceLabel: l.summary,
                   taskName: null,
                   timeLabel: null,
+                  movedToLabel: null,
+                  changeLabel: null,
                   reasonLabel: `削除：${l.deletedByName ?? "不明"}（${l.createdAt.toISOString().slice(5, 10).replace("-", "/")}）${l.hadReport ? "・業務報告も削除" : ""}`,
                   cancellationNote: null,
                 })),
@@ -347,6 +348,38 @@ function historyWorkplaceLabel(
   if (s.companyRelationship) return s.companyRelationship.clientCompany?.name ?? s.companyRelationship.proxyName ?? "依頼主";
   if (s.publicRecruitment && s.publicRecruitment.companyId !== myCompanyId) return s.publicRecruitment.company.name;
   return "自社";
+}
+
+function shiftTimeLabel(s: { isUndecided: boolean; isAllDay: boolean; startTime: string | null; endTime: string | null }) {
+  return s.isUndecided ? "時間未定" : s.isAllDay ? "終日" : `${s.startTime}〜${s.endTime}`;
+}
+
+// 「別の枠に変更」で何が変わったか。バッジ（時間変更／業務内容の変更／勤務先の変更）と移動先の行。
+// 移動先の記録が無い（古い）もの・何も変わっていない入れ替えは「別の枠に変更」のまま時間だけ出す。
+function supersededLabels(
+  s: Parameters<typeof historyWorkplaceLabel>[0] &
+    Parameters<typeof shiftTimeLabel>[0] & {
+      status: string;
+      taskName: string | null;
+      supersededBy: { newShift: Parameters<typeof historyWorkplaceLabel>[0] & Parameters<typeof shiftTimeLabel>[0] & { taskName: string | null } } | null;
+    },
+  myCompanyId: string,
+): { timeLabel: string | null; movedToLabel: string | null; changeLabel: string | null } {
+  if (s.status !== "SUPERSEDED") return { timeLabel: null, movedToLabel: null, changeLabel: null };
+  const to = s.supersededBy?.newShift;
+  const fromTime = shiftTimeLabel(s);
+  if (!to) return { timeLabel: fromTime, movedToLabel: null, changeLabel: null };
+  const fromPlace = historyWorkplaceLabel(s, myCompanyId);
+  const toPlace = historyWorkplaceLabel(to, myCompanyId);
+  if (fromPlace !== toPlace) {
+    return { timeLabel: null, movedToLabel: `${toPlace}${to.taskName ? `・${to.taskName}` : ""}`, changeLabel: "勤務先の変更" };
+  }
+  if ((s.taskName ?? "") !== (to.taskName ?? "")) {
+    return { timeLabel: null, movedToLabel: to.taskName ?? "業務内容なし", changeLabel: "業務内容の変更" };
+  }
+  const toTime = shiftTimeLabel(to);
+  if (fromTime !== toTime) return { timeLabel: fromTime, movedToLabel: toTime, changeLabel: "時間変更" };
+  return { timeLabel: fromTime, movedToLabel: null, changeLabel: null };
 }
 
 // 取り消しの理由とキャンセル料。記録の無い（この機能より前の）取り消しは空。
