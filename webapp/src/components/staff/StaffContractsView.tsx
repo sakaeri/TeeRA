@@ -103,6 +103,7 @@ export function StaffContractsView({
   currentAddress,
   currentPhoneNumber,
   baseWage,
+  paidLeave,
   taskRates,
   workplaces,
 }: {
@@ -131,6 +132,8 @@ export function StaffContractsView({
   idDocumentBackUrl: string | null;
   bankInfo: BankInfo;
   baseWage: BaseWage | null;
+  // 有給休暇（付与されたことがある人だけ）
+  paidLeave?: { balance: number; nextGrantDate: string | null } | null;
   taskRates: TaskRate[];
   workplaces: Workplace[];
 }) {
@@ -506,6 +509,23 @@ export function StaffContractsView({
             );
           })()
         : null}
+
+      {paidLeave ? (
+        <section className="rounded-2xl border border-border bg-white/60 p-5" data-testid="staff-paid-leave">
+          <div className="flex items-baseline justify-between gap-3">
+            <h2 className="font-serif-jp text-lg font-bold text-primary">有給休暇</h2>
+            <p className="text-sm">
+              残り <span className="text-lg font-bold tabular-nums text-primary">{paidLeave.balance}</span>日
+            </p>
+          </div>
+          {paidLeave.nextGrantDate ? (
+            <p className="mt-1 text-right text-xs text-muted">
+              次の付与予定日：{Number(paidLeave.nextGrantDate.slice(0, 4))}年{Number(paidLeave.nextGrantDate.slice(5, 7))}月{Number(paidLeave.nextGrantDate.slice(8, 10))}日
+            </p>
+          ) : null}
+          <p className="mt-2 text-xs text-muted">有給休暇を使う時は、シフト希望の「休み希望」で「有給休暇を使う」を選んでください。</p>
+        </section>
+      ) : null}
 
       <section className="rounded-2xl border border-border bg-white/60 p-5" data-testid="staff-info-card">
         <h2 className="mb-1 font-serif-jp text-lg font-bold text-primary">登録情報</h2>
