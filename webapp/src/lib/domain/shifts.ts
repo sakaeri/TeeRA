@@ -420,6 +420,14 @@ export async function listShiftHistoryForMonth(params: {
       // 勤務先（依頼主名）・派遣会社名と、取り消しの理由・キャンセル料
       companyRelationship: { include: { clientCompany: true, agencyCompany: true } },
       cancellation: true,
+      // 「別の枠に変更」の移動先（どの枠に移ったかを履歴に添える）
+      supersededBy: {
+        include: {
+          newShift: {
+            include: { publicRecruitment: { include: { company: true } }, companyRelationship: { include: { clientCompany: true, agencyCompany: true } } },
+          },
+        },
+      },
     },
     orderBy: [{ date: "asc" }, { updatedAt: "asc" }],
   });

@@ -83,7 +83,8 @@ type ShiftHistoryRow = {
   cancellationNote?: string | null; // キャンセルの記録があればメモ（null＝キャンセルではない）
   workplaceLabel: string; // 依頼主名 or 自社
   taskName: string | null;
-  timeLabel: string | null; // 「別の枠に変更」の時だけ（何が変わったか分かるように）
+  timeLabel: string | null; // 「別の枠に変更」で時間だけ変えた時だけ（何が変わったか分かるように）
+  movedToLabel?: string | null; // 「別の枠に変更」の移動先（勤務先・業務内容、時間だけ変えた時は時間）
   reasonLabel: string | null; // 取り消しの理由・キャンセル料
 };
 
@@ -2481,6 +2482,7 @@ function ShiftHistorySection({ history }: { history: ShiftHistoryRow[] }) {
                         {SHIFT_HISTORY_LABEL[h.status] ?? h.status}
                       </span>
                     </span>
+                    {h.movedToLabel ? <span data-testid="history-moved-to">→ {h.movedToLabel}</span> : null}
                     {h.reasonLabel || (h.cancellationNote !== null && h.cancellationNote !== undefined) ? (
                       <span className="flex items-start justify-between gap-2">
                         <span>{h.reasonLabel ?? ""}</span>
