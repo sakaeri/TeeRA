@@ -1,0 +1,1 @@
+ALTER TABLE "ShiftRequest" ADD COLUMN "usePaidLeave" BOOLEAN NOT NULL DEFAULT false;

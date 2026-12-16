@@ -225,6 +225,8 @@ export default async function CompanyCalendarPage({
           note: r.note,
           // 休み希望を「休みで確定」した（スタッフで絞り込んだカレンダーでは「休み」の札で出す）
           acknowledged: Boolean(r.acknowledgedAt),
+          // 有給休暇で取る休み希望
+          usePaidLeave: r.usePaidLeave,
         }))}
         // 絞り込み中は関係のある募集だけ：依頼主で絞っているときは、その依頼主の代わりに出したオーダーだけ
         // （自社の募集は依頼主に結びついていないため出さない）、チームで絞っているときはそのチームの募集だけ

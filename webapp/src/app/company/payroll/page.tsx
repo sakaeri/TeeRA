@@ -1,4 +1,5 @@
 import { requireCompanyAdminOrEditor } from "@/lib/auth/session";
+import { confirmedPaidLeaveDatesForMonth } from "@/lib/domain/paidLeaveRequests";
 import { closingDayLabel } from "@/lib/closingPeriod";
 import { canManageAny, isCompanyScopeAdmin, isLeaderOnly } from "@/lib/auth/permissions";
 import { listStaff } from "@/lib/domain/roster";
@@ -107,6 +108,7 @@ export default async function PayrollPage({
     paidLeaveDailyRate: number;
     paidLeaveBalance: number;
     paidLeaveNextGrantDate: string | null;
+    paidLeaveConfirmedDates: string[];
     hidePaidLeave: boolean;
     totals: ReturnType<typeof getTotals>;
     issues: { id: string; issuedAt: string; chargedTee: boolean; hidden: boolean }[];
@@ -265,6 +267,8 @@ export default async function PayrollPage({
       paidLeaveNextGrantDate: staffMembership.nextPaidLeaveGrantDate
         ? staffMembership.nextPaidLeaveGrantDate.toISOString().slice(0, 10)
         : null,
+      // スタッフが有給休暇で申請し、会社が確定した日（この明細の月の分。使用日数の目安）
+      paidLeaveConfirmedDates: await confirmedPaidLeaveDatesForMonth(slip.companyId, slip.staffUserId, slip.targetMonth),
       // 有給休暇は雇用の契約の人のもの。業務委託の契約（支払明細）の人は、有給の記録も使用もなければ欄を出さない
       hidePaidLeave:
         slip.paidLeaveDaysUsed === 0 &&

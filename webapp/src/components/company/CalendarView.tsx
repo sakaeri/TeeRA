@@ -223,6 +223,7 @@ type ShiftRequestRow = {
   dates: string[];
   note: string | null;
   acknowledged?: boolean;
+  usePaidLeave?: boolean;
 };
 
 type RecruitmentRow = {
@@ -472,14 +473,14 @@ export function CalendarView({
   // 休み希望は「休み希望」の札（その札だけ赤枠）、休みで確定した日は「休み」の札。
   // 出勤希望の日にシフトを作った日は、希望はもう叶っているので枠を出さない（名前の札だけ）。
   const staffRequestDesireByDate = useMemo(() => {
-    const map = new Map<string, "WORK" | "OFF" | "OFF_CONFIRMED">();
+    const map = new Map<string, "WORK" | "OFF" | "OFF_CONFIRMED" | "PAID" | "PAID_CONFIRMED">();
     if (!selectedStaffId) return map;
     const shiftDates = new Set(shifts.filter((s) => s.status !== "CANCELLED").map((s) => s.date));
     for (const r of shiftRequests) {
       for (const d of r.dates) {
         // 過ぎた日の希望はもう対応しようがないので出さない
         if (d < todayStr) continue;
-        if (r.desire === "OFF") map.set(d, r.acknowledged ? "OFF_CONFIRMED" : "OFF");
+        if (r.desire === "OFF") map.set(d, r.usePaidLeave ? (r.acknowledged ? "PAID_CONFIRMED" : "PAID") : r.acknowledged ? "OFF_CONFIRMED" : "OFF");
         else if (!shiftDates.has(d)) map.set(d, "WORK");
       }
     }
@@ -842,6 +843,13 @@ export function CalendarView({
             ...(staffRequestDesireByDate.get(c.dateStr) === "OFF_CONFIRMED"
               ? [{ kind: "solid" as const, id: "off-confirmed", label: "休み", className: "bg-gray-200 text-gray-700" }]
               : []),
+            // 有給休暇：確定は「有給」、まだ確認していないものは「有給希望」（休み希望と同じく赤枠）
+            ...(staffRequestDesireByDate.get(c.dateStr) === "PAID_CONFIRMED"
+              ? [{ kind: "solid" as const, id: "paid-confirmed", label: "有給", className: "bg-amber-100 text-amber-900" }]
+              : []),
+            ...(staffRequestDesireByDate.get(c.dateStr) === "PAID"
+              ? [{ kind: "solid" as const, id: "paid-request", label: "有給希望", className: "bg-white text-red-600 ring-1 ring-inset ring-red-400" }]
+              : []),
             // 休み希望（まだ確認していない）は、マスの枠ではなく「休み希望」の札（その札だけ赤枠）
             ...(staffRequestDesireByDate.get(c.dateStr) === "OFF"
               ? [{ kind: "solid" as const, id: "off-request", label: "休み希望", className: "bg-white text-red-600 ring-1 ring-inset ring-red-400" }]
@@ -943,7 +951,7 @@ export function CalendarView({
           // その日に休み希望を出している人（表示だけ。過ぎた日は出さない）
           dayOffRequests={shiftRequests
             .filter((r) => r.desire === "OFF" && r.dates.includes(selectedDate) && selectedDate >= todayStr)
-            .map((r) => ({ requestId: r.id, staffName: r.staffName, note: r.note }))}
+            .map((r) => ({ requestId: r.id, staffName: r.staffName, note: r.note, usePaidLeave: r.usePaidLeave }))}
           onNavigate={navigateToDate}
           onCreateShift={() => setShowAssignForm(true)}
           onCreateShiftForStaff={(staffUserId, requestId) => {
@@ -1125,7 +1133,7 @@ function DayDetailModal({
   requestedStaffUserIds: string[];
   affordableMaxEntries: number;
   dayShiftRequests: { requestId: string; staffUserId: string; staffName: string; note: string | null }[];
-  dayOffRequests?: { requestId: string; staffName: string; note: string | null }[];
+  dayOffRequests?: { requestId: string; staffName: string; note: string | null; usePaidLeave?: boolean }[];
   onNavigate: (dateStr: string) => void;
   onCreateShift: () => void;
   onCreateShiftForStaff: (staffUserId: string, requestId?: string) => void;
@@ -1295,6 +1303,7 @@ function DayDetailModal({
                 {dayOffRequests.map((row) => (
                   <li key={row.requestId}>
                     <span className="font-medium">{row.staffName}さん</span>
+                    {row.usePaidLeave ? <span className="ml-1.5 rounded-full bg-amber-100 px-1.5 py-0.5 text-[10px] font-semibold text-amber-900">有給</span> : null}
                     {row.note ? <p className="whitespace-pre-wrap break-words text-xs text-muted">備考: {row.note}</p> : null}
                   </li>
                 ))}

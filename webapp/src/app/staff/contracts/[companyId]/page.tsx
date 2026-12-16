@@ -154,6 +154,12 @@ export default async function StaffCompanyContractsPage({ params }: PageProps<"/
           accountHolderName: myMembership.accountHolderName ?? "",
         }}
         baseWage={baseWage}
+        paidLeave={
+          // 有給休暇が付与されたことがある人だけ、残日数と次の付与予定日を出す
+          (await prisma.paidLeaveEvent.count({ where: { membershipId: myMembership.id, type: "GRANT" } })) > 0
+            ? { balance: myMembership.paidLeaveBalance, nextGrantDate: myMembership.nextPaidLeaveGrantDate?.toISOString().slice(0, 10) ?? null }
+            : null
+        }
         taskRates={taskRates.map((r) => {
           const current = resolveRateVersion(r.versions, rateToday);
           return {

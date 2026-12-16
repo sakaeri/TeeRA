@@ -93,6 +93,8 @@ export function SalarySlipEditor({
     paidLeaveDailyRate: number;
     paidLeaveBalance: number;
     paidLeaveNextGrantDate: string | null;
+    // スタッフが有給休暇で申請し、会社が確定した日（この明細の月の分）
+    paidLeaveConfirmedDates: string[];
     // 業務委託の契約の人（支払明細）で、有給の記録も使用もない時は有給休暇の欄を出さない
     hidePaidLeave: boolean;
     totals: Totals;
@@ -831,6 +833,7 @@ function PaidLeaveSection({
     paidLeaveDailyRate: number;
     paidLeaveBalance: number;
     paidLeaveNextGrantDate: string | null;
+    paidLeaveConfirmedDates: string[];
   };
   isEditable: boolean;
   pending: boolean;
@@ -847,6 +850,29 @@ function PaidLeaveSection({
         {slip.paidLeaveNextGrantDate ? `／次回付与予定日: ${slip.paidLeaveNextGrantDate}` : ""}
         （付与・繰越はスタッフ詳細から管理します）
       </p>
+      {slip.paidLeaveConfirmedDates.length > 0 ? (
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-950" data-testid="paid-leave-confirmed">
+          <span>
+            有給休暇で確定した休み：{slip.paidLeaveConfirmedDates.length}日（
+            {slip.paidLeaveConfirmedDates.map((d) => `${Number(d.slice(5, 7))}/${Number(d.slice(8, 10))}`).join("・")}）
+          </span>
+          {isEditable && slip.paidLeaveDaysUsed !== slip.paidLeaveConfirmedDates.length ? (
+            <button
+              type="button"
+              disabled={pending}
+              data-testid="paid-leave-apply-confirmed"
+              onClick={() => {
+                const n = slip.paidLeaveConfirmedDates.length;
+                setDaysUsed(n);
+                startTransition(() => updatePaidLeaveAction(slip.id, { paidLeaveDaysUsed: n, paidLeaveDailyRate: dailyRate }));
+              }}
+              className="shrink-0 rounded-md border border-amber-400 bg-white px-2 py-1 font-semibold text-amber-900 hover:bg-amber-100 disabled:opacity-60"
+            >
+              使用日数を{slip.paidLeaveConfirmedDates.length}日にする
+            </button>
+          ) : null}
+        </div>
+      ) : null}
       <div className="flex items-end gap-3">
         <label className="flex flex-col gap-1 text-xs">
           使用日数

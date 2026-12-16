@@ -1006,6 +1006,8 @@ model ShiftRequest {
   matchedShiftId String?
   // 休み希望を会社が「確認した」日時（ダッシュボードの未確定シフトから消す。休み希望自体は有効なまま）
   acknowledgedAt DateTime?
+  // 休み希望を有給休暇で取る（雇用の人で、有給が付与されて残日数がある時だけ出せる）
+  usePaidLeave   Boolean            @default(false)
   createdAt      DateTime           @default(now())
 
   staff   User    @relation(fields: [staffUserId], references: [id], onDelete: Cascade)

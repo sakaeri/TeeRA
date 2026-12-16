@@ -1,5 +1,6 @@
 "use server";
 
+import { paidLeaveAvailableForRequest } from "@/lib/domain/paidLeaveRequests";
 import { allowedDesires } from "@/lib/requestDesire";
 import { notifyCompanyOfConfirmedOffCancelled } from "@/lib/domain/emailNotifications";
 
@@ -308,7 +309,9 @@ export async function submitShiftRequestAction(input: {
   desire: "WORK" | "OFF";
   dates: string[];
   note?: string;
-}) {
+  // 休み希望を有給休暇で取る
+  usePaidLeave?: boolean;
+}): Promise<{ ok: true } | { ok: false; message: string }> {
   const { userId } = await requireCompanyStaffRole();
   const membership = await prisma.companyMembership.findUnique({
     where: { userId_companyId: { userId, companyId: input.companyId } },
@@ -316,6 +319,13 @@ export async function submitShiftRequestAction(input: {
   if (!membership) throw new Error("forbidden");
   // 会社がこのスタッフに出せないようにしている種類の希望は受け付けない（古い画面のままでも出せないように）
   if (!allowedDesires(membership.allowedRequestDesire).includes(input.desire)) throw new Error("desire_not_allowed");
+  // 有給は、雇用の人で付与されて残日数がある時だけ。申請中の分も含めて残日数を超えないように
+  const usePaidLeave = input.desire === "OFF" && Boolean(input.usePaidLeave);
+  if (usePaidLeave) {
+    const { available } = await paidLeaveAvailableForRequest(input.companyId, userId);
+    if (available <= 0) return { ok: false, message: "有給休暇は使えません（付与されていないか、残りがありません）。" };
+    if (new Set(input.dates).size > available) return { ok: false, message: `有給休暇の残りは${available}日です。日付を減らしてください。` };
+  }
 
   // チーム宛の通知（シフト希望ダイジェスト）を正しく届けるため、その会社内で
   // 所属しているチームをteamIdとして記録する。複数チームに同時所属している
@@ -333,8 +343,10 @@ export async function submitShiftRequestAction(input: {
     desire: input.desire,
     dates: input.dates.map((d) => new Date(`${d}T00:00:00.000Z`)),
     note: input.note,
+    usePaidLeave,
   });
   revalidatePath("/staff");
+  return { ok: true };
 }
 
 // スタッフが自分のシフト希望（出勤・休み）を1日分取り消す。会社の回答前のもの（PENDING）だけ。

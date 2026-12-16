@@ -523,6 +523,7 @@ export async function submitShiftRequest(params: {
   desire: "WORK" | "OFF";
   dates: Date[];
   note?: string;
+  usePaidLeave?: boolean;
 }) {
   return prisma.shiftRequest.create({
     data: {
@@ -532,6 +533,7 @@ export async function submitShiftRequest(params: {
       desire: params.desire,
       dates: params.dates,
       note: params.note,
+      usePaidLeave: params.desire === "OFF" && Boolean(params.usePaidLeave),
     },
   });
 }

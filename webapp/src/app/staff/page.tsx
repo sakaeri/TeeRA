@@ -1,4 +1,5 @@
 import { requireCompanyStaffRole, listMyMemberships } from "@/lib/auth/session";
+import { paidLeaveAvailableForRequest } from "@/lib/domain/paidLeaveRequests";
 import { listStaffShiftsForMonth, listOwnPendingShiftRequests, listStaffReleasedShiftsForMonth } from "@/lib/domain/shifts";
 import { listOwnShiftsNeedingReport } from "@/lib/domain/workReports";
 import { listTaskNamesByWorkplace, listStaffWorkplacesByCompany } from "@/lib/domain/contracts";
@@ -35,6 +36,8 @@ export default async function StaffHomePage({
 
   const myMemberships = await listMyMemberships(userId);
   const companyIds = myMemberships.map((m) => m.companyId);
+  // 休み希望を有給で取れる日数（雇用の人で付与されて残りがある会社だけ1以上）
+  const paidLeaveByCompany = new Map(await Promise.all(myMemberships.map(async (m) => [m.companyId, await paidLeaveAvailableForRequest(m.companyId, userId)] as const)));
 
   const [shifts, pendingRequests, notices, shiftsNeedingReport, taskNamesByWorkplace, missingDocuments, workplacesByCompany, releasedShifts] = await Promise.all([
     listStaffShiftsForMonth({ staffUserId: userId, companyIds, year, month }),
@@ -108,6 +111,7 @@ export default async function StaffHomePage({
         desire: r.desire,
         status: r.status,
         note: r.note,
+        usePaidLeave: r.usePaidLeave,
       })),
     )
     .filter((r) => r.date >= todayStr);
@@ -125,7 +129,12 @@ export default async function StaffHomePage({
       <StaffCalendarView
         year={year}
         month={month}
-        companies={myMemberships.map((m) => ({ id: m.companyId, name: m.companyName, allowedRequestDesire: m.allowedRequestDesire }))}
+        companies={myMemberships.map((m) => ({
+          id: m.companyId,
+          name: m.companyName,
+          allowedRequestDesire: m.allowedRequestDesire,
+          paidLeaveAvailable: paidLeaveByCompany.get(m.companyId)?.available ?? 0,
+        }))}
         releasedShifts={releasedShifts}
         shifts={shifts.map((s) => {
           const report = reportDisplay(s.workReport);

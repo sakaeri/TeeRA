@@ -247,8 +247,9 @@ export function computeShortageEntries(data: DashboardData) {
 
 // 未確定シフトのまとめ方：出勤希望はスタッフ×備考（同じ備考の申請だけまとめてシフトを作れるように）、
 // 休み希望はスタッフごと
-function requestGroupKey(r: { staffUserId: string; desire: string; note: string | null }) {
-  return r.desire === "WORK" ? `${r.staffUserId}:WORK:${r.note?.trim() ?? ""}` : `${r.staffUserId}:OFF`;
+function requestGroupKey(r: { staffUserId: string; desire: string; note: string | null; usePaidLeave: boolean }) {
+  // 有給休暇の休み希望は、ふつうの休み希望とは別のカードにする（給料明細の有給の日数に入るため、取り違えないように）
+  return r.desire === "WORK" ? `${r.staffUserId}:WORK:${r.note?.trim() ?? ""}` : `${r.staffUserId}:OFF${r.usePaidLeave ? ":PAID" : ""}`;
 }
 
 // ダッシュボードの「未確定シフト」に出すもの：出勤希望（シフトを作るか見送るまで）と、
@@ -281,6 +282,7 @@ export function computeUnconfirmedShiftEntries(data: DashboardData) {
       teamKey: string;
       staffName: string;
       desire: string;
+      usePaidLeave: boolean;
       requests: { id: string; dates: string[]; note: string | null }[];
       offDates: string[];
       shiftDates: string[];
@@ -293,6 +295,7 @@ export function computeUnconfirmedShiftEntries(data: DashboardData) {
       teamKey: r.teamId ?? "none",
       staffName: r.staff.name,
       desire: r.desire,
+      usePaidLeave: r.desire === "OFF" && r.usePaidLeave,
       requests: [],
       offDates: r.desire === "WORK" ? (offDatesByStaff.get(r.staffUserId) ?? []) : [],
       shiftDates: shiftDatesByStaff.get(r.staffUserId) ?? [],

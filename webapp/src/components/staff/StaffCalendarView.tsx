@@ -49,6 +49,8 @@ type PendingRequestRow = {
   desire: "WORK" | "OFF";
   status: "PENDING" | "MATCHED" | "DISMISSED";
   note?: string | null;
+  // 有給休暇で取る休み
+  usePaidLeave?: boolean;
 };
 
 // 会社がシフトを解除して休みになった日
@@ -56,7 +58,8 @@ type ReleasedShiftRow = { id: string; date: string; companyId: string; workplace
 
 type ReportShiftRow = { id: string; date: string; label: string; startTime: string | null; endTime: string | null };
 
-type Company = { id: string; name: string; allowedRequestDesire?: string };
+// paidLeaveAvailable: 休み希望を有給で取れる日数（雇用の人で付与されて残りがある時だけ1以上）
+type Company = { id: string; name: string; allowedRequestDesire?: string; paidLeaveAvailable?: number };
 
 const WEEKDAYS = ["日", "月", "火", "水", "木", "金", "土"];
 
@@ -343,7 +346,7 @@ export function StaffCalendarView({
                       data-request-tag="off-confirmed"
                       className="block w-full rounded bg-gray-200 px-0.5 py-px text-center text-[8px] font-medium leading-tight text-gray-700"
                     >
-                      休み
+                      {r.usePaidLeave ? "有給" : "休み"}
                     </span>
                   ) : (
                     <span
@@ -351,7 +354,7 @@ export function StaffCalendarView({
                       data-request-tag={r.desire === "OFF" ? "off-pending" : "work-pending"}
                       className="block w-full overflow-hidden text-clip whitespace-nowrap rounded bg-sky-100 px-0 py-px text-center text-[8px] font-medium leading-tight tracking-tighter text-sky-900"
                     >
-                      {r.desire === "OFF" ? "休み申請中" : "出勤申請中"}
+                      {r.desire === "OFF" ? (r.usePaidLeave ? "有給申請中" : "休み申請中") : "出勤申請中"}
                     </span>
                   ),
                 )}
@@ -569,7 +572,7 @@ function DayDetailPanel({
                 <DetailAccordionItem
                   key={r.id}
                   dotClassName="bg-gray-400"
-                  primary={r.desire === "OFF" ? "休みは見送られました" : "今回は見送られました"}
+                  primary={r.desire === "OFF" ? (r.usePaidLeave ? "有給休暇は見送られました" : "休みは見送られました") : "今回は見送られました"}
                 >
                   <p>所属会社：{r.companyName}</p>
                 </DetailAccordionItem>
@@ -580,8 +583,8 @@ function DayDetailPanel({
                   primary={
                     r.desire === "OFF"
                       ? r.acknowledged
-                        ? "休み（会社が確定しました）"
-                        : "休み申請中（会社の確認待ち）"
+                        ? `${r.usePaidLeave ? "有給休暇" : "休み"}（会社が確定しました）`
+                        : `${r.usePaidLeave ? "有給休暇" : "休み"}申請中（会社の確認待ち）`
                       : "出勤申請中（会社の回答待ち）"
                   }
                 >
@@ -681,8 +684,13 @@ function RequestWizard({
   const singleDesire = desiresFor(companyId).length === 1;
   const [dates, setDates] = useState<string[]>(initialDate ? [initialDate] : []);
   const [note, setNote] = useState("");
+  const [usePaidLeave, setUsePaidLeave] = useState(false);
   const [pending, startTransition] = useTransition();
   const [error, setError] = useState<string | null>(null);
+  // 有給で取れる日数（0なら「有給を使う」は出さない）
+  const paidLeaveAvailable = companies.find((c) => c.id === companyId)?.paidLeaveAvailable ?? 0;
+  const paidLeaveOn = desire === "OFF" && paidLeaveAvailable > 0 && usePaidLeave;
+  const paidLeaveOver = paidLeaveOn && dates.length > paidLeaveAvailable;
 
   // 勤務先が1つしかない場合は①のステップを飛ばして②から始める（多くの
   // スタッフは所属先が1つだけなので、わざわざ選ばせる意味が無い）。
@@ -724,7 +732,11 @@ function RequestWizard({
     setError(null);
     startTransition(async () => {
       try {
-        await submitShiftRequestAction({ companyId, desire, dates, note: note || undefined });
+        const result = await submitShiftRequestAction({ companyId, desire, dates, note: note || undefined, usePaidLeave: paidLeaveOn });
+        if (!result.ok) {
+          setError(result.message);
+          return;
+        }
         onClose();
       } catch {
         setError("申請に失敗しました。");
@@ -752,7 +764,7 @@ function RequestWizard({
         {step > 1 ? (
           <p className="mb-4 text-sm font-medium text-primary">
             {selectedCompanyName}
-            {step > 2 ? `・${desire === "WORK" ? "出勤希望" : "休み希望"}` : ""}
+            {step > 2 ? `・${desire === "WORK" ? "出勤希望" : paidLeaveOn ? "休み希望（有給）" : "休み希望"}` : ""}
           </p>
         ) : null}
 
@@ -914,6 +926,19 @@ function RequestWizard({
               </div>
             ) : null}
 
+            {desire === "OFF" && paidLeaveAvailable > 0 ? (
+              <label className="flex items-center gap-2 rounded-lg border border-border px-3 py-2 text-sm" data-testid="request-paid-leave">
+                <input type="checkbox" checked={usePaidLeave} onChange={(e) => setUsePaidLeave(e.target.checked)} className="h-4 w-4" />
+                <span className="flex-1">有給休暇を使う</span>
+                <span className="text-xs text-muted">残り{paidLeaveAvailable}日</span>
+              </label>
+            ) : null}
+            {paidLeaveOver ? (
+              <p className="text-xs text-red-600" data-testid="request-paid-leave-over">
+                有給休暇の残りは{paidLeaveAvailable}日です。日付を減らしてください。
+              </p>
+            ) : null}
+
             <textarea
               value={note}
               onChange={(e) => setNote(e.target.value)}
@@ -934,7 +959,7 @@ function RequestWizard({
               ) : null}
               <button
                 type="button"
-                disabled={dates.length === 0}
+                disabled={dates.length === 0 || paidLeaveOver}
                 onClick={() => setStep(4)}
                 className="flex-1 rounded-lg bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground disabled:opacity-60"
               >
@@ -947,7 +972,7 @@ function RequestWizard({
             <p className="text-sm font-semibold">この内容で申請します</p>
             <div className="flex flex-col gap-1.5 rounded-lg border border-border bg-background/40 p-3 text-sm">
               <p>勤務先：{selectedCompanyName}</p>
-              <p>種別：{desire === "WORK" ? "出勤希望" : "休み希望"}</p>
+              <p>種別：{desire === "WORK" ? "出勤希望" : paidLeaveOn ? "休み希望（有給休暇を使う）" : "休み希望"}</p>
               <p>日付：{dates.join("、")}</p>
               {note ? <p>備考：{note}</p> : null}
             </div>
