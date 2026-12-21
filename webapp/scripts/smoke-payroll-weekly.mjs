@@ -173,6 +173,23 @@ try {
   log("月の終わりまでの明細は依頼しても「＋次の分を作る」が出ない", (await admin.getByTestId("slip-create-next").count()) === 0);
   log("Teeは月に1回分だけ", psql(`select "teeBalance" from "Company" where id='${companyId}';`) === "4");
 
+  // 日付を選び間違えて月末までにしたまま発行した後に、その後の勤務が入った → 「＋次の分を作る（◯/21〜）」で4枚目を作れる
+  const d25 = addShift("25", 60);
+  await admin.reload();
+  await admin.getByRole("heading", { name: "勤務内訳" }).waitFor();
+  log("月末までの明細でも、後に勤務があれば「＋次の分を作る（最後の勤務日の次の日〜）」が出る", (await admin.getByTestId("slip-create-next").innerText()).includes(`${mm}/21〜`));
+  await admin.waitForTimeout(1500);
+  await admin.screenshot({ path: process.env.SHOT_DIR ? `${process.env.SHOT_DIR}/weekly-slip3-next.png` : "/tmp/weekly-slip3-next.png" });
+  await admin.getByTestId("slip-create-next").click();
+  await admin.waitForURL(/seq=4/);
+  await admin.getByRole("heading", { name: "勤務内訳" }).waitFor();
+  log("4枚目には25日の勤務だけ入る", shiftLines(slipOf(4)) === d25);
+  log("3枚目は入っている最後の勤務日（20日）までに直る", psql(`select "periodEnd" from "SalarySlip" where id='${slipOf(3)}';`) === `${m}-20`);
+  log("3枚目には20日の勤務が残る", shiftLines(slipOf(3)) === d20);
+  log("4枚目は「4枚目・〜月末までの勤務」", (await bar.innerText()).includes(`4枚目・〜${mm}/${lastDayM}までの勤務`));
+  await admin.waitForTimeout(1500);
+  await admin.screenshot({ path: process.env.SHOT_DIR ? `${process.env.SHOT_DIR}/weekly-slip4.png` : "/tmp/weekly-slip4.png" });
+
   // 月をまたぐ週：先月を25日までにして依頼 → 今月の1枚目に「前の月の残り」として出る
   const crossId = addStaff("cross", "月跨花子");
   addShiftFor(crossId, `${m}-20`, 60);

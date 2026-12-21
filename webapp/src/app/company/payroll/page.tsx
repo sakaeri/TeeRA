@@ -3,7 +3,7 @@ import { confirmedPaidLeaveDatesForMonth } from "@/lib/domain/paidLeaveRequests"
 import { closingDayLabel } from "@/lib/closingPeriod";
 import { canManageAny, isCompanyScopeAdmin, isLeaderOnly } from "@/lib/auth/permissions";
 import { listStaff } from "@/lib/domain/roster";
-import { type SalaryContractNotice, payrollPeriod, getEmploymentType, getOrCreateSalarySlip, salaryContractNotice, listExcludedSalaryShifts, excludedLineItems, listPayrollCancellations, listMissedEarlierShifts, getTotals, listSalarySlipsForCompany, salarySlipRange, salarySlipPartLabels, resolveWorkplaceNamesByShiftId, workLineLabel, buildSalarySlipPdfGroups, salarySlipPdfLineKey } from "@/lib/domain/payroll";
+import { type SalaryContractNotice, payrollPeriod, getEmploymentType, getOrCreateSalarySlip, salaryContractNotice, listExcludedSalaryShifts, excludedLineItems, listPayrollCancellations, listMissedEarlierShifts, getTotals, listSalarySlipsForCompany, salarySlipRange, nextSalarySlipStart, salarySlipPartLabels, resolveWorkplaceNamesByShiftId, workLineLabel, buildSalarySlipPdfGroups, salarySlipPdfLineKey } from "@/lib/domain/payroll";
 import { pdfQuotaRemaining } from "@/lib/domain/plans";
 import { prisma } from "@/lib/prisma";
 import { SalarySlipEditor } from "@/components/company/SalarySlipEditor";
@@ -156,6 +156,7 @@ export default async function PayrollPage({
     partial: boolean;
     editable: boolean;
     canCreateNext: boolean;
+    nextFromDay: string | null;
   } | null = null;
   const targetStaffTeamIds = staffUserId
     ? (await prisma.teamMembership.findMany({ where: { userId: staffUserId }, select: { teamId: true } })).map((r) => r.teamId)
@@ -188,6 +189,7 @@ export default async function PayrollPage({
         (await prisma.salarySlip.count({
           where: { companyId: slip.companyId, staffUserId: slip.staffUserId, targetMonth: slip.targetMonth, sequence: { gt: slip.sequence } },
         })) === 0;
+      const next = slip.status !== "DRAFT" && isLatest ? await nextSalarySlipStart(slip) : null;
       slipPeriod = {
         slipId: slip.id,
         firstDay: range.firstDay,
@@ -197,7 +199,8 @@ export default async function PayrollPage({
         label: `${slip.sequence > 1 ? `${slip.sequence}枚目・` : ""}${range.untilLabel}までの勤務`,
         partial: range.partLabel !== null || slip.sequence > 1,
         editable: slip.status === "DRAFT" && isLatest,
-        canCreateNext: slip.status !== "DRAFT" && isLatest && range.lastDay < range.monthLastDay,
+        canCreateNext: next !== null,
+        nextFromDay: next?.fromDay ?? null,
       };
     }
     const linkedInvoice = staffConfirms ? await prisma.staffInvoice.findUnique({ where: { sourceSalarySlipId: slip.id } }) : null;
@@ -352,10 +355,10 @@ export default async function PayrollPage({
   for (const s of slipsThisMonth) {
     if (s.status === "DRAFT" || slipsThisMonth.some((o) => o.staffUserId === s.staffUserId && o.sequence > s.sequence)) continue;
     if ((await getEmploymentType(s.companyId, s.staffUserId, s.targetMonth)) !== "CONTRACTOR") continue;
-    const range = await salarySlipRange(s);
-    if (range.lastDay >= range.monthLastDay) continue;
-    const next = new Date(new Date(`${range.lastDay}T00:00:00.000Z`).getTime() + 24 * 3600e3);
-    nextFromBySlipId.set(s.id, `${next.getUTCMonth() + 1}/${next.getUTCDate()}`);
+    const next = await nextSalarySlipStart(s);
+    if (!next) continue;
+    const [, m, d] = next.fromDay.split("-").map(Number);
+    nextFromBySlipId.set(s.id, `${m}/${d}`);
   }
   // ＋新しく作成の選択肢は、この月にまだ何も無いスタッフだけに絞る
   // （既にある人は下書き中/発行履歴の行から直接開けるため）。

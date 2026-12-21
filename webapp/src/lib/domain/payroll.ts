@@ -1546,6 +1546,28 @@ export async function setSalarySlipPeriodEnd(salarySlipId: string, periodEnd: st
   await prisma.salarySlip.update({ where: { id: slip.id }, data: { periodEnd: value } });
 }
 
+// 週払い：この明細の次の分がどの日から始まるか（次の分を作れない時は null）。
+// 「◯日まで」を月末までにしていても、入っている最後の勤務日より後にまだ勤務があれば次の分を作れる
+// （日付を選び間違えて月末までにしたまま発行した時のため）。その時は fixPeriodEnd＝入っている最後の勤務日に直す
+export async function nextSalarySlipStart(slip: { id: string; companyId: string; staffUserId: string; targetMonth: string; sequence: number; periodEnd: string | null; includedShiftIds?: unknown }) {
+  const range = await salarySlipRange(slip);
+  const dayAfter = (d: string) => ymd(new Date(new Date(`${d}T00:00:00.000Z`).getTime() + DAY_MS));
+  if (range.lastDay < range.monthLastDay) return { fromDay: dayAfter(range.lastDay), fixPeriodEnd: null };
+  const lines = await prisma.salarySlipLine.findMany({
+    where: { salarySlipId: slip.id, shiftId: { not: null } },
+    select: { shift: { select: { date: true } } },
+  });
+  const dates = lines.map((l) => l.shift?.date).filter((d): d is Date => Boolean(d));
+  if (dates.length === 0) return null;
+  const lastWork = new Date(Math.max(...dates.map((d) => d.getTime())));
+  if (lastWork >= new Date(`${range.monthLastDay}T00:00:00.000Z`)) return null;
+  const later = await prisma.shift.count({
+    where: { companyId: slip.companyId, staffUserId: slip.staffUserId, date: { gt: lastWork, lt: range.end }, status: "CONFIRMED" },
+  });
+  if (later === 0) return null;
+  return { fromDay: dayAfter(ymd(lastWork)), fixPeriodEnd: ymd(lastWork) };
+}
+
 // 週払い：この月の次の分の支払明細を作る（前の明細をスタッフに確認を依頼した・発行した後だけ）。作った明細の番号を返す
 export async function createNextSalarySlip(params: { companyId: string; staffUserId: string; targetMonth: string }) {
   const latest = await prisma.salarySlip.findFirst({
@@ -1554,8 +1576,10 @@ export async function createNextSalarySlip(params: { companyId: string; staffUse
   });
   if (!latest || latest.status === "DRAFT") throw new Error("latest_is_draft");
   if ((await getEmploymentType(params.companyId, params.staffUserId, params.targetMonth)) !== "CONTRACTOR") throw new Error("not_contractor");
-  const range = await salarySlipRange(latest);
-  if (range.lastDay >= range.monthLastDay) throw new Error("month_done");
+  const next = await nextSalarySlipStart(latest);
+  if (!next) throw new Error("month_done");
+  // 月末までにしてあった明細は、入っている最後の勤務日までに直してから次の分を作る（期間がずれないように）
+  if (next.fixPeriodEnd) await prisma.salarySlip.update({ where: { id: latest.id }, data: { periodEnd: next.fixPeriodEnd } });
   const created = await prisma.salarySlip.create({
     data: {
       companyId: params.companyId,

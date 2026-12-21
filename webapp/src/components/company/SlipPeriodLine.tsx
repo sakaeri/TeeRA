@@ -23,6 +23,7 @@ export function SlipPeriodLine({
   partial,
   editable,
   canCreateNext,
+  nextFromDay,
 }: {
   slipId: string;
   firstDay: string;
@@ -34,6 +35,8 @@ export function SlipPeriodLine({
   partial: boolean;
   editable: boolean;
   canCreateNext: boolean;
+  // 次の分の始まりの日（月末までにしたまま発行した時は、入っている最後の勤務日の次の日）
+  nextFromDay?: string | null;
 }) {
   const router = useRouter();
   const [pending, startTransition] = useTransition();
@@ -60,7 +63,7 @@ export function SlipPeriodLine({
       }
       className="ml-auto rounded-md border border-primary/40 bg-white px-2.5 py-1 text-xs font-semibold text-primary hover:bg-primary/5 disabled:opacity-60"
     >
-      ＋次の分を作る（{md(nextDay(lastDay))}〜）
+      ＋次の分を作る（{md(nextFromDay ?? nextDay(lastDay))}〜）
     </button>
   ) : null;
 
