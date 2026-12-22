@@ -12,6 +12,7 @@ import { NoteAttachmentList, NoteAttachmentPicker } from "@/components/NoteAttac
 import { GroupedNoteList, NoteTitleInput, noteTitles } from "@/components/company/GroupedNoteList";
 import type { NoteAttachmentInput, NoteAttachmentView } from "@/lib/noteAttachments";
 import { useEffect, useState, useTransition } from "react";
+import { InfoPopupButton } from "@/components/InfoPopupButton";
 import { WorkReportDetailModal } from "@/components/company/WorkReportDetailModal";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
@@ -141,6 +142,7 @@ type StaffMonthDetail = {
     balance: number;
     nextGrantDate: string | null;
     grantSoon?: boolean;
+    suggestion?: PaidLeaveSuggestionView | null;
     events: {
       id: string;
       type: "GRANT" | "USE" | "ADJUST" | "SKIP";
@@ -228,6 +230,21 @@ function actualTimeLabel(d: StaffMonthDetail["days"][number]) {
   if (!d.actualStartTime && !d.actualEndTime) return "—";
   return `${d.actualStartTime ?? "--:--"}〜${d.actualEndTime ?? "--:--"}`;
 }
+
+// 有給休暇の法定の目安（サーバーで入社日・勤務の記録から計算）
+type PaidLeaveSuggestionView = {
+  grantDate: string;
+  computedFromHire: boolean;
+  days: number;
+  service: string;
+  basis: "NORMAL" | "PROPORTIONAL" | "TOO_FEW";
+  workDays: number;
+  annualDays: number;
+  weeklyHours: number;
+  periodLabel: string;
+  partialRecord: boolean;
+  nextAfter: string;
+};
 
 // 有給休暇の「＋付与する」を開いたときの次回付与予定日の初期値提案
 // （前回の予定日の1年後）。空欄なら提案しない — 手動で決めてもらう。
@@ -539,6 +556,14 @@ export function StaffDetailPanel({
       setShowGrantForm(false);
       await refresh();
     });
+  }
+
+  // 「＋付与する」を開く。日数は法定の目安、その次の付与予定日は入社日から計算した日（入社日が無ければ前回の予定日の1年後）を
+  // 最初から入れておく（どちらも書き換えられる）
+  function openGrantForm(pl: { nextGrantDate: string | null; suggestion?: PaidLeaveSuggestionView | null }) {
+    setGrantDaysInput(pl.suggestion && pl.suggestion.days > 0 ? String(pl.suggestion.days) : "");
+    setGrantNextDateInput(pl.suggestion ? pl.suggestion.nextAfter : addOneYear(pl.nextGrantDate));
+    setShowGrantForm(true);
   }
 
   // 「＋付与する」は正の日数の追加専用（間違って多く/少なく付与した場合の
@@ -1044,7 +1069,7 @@ export function StaffDetailPanel({
                         <span className="min-w-0">
                           <span className="font-semibold">有給休暇</span>
                           <span className="ml-2 text-xs text-muted">
-                            残{pl.balance}日・次回付与 {pl.nextGrantDate ?? "未設定"}
+                            残{pl.balance}日・次回付与 {pl.nextGrantDate ?? pl.suggestion?.grantDate ?? "未設定"}
                           </span>
                         </span>
                         <span aria-hidden className={`shrink-0 text-muted transition-transform ${open ? "rotate-90" : ""}`}>
@@ -1107,20 +1132,15 @@ export function StaffDetailPanel({
                   <div className="mt-3 flex items-center justify-between">
                     <div>
                       <p className="text-sm">残日数: {data.paidLeave.balance}日</p>
-                      <p className="text-xs text-muted">
-                        次回付与予定日: {data.paidLeave.nextGrantDate ?? "未設定"}
+                      <p className="text-xs text-muted" data-testid="paid-leave-next-date">
+                        次回付与予定日:{" "}
+                        {data.paidLeave.nextGrantDate ??
+                          (data.paidLeave.suggestion ? `${data.paidLeave.suggestion.grantDate}（入社日から計算）` : "未設定")}
                       </p>
                     </div>
                     <button
                       type="button"
-                      onClick={() => {
-                        // 次回付与予定日は「前回の予定日の1年後」を初期値として
-                        // 提案する（付与サイクルは通常1年ごとのため）。契約が
-                        // 一度切れて戻ってきたスタッフなど通常のサイクルに
-                        // 当てはまらない場合は、この欄を手動で書き換えられる。
-                        setGrantNextDateInput(addOneYear(data.paidLeave.nextGrantDate));
-                        setShowGrantForm(true);
-                      }}
+                      onClick={() => openGrantForm(data.paidLeave)}
                       className="rounded-lg bg-primary px-3 py-1.5 text-xs font-semibold text-primary-foreground"
                     >
                       ＋付与する
@@ -1455,11 +1475,12 @@ export function StaffDetailPanel({
               </button>
             </div>
             <div className="flex flex-col gap-3">
-              {data.paidLeave.nextGrantDate ? (
+              {data.paidLeave.nextGrantDate || data.paidLeave.suggestion ? (
                 <p className="rounded-lg bg-background px-3 py-2 text-xs" data-testid="grant-current-scheduled">
-                  今回の付与（予定日 {data.paidLeave.nextGrantDate}）
+                  今回の付与（予定日 {data.paidLeave.nextGrantDate ?? data.paidLeave.suggestion?.grantDate}）
                 </p>
               ) : null}
+              {data.paidLeave.suggestion ? <PaidLeaveStatutoryHint s={data.paidLeave.suggestion} /> : null}
               <label className="flex flex-col gap-1 text-xs">
                 付与日数
                 <input
@@ -1470,7 +1491,7 @@ export function StaffDetailPanel({
                 />
               </label>
               <label className="flex flex-col gap-1 text-xs">
-                {data.paidLeave.nextGrantDate ? "その次の付与予定日（1年後を自動で提案・変更可）" : "次回付与予定日（変更可）"}
+                {data.paidLeave.nextGrantDate || data.paidLeave.suggestion ? "その次の付与予定日（自動で提案・変更可）" : "次回付与予定日（変更可）"}
                 <input
                   type="date"
                   value={grantNextDateInput}
@@ -1805,7 +1826,7 @@ export function StaffDetailPanel({
                 type="button"
                 onClick={() => {
                   setShowUploadGuidance(false);
-                  setShowGrantForm(true);
+                  if (data) openGrantForm(data.paidLeave);
                 }}
                 className="w-full rounded-lg border border-border px-4 py-2 text-left text-sm font-semibold text-primary hover:border-primary"
               >
@@ -2887,6 +2908,38 @@ function AllowedRequestDesireSetting({ membershipId, initial }: { membershipId: 
           </button>
         ))}
       </div>
+    </div>
+  );
+}
+
+// 「有給休暇を付与」の法定の目安（勤続年数と、記録にある勤務日数から）
+function PaidLeaveStatutoryHint({ s }: { s: PaidLeaveSuggestionView }) {
+  const basisText =
+    s.basis === "NORMAL"
+      ? "週5日以上（または週30時間以上）"
+      : s.basis === "PROPORTIONAL"
+        ? `年${s.annualDays}日ぶんの勤務（週4日以下）`
+        : `年${s.annualDays}日ぶんの勤務（法定では付与の対象外）`;
+  return (
+    <div className="rounded-lg border border-border px-3 py-2 text-xs" data-testid="paid-leave-statutory">
+      <div className="flex items-center gap-1.5">
+        <span className="font-semibold text-foreground">法定の目安：{s.days}日</span>
+        <InfoPopupButton title="法定の目安">
+          <p>労働基準法で決まっている付与日数を、勤続年数と、TeeRAにある勤務の記録から出しています。</p>
+          <p className="mt-2">
+            週5日以上（年217日以上）または週30時間以上働く人は、6か月で10日、1年6か月で11日、2年6か月で12日、3年6か月で14日、4年6か月で16日、5年6か月で18日、6年6か月以上で20日です。
+          </p>
+          <p className="mt-2">それより少ない人は、1年の勤務日数に応じて少なくなります（年169〜216日は7日〜、年121〜168日は5日〜、年73〜120日は3日〜、年48〜72日は1日〜）。最初の付与は、入社からの6か月の勤務日数で判断します。</p>
+          <p className="mt-2">出勤率が8割未満の時は付与しなくてよい決まりですが、休んだ理由は記録から分からないので、ここでは判断していません。日数はそのまま書き換えられます。</p>
+        </InfoPopupButton>
+      </div>
+      <p className="mt-1 text-muted">
+        {s.service}・{basisText}
+      </p>
+      <p className="text-muted">
+        {s.periodLabel}の勤務 {s.workDays}日
+        {s.partialRecord ? "（記録がある期間だけで計算しています）" : ""}
+      </p>
     </div>
   );
 }
