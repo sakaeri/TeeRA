@@ -1,5 +1,5 @@
 import { renderToBuffer } from "@react-pdf/renderer";
-import { pdfFileName, pdfMonthLabel, pdfContentDisposition } from "@/lib/pdfFileName";
+import { pdfTitle, pdfMonthLabel, pdfDispositionHeaders } from "@/lib/pdfTitle";
 import { renderStaffInvoicePdf } from "@/lib/pdf/renderStaffInvoicePdf";
 import { isMonthHiddenByFreePlan, freePlanHiddenResponse } from "@/lib/domain/plans";
 import { PDFDocument } from "pdf-lib";
@@ -100,7 +100,7 @@ export async function GET(request: Request) {
   return new Response(new Uint8Array(mergedBytes), {
     headers: {
       "Content-Type": "application/pdf",
-      "Content-Disposition": pdfContentDisposition(pdfFileName(["給料明細", pdfMonthLabel(month), "まとめ"]), `salary-slips-${month}.pdf`, "attachment"),
+      ...pdfDispositionHeaders(pdfTitle(["給料明細", pdfMonthLabel(month), "まとめ"]), `salary-slips-${month}.pdf`, "attachment"),
     },
   });
 }

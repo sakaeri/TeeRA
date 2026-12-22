@@ -18,6 +18,8 @@ export function PdfViewer({ src, sample = false }: { src: string; sample?: boole
   const router = useRouter();
   const pagesRef = useRef<HTMLDivElement>(null);
   const [file, setFile] = useState<File | null>(null);
+  // 共有の時に一緒に届く文字（「給料明細 2026年11月 星野裕子」）。無ければファイル名
+  const [shareTitle, setShareTitle] = useState<string | null>(null);
   const [status, setStatus] = useState<"loading" | "ready" | "error">("loading");
 
   useEffect(() => {
@@ -29,6 +31,8 @@ export function PdfViewer({ src, sample = false }: { src: string; sample?: boole
         const buffer = await res.arrayBuffer();
         if (cancelled) return;
         setFile(new File([buffer], fileNameFrom(res.headers.get("content-disposition")), { type: "application/pdf" }));
+        const title = res.headers.get("x-pdf-title");
+        setShareTitle(title ? decodeURIComponent(title) : null);
 
         // 古めのiPhone・Androidのブラウザでも動くよう、互換版（legacy）を使う
         const pdfjs = await import("pdfjs-dist/legacy/build/pdf.mjs");
@@ -74,8 +78,7 @@ export function PdfViewer({ src, sample = false }: { src: string; sample?: boole
     if (!file) return;
     if (navigator.canShare?.({ files: [file] })) {
       try {
-        // title を付けるとLINEなどでファイル名と同じ文字が別のメッセージで届くので、ファイルだけ渡す
-        await navigator.share({ files: [file] });
+        await navigator.share({ files: [file], title: shareTitle ?? file.name });
         return;
       } catch (error) {
         if (error instanceof DOMException && error.name === "AbortError") return;
