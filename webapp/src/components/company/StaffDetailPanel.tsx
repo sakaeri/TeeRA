@@ -11,7 +11,7 @@ import { StatNumber } from "@/components/company/StatNumber";
 import { NoteAttachmentList, NoteAttachmentPicker } from "@/components/NoteAttachments";
 import { GroupedNoteList, NoteTitleInput, noteTitles } from "@/components/company/GroupedNoteList";
 import type { NoteAttachmentInput, NoteAttachmentView } from "@/lib/noteAttachments";
-import { useEffect, useState, useTransition } from "react";
+import { useEffect, useRef, useState, useTransition } from "react";
 import { InfoPopupButton } from "@/components/InfoPopupButton";
 import { WorkReportDetailModal } from "@/components/company/WorkReportDetailModal";
 import { useRouter } from "next/navigation";
@@ -1483,21 +1483,11 @@ export function StaffDetailPanel({
               {data.paidLeave.suggestion ? <PaidLeaveStatutoryHint s={data.paidLeave.suggestion} /> : null}
               <label className="flex flex-col gap-1 text-xs">
                 付与日数
-                <input
-                  type="number"
-                  value={grantDaysInput}
-                  onChange={(e) => setGrantDaysInput(e.target.value)}
-                  className="rounded-lg border border-border px-3 py-2 text-sm"
-                />
+                <ClearableInput type="number" value={grantDaysInput} onChange={setGrantDaysInput} placeholder="日数を入力" testId="grant-days" />
               </label>
               <label className="flex flex-col gap-1 text-xs">
                 {data.paidLeave.nextGrantDate || data.paidLeave.suggestion ? "その次の付与予定日（自動で提案・変更可）" : "次回付与予定日（変更可）"}
-                <input
-                  type="date"
-                  value={grantNextDateInput}
-                  onChange={(e) => setGrantNextDateInput(e.target.value)}
-                  className="rounded-lg border border-border px-3 py-2 text-sm"
-                />
+                <ClearableInput type="date" value={grantNextDateInput} onChange={setGrantNextDateInput} testId="grant-next-date" />
               </label>
             </div>
             <button
@@ -2940,6 +2930,51 @@ function PaidLeaveStatutoryHint({ s }: { s: PaidLeaveSuggestionView }) {
         {s.periodLabel}の勤務 {s.workDays}日
         {s.partialRecord ? "（記録がある期間だけで計算しています）" : ""}
       </p>
+    </div>
+  );
+}
+
+// 右端に✕がある入力欄（最初から入れてある値を、消して入れ直せると分かるように）。空の時は✕を出さない
+function ClearableInput({
+  type,
+  value,
+  onChange,
+  placeholder,
+  testId,
+}: {
+  type: "number" | "date";
+  value: string;
+  onChange: (v: string) => void;
+  placeholder?: string;
+  testId?: string;
+}) {
+  const ref = useRef<HTMLInputElement>(null);
+  return (
+    <div className="relative">
+      <input
+        ref={ref}
+        type={type}
+        value={value}
+        placeholder={placeholder}
+        onChange={(e) => onChange(e.target.value)}
+        data-testid={testId}
+        className="w-full rounded-lg border border-border py-2 pl-3 pr-10 text-sm"
+      />
+      {value ? (
+        <button
+          type="button"
+          aria-label="消す"
+          data-testid={testId ? `${testId}-clear` : undefined}
+          onClick={(e) => {
+            e.preventDefault();
+            onChange("");
+            ref.current?.focus();
+          }}
+          className="absolute right-2 top-1/2 flex h-6 w-6 -translate-y-1/2 items-center justify-center rounded-full bg-muted/20 text-xs font-bold text-muted hover:bg-muted/30 hover:text-primary"
+        >
+          ✕
+        </button>
+      ) : null}
     </div>
   );
 }

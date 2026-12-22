@@ -236,6 +236,16 @@ try {
   log("その次の付与予定日も入社日から計算した日が入る", (await admin.locator('input[type=date]').last().inputValue()) === nextAfter);
   await admin.waitForTimeout(500);
   await admin.screenshot({ path: process.env.SHOT_DIR ? `${process.env.SHOT_DIR}/paid-leave-statutory.png` : "/tmp/paid-leave-statutory.png" });
+  // ✕で消して入れ直せる
+  await admin.getByTestId("grant-days-clear").click();
+  log(
+    "付与日数の✕で空になり、そのまま入力できる（空の時は✕が消える）",
+    (await admin.getByTestId("grant-days").inputValue()) === "" &&
+      (await admin.evaluate(() => document.activeElement?.getAttribute("data-testid"))) === "grant-days" &&
+      (await admin.getByTestId("grant-days-clear").count()) === 0,
+  );
+  await admin.keyboard.type("8");
+  log("その次の付与予定日の欄にも✕がある", (await admin.getByTestId("grant-next-date-clear").count()) === 1);
   await admin.getByRole("button", { name: "付与する", exact: true }).click();
   await admin.waitForTimeout(800);
   body = await admin.textContent("body");
