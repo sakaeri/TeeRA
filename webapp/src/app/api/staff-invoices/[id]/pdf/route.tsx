@@ -1,5 +1,5 @@
 import { isMonthHiddenByFreePlan, freePlanHiddenResponse } from "@/lib/domain/plans";
-import { pdfFileName, pdfMonthLabel, pdfContentDisposition } from "@/lib/pdfFileName";
+import { pdfTitle, pdfMonthLabel, pdfDispositionHeaders } from "@/lib/pdfTitle";
 import { verifySession, getActiveMembership } from "@/lib/auth/session";
 import { canManageAny } from "@/lib/auth/permissions";
 import { prisma } from "@/lib/prisma";
@@ -31,8 +31,8 @@ export async function GET(_request: Request, { params }: RouteContext<"/api/staf
   return new Response(new Uint8Array(buffer), {
     headers: {
       "Content-Type": "application/pdf",
-      "Content-Disposition": pdfContentDisposition(
-        pdfFileName(["請求書", pdfMonthLabel(invoice.targetMonth), invoice.issuerName || invoice.staff.name, invoice.sequence > 1 ? `${invoice.sequence}枚目` : null]),
+      ...pdfDispositionHeaders(
+        pdfTitle(["請求書", pdfMonthLabel(invoice.targetMonth), invoice.issuerName || invoice.staff.name, invoice.sequence > 1 ? `${invoice.sequence}枚目` : null]),
         `invoice-${invoice.targetMonth}.pdf`,
       ),
     },

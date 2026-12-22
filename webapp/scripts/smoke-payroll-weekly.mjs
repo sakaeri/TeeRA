@@ -154,10 +154,22 @@ try {
     psql(`select sequence || '|' || "periodRangeLabel" from "StaffInvoice" where "sourceSalarySlipId"='${slip2}';`) === `2|${mm}/8〜${mm}/15`,
   );
 
-  // PDFのファイル名は「請求書_2026年11月_週払太郎_2枚目.pdf」（共有した時に誰のいつの分か分かる）
-  const disposition = (await admin.request.get(`http://localhost:3000/api/salary-slips/${slip2}/pdf`)).headers()["content-disposition"] ?? "";
-  const pdfName = decodeURIComponent(/filename\*=UTF-8''([^;]+)/.exec(disposition)?.[1] ?? "");
-  log("PDFのファイル名に月・名前・何枚目かが入る", pdfName === `請求書_${m.slice(0, 4)}年${mm}月_週払太郎_2枚目.pdf`);
+  // 共有の時に一緒に届く文字は「請求書 2026年11月 週払太郎 2枚目」（ファイル名は英語のまま。LINEで送れるように）
+  const pdfHeaders = (await admin.request.get(`http://localhost:3000/api/salary-slips/${slip2}/pdf`)).headers();
+  log("PDFの共有の文字に月・名前・何枚目かが入る", decodeURIComponent(pdfHeaders["x-pdf-title"] ?? "") === `請求書 ${m.slice(0, 4)}年${mm}月 週払太郎 2枚目`);
+  log("PDFのファイル名は英語のまま", pdfHeaders["content-disposition"] === `inline; filename="invoice-${m}.pdf"`);
+  // 「保存・共有」で、共有にこの文字とPDFが渡る
+  await admin.addInitScript(() => {
+    navigator.canShare = () => true;
+    navigator.share = async (d) => {
+      window.__shared = { title: d.title, names: (d.files ?? []).map((f) => f.name) };
+    };
+  });
+  await admin.goto(`http://localhost:3000/pdf-view?src=${encodeURIComponent(`/api/salary-slips/${slip2}/pdf`)}`);
+  await admin.getByRole("button", { name: "保存・共有" }).click();
+  await admin.waitForFunction(() => window.__shared);
+  const shared = await admin.evaluate(() => window.__shared);
+  log("共有には「請求書 ◯年◯月 名前 2枚目」の文字と英語の名前のPDFが渡る", shared.title === `請求書 ${m.slice(0, 4)}年${mm}月 週払太郎 2枚目` && shared.names[0] === `invoice-${m}.pdf`);
 
   // 一覧の表示
   await admin.goto(`http://localhost:3000/company/payroll?month=${m}`);
