@@ -101,7 +101,7 @@ try {
   await admin.getByRole("button", { name: "＋付与する" }).click();
   const suggestedNextDate = await admin.locator('input[type=date]').last().inputValue();
   log("付与ダイアログに今回の予定日が出る", (await admin.getByTestId("grant-current-scheduled").textContent()).includes("2020-10-01"));
-  log("付与ダイアログの日付欄が「その次の付与予定日」と分かる", await admin.getByText("その次の付与予定日（1年後を自動で提案・変更可）").isVisible());
+  log("付与ダイアログの日付欄が「その次の付与予定日」と分かる", await admin.getByText("その次の付与予定日（自動で提案・変更可）").isVisible());
   await admin.screenshot({ path: "/tmp/claude-0/-home-user-TeeRA/080a6f73-edd8-511c-aeae-9c93d46ffc7b/scratchpad/paid-leave-grant-dialog.png" });
   log("次回付与予定日が自動提案される（前回予定日の1年後）", suggestedNextDate === "2021-10-01");
   await admin.locator('input[type=number]').first().fill("10");
@@ -204,13 +204,44 @@ try {
   await admin.waitForTimeout(300);
   await openPaidLeave();
   body = await admin.textContent("body");
-  log("見送り後は次回予定日がクリアされる（未設定）", body.includes("次回付与予定日: 未設定"));
+  log("見送り後は保存した予定日が消え、入社日から計算した日が出る", body.includes("次回付与予定日: 2027-11-01（入社日から計算）"));
   await admin.getByRole("button", { name: /付与・使用履歴/ }).click();
   body = await admin.textContent("body");
   log("見送り履歴が記録される", /見送り/.test(body));
 
-  // 業務委託の契約だけで、有給の記録が無い人には有給休暇の欄を出さない
+  // 法定の目安：入社から1年6か月の付与が10日後・この1年に約180日（1日5時間）働いた人 → 週4日以下の表で8日
   const companyId = psql(`select "companyId" from "CompanyMembership" where "userId"='${staffUserId}';`);
+  const pUser = psql(`insert into "User" (id, email, name, "updatedAt") values (gen_random_uuid()::text, 'pl-part-${Date.now()}@example.com', '法定パート', now()) returning id;`).split("\n")[0];
+  psql(
+    `insert into "CompanyMembership" (id, "userId", "companyId", role, "hireDate") values (gen_random_uuid()::text, '${pUser}', '${companyId}', 'STAFF', (current_date + interval '10 days' - interval '18 months')::date);`,
+  );
+  psql(
+    `with d as (select (current_date + interval '10 days' - interval '12 months')::date + (i * 2) as day from generate_series(0, 179) i), s as (insert into "Shift" (id, "companyId", "staffUserId", source, "taskName", date, "startTime", "endTime", "isAllDay", "isUndecided", status, "createdVia", "createdAt", "updatedAt") select gen_random_uuid()::text, '${companyId}', '${pUser}', 'INHOUSE', 'キャディ', day, '08:00', '13:00', false, false, 'CONFIRMED', 'ASSIGN', now(), now() from d where day < current_date returning id) insert into "WorkReport" (id, "shiftId", "staffUserId", outcome, "approvalStatus", "computedMinutes", "submittedAt", "createdAt", "updatedAt") select gen_random_uuid()::text, id, '${pUser}', 'WORKED', 'APPROVED', 300, now(), now(), now() from s;`,
+  );
+  const workedDays = Number(psql(`select count(*) from "Shift" where "staffUserId"='${pUser}';`));
+  await admin.goto(`http://localhost:3000/company/roster?staff=${pUser}`);
+  await admin.click("text=契約書管理");
+  await admin.waitForTimeout(300);
+  await openPaidLeave();
+  const expectedGrant = psql(`select to_char((current_date + interval '10 days')::date, 'YYYY-MM-DD');`);
+  log("予定日を保存していない人は、入社日から計算した次回付与日が出る", (await admin.getByTestId("paid-leave-next-date").innerText()).includes(`${expectedGrant}（入社日から計算）`));
+  await admin.getByRole("button", { name: "＋付与する" }).click();
+  const hint = await admin.getByTestId("paid-leave-statutory").innerText();
+  log(
+    "付与ダイアログに法定の目安（勤続1年6か月・勤務日数）が出る",
+    hint.includes("法定の目安：8日") && hint.includes("勤続1年6か月") && hint.includes(`勤務 ${workedDays}日`) && !hint.includes("記録がある期間だけ"),
+  );
+  log("付与日数に法定の目安が最初から入る", (await admin.locator('input[type=number]').first().inputValue()) === "8");
+  const nextAfter = psql(`select to_char((current_date + interval '10 days' + interval '12 months')::date, 'YYYY-MM-DD');`);
+  log("その次の付与予定日も入社日から計算した日が入る", (await admin.locator('input[type=date]').last().inputValue()) === nextAfter);
+  await admin.waitForTimeout(500);
+  await admin.screenshot({ path: process.env.SHOT_DIR ? `${process.env.SHOT_DIR}/paid-leave-statutory.png` : "/tmp/paid-leave-statutory.png" });
+  await admin.getByRole("button", { name: "付与する", exact: true }).click();
+  await admin.waitForTimeout(800);
+  body = await admin.textContent("body");
+  log("目安のまま付与すると残8日・次回は1年後になる", body.includes("残日数: 8日") && body.includes(`次回付与予定日: ${nextAfter}`));
+
+  // 業務委託の契約だけで、有給の記録が無い人には有給休暇の欄を出さない
   const cUser = psql(`insert into "User" (id, email, name, "updatedAt") values (gen_random_uuid()::text, 'pl-contractor-${Date.now()}@example.com', '委託のみ', now()) returning id;`).split("\n")[0];
   psql(`insert into "CompanyMembership" (id, "userId", "companyId", role) values (gen_random_uuid()::text, '${cUser}', '${companyId}', 'STAFF');`);
   const tpl = psql(

@@ -1,3 +1,4 @@
+import { paidLeaveSuggestion } from "@/lib/domain/paidLeaveStatutory";
 import "server-only";
 import { overtimeRuleFrom } from "@/lib/overtime";
 import { deleteNoteAttachmentFiles, validateNoteAttachments } from "@/lib/domain/noteAttachments";
@@ -388,6 +389,12 @@ export async function getStaffMonthDetail(params: {
   const salarySlipNet = salarySlips.length ? salarySlips.reduce((sum, s) => sum + getTotals(s).net, 0) : null;
 
   const paidLeave = await getPaidLeaveInfo(membership.id);
+  const paidLeaveHint = await paidLeaveSuggestion({
+    companyId: params.companyId,
+    staffUserId: params.userId,
+    hireDate: paidLeave.hireDate,
+    scheduledDate: paidLeave.nextGrantDate,
+  });
   const idDocumentHistory = await listIdDocumentUploadHistory(membership.id);
 
   return {
@@ -418,6 +425,8 @@ export async function getStaffMonthDetail(params: {
       nextGrantDate: paidLeave.nextGrantDate?.toISOString().slice(0, 10) ?? null,
       // 次の付与日が30日以内（過ぎている時も）。スタッフ詳細の有給休暇の欄を開いておく
       grantSoon: paidLeave.nextGrantDate ? paidLeave.nextGrantDate.getTime() - today.getTime() < 30 * 86400_000 : false,
+      // 法定の目安（入社日から計算した付与日・付与日数）。入社日が無ければ null
+      suggestion: paidLeaveHint,
       events: paidLeave.events.map((e) => ({
         id: e.id,
         type: e.type,
