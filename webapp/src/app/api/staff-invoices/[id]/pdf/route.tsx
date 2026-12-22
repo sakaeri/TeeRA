@@ -1,4 +1,5 @@
 import { isMonthHiddenByFreePlan, freePlanHiddenResponse } from "@/lib/domain/plans";
+import { pdfFileName, pdfMonthLabel, pdfContentDisposition } from "@/lib/pdfFileName";
 import { verifySession, getActiveMembership } from "@/lib/auth/session";
 import { canManageAny } from "@/lib/auth/permissions";
 import { prisma } from "@/lib/prisma";
@@ -12,7 +13,7 @@ import { renderStaffInvoicePdf } from "@/lib/pdf/renderStaffInvoicePdf";
 export async function GET(_request: Request, { params }: RouteContext<"/api/staff-invoices/[id]/pdf">) {
   const { id } = await params;
   const { userId } = await verifySession();
-  const invoice = await prisma.staffInvoice.findUnique({ where: { id }, include: { company: { select: { name: true } } } });
+  const invoice = await prisma.staffInvoice.findUnique({ where: { id }, include: { company: { select: { name: true } }, staff: { select: { name: true } } } });
   if (!invoice || invoice.status === "DRAFT") return new Response("not found", { status: 404 });
   const sample = invoice.status === "REQUESTED";
   if (!sample && !invoice.submittedAt) return new Response("not found", { status: 404 });
@@ -30,7 +31,10 @@ export async function GET(_request: Request, { params }: RouteContext<"/api/staf
   return new Response(new Uint8Array(buffer), {
     headers: {
       "Content-Type": "application/pdf",
-      "Content-Disposition": `inline; filename="invoice-${invoice.targetMonth}.pdf"`,
+      "Content-Disposition": pdfContentDisposition(
+        pdfFileName(["請求書", pdfMonthLabel(invoice.targetMonth), invoice.issuerName || invoice.staff.name, invoice.sequence > 1 ? `${invoice.sequence}枚目` : null]),
+        `invoice-${invoice.targetMonth}.pdf`,
+      ),
     },
   });
 }

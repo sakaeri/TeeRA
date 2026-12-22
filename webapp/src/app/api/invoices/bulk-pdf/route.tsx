@@ -1,4 +1,5 @@
 import { verifySession, getActiveMembership } from "@/lib/auth/session";
+import { pdfFileName, pdfMonthLabel, pdfContentDisposition } from "@/lib/pdfFileName";
 import { isMonthHiddenByFreePlan, freePlanHiddenResponse } from "@/lib/domain/plans";
 import { isCompanyScopeAdmin } from "@/lib/auth/permissions";
 import { listClients } from "@/lib/domain/relationships";
@@ -82,7 +83,7 @@ export async function GET(request: Request) {
   return new Response(new Uint8Array(mergedBytes), {
     headers: {
       "Content-Type": "application/pdf",
-      "Content-Disposition": `attachment; filename="invoices-${month}.pdf"`,
+      "Content-Disposition": pdfContentDisposition(pdfFileName(["請求書", pdfMonthLabel(month), "まとめ"]), `invoices-${month}.pdf`, "attachment"),
     },
   });
 }

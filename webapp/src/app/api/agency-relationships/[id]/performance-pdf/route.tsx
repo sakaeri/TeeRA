@@ -1,4 +1,5 @@
 import { renderToBuffer } from "@react-pdf/renderer";
+import { pdfFileName, pdfContentDisposition } from "@/lib/pdfFileName";
 import { isMonthHiddenByFreePlan, freePlanHiddenResponse } from "@/lib/domain/plans";
 import { requireCompanyAdminOrEditor } from "@/lib/auth/session";
 import { prisma } from "@/lib/prisma";
@@ -50,7 +51,10 @@ export async function GET(request: Request, { params }: RouteContext<"/api/agenc
   return new Response(new Uint8Array(buffer), {
     headers: {
       "Content-Type": "application/pdf",
-      "Content-Disposition": `inline; filename="agency-performance-${year}-${String(month).padStart(2, "0")}.pdf"`,
+      "Content-Disposition": pdfContentDisposition(
+        pdfFileName(["実績表", `${year}年${month}月`, rel.proxyName]),
+        `agency-performance-${year}-${String(month).padStart(2, "0")}.pdf`,
+      ),
     },
   });
 }

@@ -1,4 +1,5 @@
 import { renderToBuffer } from "@react-pdf/renderer";
+import { pdfFileName, pdfMonthLabel, pdfContentDisposition } from "@/lib/pdfFileName";
 import { isMonthHiddenByFreePlan, freePlanHiddenResponse } from "@/lib/domain/plans";
 import { verifySession, getActiveMembership } from "@/lib/auth/session";
 import { canManageAny, isCompanyScopeAdmin, isLeaderOnly } from "@/lib/auth/permissions";
@@ -45,7 +46,7 @@ export async function GET(request: Request) {
   return new Response(new Uint8Array(buffer), {
     headers: {
       "Content-Type": "application/pdf",
-      "Content-Disposition": `inline; filename="transfer-list-${month}.pdf"`,
+      "Content-Disposition": pdfContentDisposition(pdfFileName(["振込一覧", pdfMonthLabel(month)]), `transfer-list-${month}.pdf`),
     },
   });
 }

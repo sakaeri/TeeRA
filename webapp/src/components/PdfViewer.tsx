@@ -74,7 +74,8 @@ export function PdfViewer({ src, sample = false }: { src: string; sample?: boole
     if (!file) return;
     if (navigator.canShare?.({ files: [file] })) {
       try {
-        await navigator.share({ files: [file], title: file.name });
+        // title を付けるとLINEなどでファイル名と同じ文字が別のメッセージで届くので、ファイルだけ渡す
+        await navigator.share({ files: [file] });
         return;
       } catch (error) {
         if (error instanceof DOMException && error.name === "AbortError") return;
