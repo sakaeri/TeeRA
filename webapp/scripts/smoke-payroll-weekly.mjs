@@ -154,6 +154,11 @@ try {
     psql(`select sequence || '|' || "periodRangeLabel" from "StaffInvoice" where "sourceSalarySlipId"='${slip2}';`) === `2|${mm}/8〜${mm}/15`,
   );
 
+  // PDFのファイル名は「請求書_2026年11月_週払太郎_2枚目.pdf」（共有した時に誰のいつの分か分かる）
+  const disposition = (await admin.request.get(`http://localhost:3000/api/salary-slips/${slip2}/pdf`)).headers()["content-disposition"] ?? "";
+  const pdfName = decodeURIComponent(/filename\*=UTF-8''([^;]+)/.exec(disposition)?.[1] ?? "");
+  log("PDFのファイル名に月・名前・何枚目かが入る", pdfName === `請求書_${m.slice(0, 4)}年${mm}月_週払太郎_2枚目.pdf`);
+
   // 一覧の表示
   await admin.goto(`http://localhost:3000/company/payroll?month=${m}`);
   const labels = await admin.getByTestId("slip-part-label").allInnerTexts();

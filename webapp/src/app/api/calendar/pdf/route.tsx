@@ -1,4 +1,5 @@
 import { renderToBuffer } from "@react-pdf/renderer";
+import { pdfFileName, pdfContentDisposition } from "@/lib/pdfFileName";
 import { isMonthHiddenByFreePlan, freePlanHiddenResponse } from "@/lib/domain/plans";
 import { requireCompanyAdminOrEditor } from "@/lib/auth/session";
 import { listShiftsForMonth } from "@/lib/domain/shifts";
@@ -118,7 +119,10 @@ export async function GET(request: Request) {
   return new Response(new Uint8Array(buffer), {
     headers: {
       "Content-Type": "application/pdf",
-      "Content-Disposition": `inline; filename="${kind === "actual" ? "work-record" : "shift-calendar"}-${year}-${String(month).padStart(2, "0")}.pdf"`,
+      "Content-Disposition": pdfContentDisposition(
+        pdfFileName([kind === "actual" ? "勤務実績" : "シフト表", `${year}年${month}月`, staffMember?.user.name || relationshipName || team?.name]),
+        `${kind === "actual" ? "work-record" : "shift-calendar"}-${year}-${String(month).padStart(2, "0")}.pdf`,
+      ),
     },
   });
 }

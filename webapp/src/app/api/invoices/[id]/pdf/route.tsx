@@ -1,4 +1,5 @@
 import { verifySession, getActiveMembership } from "@/lib/auth/session";
+import { pdfFileName, pdfMonthLabel, pdfContentDisposition } from "@/lib/pdfFileName";
 import { isMonthHiddenByFreePlan, freePlanHiddenResponse } from "@/lib/domain/plans";
 import { prisma } from "@/lib/prisma";
 import { invoicePeriod } from "@/lib/domain/invoicing";
@@ -87,7 +88,7 @@ export async function GET(request: Request, { params }: RouteContext<"/api/invoi
   return new Response(new Uint8Array(bytes), {
     headers: {
       "Content-Type": "application/pdf",
-      "Content-Disposition": `inline; filename="invoice-${invoice.periodLabel}.pdf"`,
+      "Content-Disposition": pdfContentDisposition(pdfFileName(["請求書", pdfMonthLabel(invoice.periodLabel), data.clientName]), `invoice-${invoice.periodLabel}.pdf`),
     },
   });
 }

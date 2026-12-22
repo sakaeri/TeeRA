@@ -1,4 +1,5 @@
 import { renderToBuffer } from "@react-pdf/renderer";
+import { pdfFileName, pdfMonthLabel, pdfContentDisposition } from "@/lib/pdfFileName";
 import { isMonthHiddenByFreePlan, freePlanHiddenResponse } from "@/lib/domain/plans";
 import { verifySession, getActiveMembership } from "@/lib/auth/session";
 import { prisma } from "@/lib/prisma";
@@ -50,7 +51,13 @@ export async function GET(request: Request, { params }: RouteContext<"/api/salar
     const preview = await previewInvoiceFromSlip(slip.id);
     const buffer = await renderStaffInvoicePdf(preview, { watermarked: slip.status !== "INVOICED" });
     return new Response(new Uint8Array(buffer), {
-      headers: { "Content-Type": "application/pdf", "Content-Disposition": `inline; filename="invoice-${slip.targetMonth}.pdf"` },
+      headers: {
+        "Content-Type": "application/pdf",
+        "Content-Disposition": pdfContentDisposition(
+          pdfFileName(["請求書", pdfMonthLabel(slip.targetMonth), slip.staff.name, slip.sequence > 1 ? `${slip.sequence}枚目` : null]),
+          `invoice-${slip.targetMonth}.pdf`,
+        ),
+      },
     });
   }
 
@@ -133,7 +140,10 @@ export async function GET(request: Request, { params }: RouteContext<"/api/salar
   return new Response(new Uint8Array(buffer), {
     headers: {
       "Content-Type": "application/pdf",
-      "Content-Disposition": `inline; filename="salary-slip-${slip.targetMonth}.pdf"`,
+      "Content-Disposition": pdfContentDisposition(
+        pdfFileName([data.isContractor ? "支払明細" : "給料明細", pdfMonthLabel(data.targetMonth), data.staffName, slip.sequence > 1 ? `${slip.sequence}枚目` : null]),
+        `salary-slip-${slip.targetMonth}.pdf`,
+      ),
     },
   });
 }
