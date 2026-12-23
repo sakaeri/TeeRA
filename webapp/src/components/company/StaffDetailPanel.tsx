@@ -2904,32 +2904,49 @@ function AllowedRequestDesireSetting({ membershipId, initial }: { membershipId: 
 
 // 「有給休暇を付与」の法定の目安（勤続年数と、記録にある勤務日数から）
 function PaidLeaveStatutoryHint({ s }: { s: PaidLeaveSuggestionView }) {
-  const basisText =
+  // 画面にはどの段か（週○日）だけ出し、日数の計算などの細かいことは「i」の中に書く
+  const band =
     s.basis === "NORMAL"
-      ? "週5日以上（または週30時間以上）"
-      : s.basis === "PROPORTIONAL"
-        ? `年${s.annualDays}日ぶんの勤務（週4日以下）`
-        : `年${s.annualDays}日ぶんの勤務（法定では付与の対象外）`;
+      ? s.annualDays >= 217
+        ? "週5日〜"
+        : "週30時間以上"
+      : s.annualDays >= 169
+        ? "週4日"
+        : s.annualDays >= 121
+          ? "週3日"
+          : s.annualDays >= 73
+            ? "週2日"
+            : s.annualDays >= 48
+              ? "週1日"
+              : "週1日未満（法定では付与の対象外）";
   return (
     <div className="rounded-lg border border-border px-3 py-2 text-xs" data-testid="paid-leave-statutory">
       <div className="flex items-center gap-1.5">
         <span className="font-semibold text-foreground">法定の目安：{s.days}日</span>
         <InfoPopupButton title="法定の目安">
-          <p>労働基準法で決まっている付与日数を、勤続年数と、TeeRAにある勤務の記録から出しています。</p>
-          <p className="mt-2">
-            週5日以上（年217日以上）または週30時間以上働く人は、6か月で10日、1年6か月で11日、2年6か月で12日、3年6か月で14日、4年6か月で16日、5年6か月で18日、6年6か月以上で20日です。
-          </p>
-          <p className="mt-2">それより少ない人は、1年の勤務日数（週の日数）と勤続年数で次のとおりです。最初の付与は、入社からの6か月の勤務日数で判断します。</p>
-          <PaidLeaveProportionalTable />
+          <div className="rounded-lg bg-muted/10 px-3 py-2" data-testid="paid-leave-statutory-detail">
+            <p className="font-semibold text-foreground">この人の計算</p>
+            <p className="mt-1">
+              {s.periodLabel}の勤務 {s.workDays}日
+            </p>
+            {s.annualDays !== s.workDays ? (
+              <p>
+                最初の付与は6か月の日数で見るため、1年にすると約{s.annualDays}日 → {band}の段
+              </p>
+            ) : (
+              <p>→ {band}の段</p>
+            )}
+            {s.basis === "NORMAL" && s.annualDays < 217 ? <p>（週平均 {s.weeklyHours}時間）</p> : null}
+            {s.partialRecord ? <p className="mt-1">TeeRAに記録がある期間だけで計算しています。</p> : null}
+          </div>
+          <p className="mt-3">労働基準法で決まっている付与日数を、勤続年数と、TeeRAにある勤務の記録から出しています。</p>
+          <p className="mt-2">付与日数は、勤続年数と1年の勤務日数（週の日数）で次のとおりです。表の小さい数字は1年の勤務日数です。週30時間以上働く人は、日数に関係なく「週5日〜」の列です。最初の付与は、入社からの6か月の勤務日数で判断します。</p>
+          <PaidLeaveGrantTable />
           <p className="mt-2">出勤率が8割未満の時は付与しなくてよい決まりですが、休んだ理由は記録から分からないので、ここでは判断していません。日数はそのまま書き換えられます。</p>
         </InfoPopupButton>
       </div>
       <p className="mt-1 text-muted">
-        {s.service}・{basisText}
-      </p>
-      <p className="text-muted">
-        {s.periodLabel}の勤務 {s.workDays}日
-        {s.partialRecord ? "（記録がある期間だけで計算しています）" : ""}
+        勤続{s.service.replace(/^勤続/, "")}・{band}
       </p>
     </div>
   );
@@ -2980,26 +2997,27 @@ function ClearableInput({
   );
 }
 
-// 週4日以下の人の付与日数（法定の表）。「法定の目安」の「i」に出す。スマホでも横にはみ出さないよう、
+// 付与日数（法定の表）。「法定の目安」の「i」に出す。スマホでも横にはみ出さないよう、
 // 行を勤続年数、列を週の日数（1年の勤務日数）にする
-const PROPORTIONAL_COLUMNS = [
-  { week: "週4日", range: "169〜216日", days: [7, 8, 9, 10, 12, 13, 15] },
-  { week: "週3日", range: "121〜168日", days: [5, 6, 6, 8, 9, 10, 11] },
-  { week: "週2日", range: "73〜120日", days: [3, 4, 4, 5, 6, 6, 7] },
-  { week: "週1日", range: "48〜72日", days: [1, 2, 2, 2, 3, 3, 3] },
+const GRANT_COLUMNS = [
+  { week: "週5日〜", range: "217〜", days: [10, 11, 12, 14, 16, 18, 20] },
+  { week: "週4日", range: "169〜216", days: [7, 8, 9, 10, 12, 13, 15] },
+  { week: "週3日", range: "121〜168", days: [5, 6, 6, 8, 9, 10, 11] },
+  { week: "週2日", range: "73〜120", days: [3, 4, 4, 5, 6, 6, 7] },
+  { week: "週1日", range: "48〜72", days: [1, 2, 2, 2, 3, 3, 3] },
 ];
 const SERVICE_ROWS = ["6か月", "1年6か月", "2年6か月", "3年6か月", "4年6か月", "5年6か月", "6年6か月〜"];
 
-function PaidLeaveProportionalTable() {
+function PaidLeaveGrantTable() {
   return (
     <table className="mt-2 w-full border-collapse text-[11px]" data-testid="paid-leave-proportional-table">
       <thead>
         <tr className="text-muted">
           <th className="border border-border px-1 py-1 text-left font-normal">勤続</th>
-          {PROPORTIONAL_COLUMNS.map((c) => (
-            <th key={c.week} className="border border-border px-1 py-1 font-normal">
+          {GRANT_COLUMNS.map((c) => (
+            <th key={c.week} className="border border-border px-0.5 py-1 font-normal whitespace-nowrap">
               <span className="block font-semibold text-foreground">{c.week}</span>
-              <span className="block text-[10px]">{c.range}</span>
+              <span className="block text-[9px]">{c.range}</span>
             </th>
           ))}
         </tr>
@@ -3008,7 +3026,7 @@ function PaidLeaveProportionalTable() {
         {SERVICE_ROWS.map((label, i) => (
           <tr key={label}>
             <td className="border border-border px-1 py-1 whitespace-nowrap">{label}</td>
-            {PROPORTIONAL_COLUMNS.map((c) => (
+            {GRANT_COLUMNS.map((c) => (
               <td key={c.week} className="border border-border px-1 py-1 text-center">
                 {c.days[i]}日
               </td>
