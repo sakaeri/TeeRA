@@ -608,7 +608,8 @@ export async function getStaffMonthDetailAction(userId: string, year: number, mo
   const historyCutoff = earliestAllowedMonth(company.planTier);
   if (isBeforeCutoff(year, month, historyCutoff)) throw new Error("plan_history_limit");
   const detail = await getStaffMonthDetail({ companyId: membership.companyId, userId, year, month });
-  return { ...detail, historyCutoff };
+  // 個別のお知らせを送れるのは本部（チームのマネージャーは自分のチームあてだけ）
+  return { ...detail, historyCutoff, canSendNotice: isCompanyScopeAdmin(membership) };
 }
 
 async function assertMembershipOwnedByCompany(membershipId: string, companyId: string) {

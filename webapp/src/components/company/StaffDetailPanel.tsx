@@ -21,6 +21,7 @@ import {
   addStaffNoteAction,
   setStaffNoteTitleAction,
   deleteStaffNoteAction,
+  createCompanyAnnouncementAction,
   inviteProxyUpgradeAction,
   updateStaffIdDocumentAction,
   updateStaffBankInfoAction,
@@ -118,8 +119,11 @@ type StaffNote = {
   content: string;
   authorName: string;
   createdAt: string;
+  sortAt: string;
   attachments: NoteAttachmentView[];
 };
+
+type SentNotice = { id: string; title: string; body: string; sentOn: string; sentAt: string; read: boolean; attachments: NoteAttachmentView[] };
 
 type StaffMonthDetail = {
   membershipId: string;
@@ -132,6 +136,8 @@ type StaffMonthDetail = {
   currentPhoneNumber: string | null;
   historyCutoff: { year: number; month: number } | null;
   staffNotes: StaffNote[];
+  sentNotices: SentNotice[];
+  canSendNotice: boolean;
   teams: { teamId: string; teamName: string; role: "TEAM_MANAGER" | "TEAM_LEADER" | "TEAM_MEMBER" }[];
   monthlyHours: number;
   daysWorked: number;
@@ -296,6 +302,7 @@ export function StaffDetailPanel({
   const [pastWorkOpen, setPastWorkOpen] = useState(false);
   const [loadError, setLoadError] = useState(false);
   const [showNoteForm, setShowNoteForm] = useState(false);
+  const [showNoticeForm, setShowNoticeForm] = useState(false);
   const [newNoteContent, setNewNoteContent] = useState("");
   const [newNoteTitle, setNewNoteTitle] = useState("");
   const [newNoteAttachments, setNewNoteAttachments] = useState<NoteAttachmentInput[]>([]);
@@ -1342,20 +1349,31 @@ export function StaffDetailPanel({
                     </div>
                   )}
                 </div>
-                <div className="flex items-center justify-end">
+                <div className="flex items-center justify-end gap-2">
+                  {data.canSendNotice && !data.isProxy ? (
+                    <button
+                      type="button"
+                      onClick={() => setShowNoticeForm(true)}
+                      className="shrink-0 whitespace-nowrap rounded-lg border border-primary bg-white px-3 py-1.5 text-xs font-semibold text-primary"
+                    >
+                      ＋お知らせを送る
+                    </button>
+                  ) : null}
                   <button
                     type="button"
                     onClick={() => {
                       setNewNoteTitle("");
                       setShowNoteForm(true);
                     }}
-                    className="shrink-0 rounded-lg bg-primary px-3 py-1.5 text-xs font-semibold text-primary-foreground"
+                    className="shrink-0 whitespace-nowrap rounded-lg bg-primary px-3 py-1.5 text-xs font-semibold text-primary-foreground"
                   >
                     ＋メモ作成
                   </button>
                 </div>
                 <GroupedNoteList
                   notes={data.staffNotes}
+                  extraItems={data.sentNotices.map((n) => ({ id: n.id, date: n.sentAt, node: <SentNoticeCard notice={n} /> }))}
+                  emptyText="メモ・お知らせはまだありません。"
                   pending={pending}
                   renderBody={(n) => (
                     <>
@@ -1375,6 +1393,9 @@ export function StaffDetailPanel({
                     setShowNoteForm(true);
                   }}
                 />
+                {showNoticeForm ? (
+                  <SendNoticeModal staffUserId={userId} onClose={() => setShowNoticeForm(false)} onSent={refresh} />
+                ) : null}
               </div>
             ) : null}
           </>
@@ -3033,5 +3054,94 @@ function PaidLeaveGrantTable() {
         ))}
       </tbody>
     </table>
+  );
+}
+
+// 「社内メモ」タブの一覧に、メモと混ぜて並べる「本人に送ったお知らせ」。メモ（本人には見えない）と見分けられるよう、
+// 色付きの「お知らせ」のタグと枠の色を付け、既読・未読も出す
+function SentNoticeCard({ notice }: { notice: SentNotice }) {
+  return (
+    <div className="rounded-lg border border-accent/60 bg-accent/5 p-3 text-sm" data-testid="sent-notice">
+      <div className="mb-1 flex items-center justify-between gap-2">
+        <span className="rounded bg-accent/25 px-1.5 py-0.5 text-[10px] font-semibold text-foreground">お知らせ</span>
+        <span className={`rounded px-1.5 py-0.5 text-[10px] font-semibold ${notice.read ? "bg-muted/15 text-muted" : "bg-amber-50 text-amber-700"}`}>
+          {notice.read ? "既読" : "未読"}
+        </span>
+      </div>
+      <p className="font-semibold wrap-anywhere">{notice.title}</p>
+      {notice.body ? <p className="mt-0.5 whitespace-pre-wrap wrap-anywhere">{notice.body}</p> : null}
+      <NoteAttachmentList attachments={notice.attachments} />
+      <p className="mt-2 text-xs text-muted">{notice.sentOn} 本人に送信</p>
+    </div>
+  );
+}
+
+// 「＋お知らせを送る」：この人だけにお知らせを送る。ダッシュボードで宛先を「個別に選ぶ」にして送るお知らせと同じ
+// （スタッフのお知らせに届き、プッシュ通知も届く）。画像・PDFも付けられる
+function SendNoticeModal({ staffUserId, onClose, onSent }: { staffUserId: string; onClose: () => void; onSent: () => Promise<void> | void }) {
+  const [title, setTitle] = useState("");
+  const [body, setBody] = useState("");
+  const [attachments, setAttachments] = useState<NoteAttachmentInput[]>([]);
+  const [uploading, setUploading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [pending, startTransition] = useTransition();
+
+  function send() {
+    setError(null);
+    startTransition(async () => {
+      try {
+        await createCompanyAnnouncementAction({ title, body, audience: "INDIVIDUAL", teamIds: [], staffUserIds: [staffUserId], attachments });
+        await onSent();
+        onClose();
+      } catch {
+        setError("送れませんでした。時間をおいてもう一度お試しください。");
+      }
+    });
+  }
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/30 p-4" onClick={onClose}>
+      <div className="max-h-popup w-full max-w-sm overflow-y-auto rounded-2xl bg-white p-5 shadow-lg" onClick={(e) => e.stopPropagation()}>
+        <div className="mb-3 flex items-center justify-between">
+          <h3 className="font-serif-jp text-lg font-bold text-primary">この人にお知らせを送る</h3>
+          <button type="button" onClick={onClose} aria-label="閉じる" className="text-muted">
+            ✕
+          </button>
+        </div>
+        <div className="flex flex-col gap-3">
+          <label className="flex flex-col gap-1 text-xs">
+            タイトル
+            <input
+              type="text"
+              value={title}
+              onChange={(e) => setTitle(e.target.value)}
+              data-testid="sent-notice-title"
+              className="rounded-lg border border-border px-3 py-2 text-sm"
+            />
+          </label>
+          <label className="flex flex-col gap-1 text-xs">
+            内容
+            <textarea
+              value={body}
+              onChange={(e) => setBody(e.target.value)}
+              rows={4}
+              data-testid="sent-notice-body"
+              className="rounded-lg border border-border px-3 py-2 text-sm"
+            />
+          </label>
+          <NoteAttachmentPicker value={attachments} onChange={setAttachments} onUploadingChange={setUploading} />
+          <p className="text-xs text-muted">メモと違い、本人のお知らせに届きます（通知も届きます）。</p>
+          {error ? <p className="text-xs text-rose-700">{error}</p> : null}
+          <button
+            type="button"
+            disabled={!title.trim() || pending || uploading}
+            onClick={send}
+            className="rounded-lg bg-primary px-4 py-2.5 text-sm font-semibold text-primary-foreground disabled:opacity-60"
+          >
+            送る
+          </button>
+        </div>
+      </div>
+    </div>
   );
 }

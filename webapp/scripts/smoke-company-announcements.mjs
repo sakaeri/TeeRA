@@ -22,6 +22,35 @@ function psql(sql) {
     .trim();
 }
 
+// ブラウザからVercel Blobへのアップロードを差し替える（smoke-note-attachmentsと同じ）
+async function mockBlobUpload(page) {
+  let n = 0;
+  await page.route("**/api/note-attachments/upload", (route) =>
+    route.fulfill({
+      contentType: "application/json",
+      body: JSON.stringify({
+        type: "blob.generate-client-token",
+        clientToken: `vercel_blob_client_teststore_${Buffer.from(JSON.stringify({ validUntil: Date.now() + 60000 })).toString("base64")}`,
+      }),
+    }),
+  );
+  await page.route(/vercel\.com\/api\/blob|blob\.vercel-storage\.com/, (route) => {
+    n += 1;
+    const pathname = `note-attachments/file-${n}`;
+    return route.fulfill({
+      contentType: "application/json",
+      headers: { "access-control-allow-origin": "*" },
+      body: JSON.stringify({
+        url: `https://teststore.public.blob.vercel-storage.com/${pathname}`,
+        downloadUrl: `https://teststore.public.blob.vercel-storage.com/${pathname}?download=1`,
+        pathname,
+        contentType: "application/octet-stream",
+        contentDisposition: "inline",
+      }),
+    });
+  });
+}
+
 const browser = await chromium.launch({ executablePath: "/opt/pw-browsers/chromium" });
 const admin = await (await browser.newContext()).newPage();
 const staff = await (await browser.newContext({ viewport: { width: 390, height: 844 } })).newPage();
@@ -225,6 +254,56 @@ try {
   await staff.waitForTimeout(800);
   home = await staff.locator("main").innerText();
   log("未読が無いとホームのお知らせ欄は出ない", !home.includes("お知らせ（未読"));
+
+  // スタッフ詳細の「社内メモ」タブ：メモと本人に送ったお知らせを1つの一覧に新しい順で並べ、タグで分ける。お知らせはそこから送れる
+  await admin.setViewportSize({ width: 390, height: 844 });
+  await admin.goto(`http://localhost:3000/company/roster?staff=${realStaffId}`);
+  await admin.getByRole("button", { name: "社内メモ" }).click();
+  const noticeCards = admin.getByTestId("sent-notice");
+  await noticeCards.first().waitFor({ timeout: 15000 });
+  let cardsText = await noticeCards.allInnerTexts();
+  log(
+    "スタッフ詳細に、個別に送ったお知らせが「お知らせ」のタグと既読付きで出る（全員・チームあては出ない）",
+    cardsText.length === 1 && cardsText[0].includes("個別のお知らせ") && cardsText[0].includes("お知らせ") && cardsText[0].includes("既読"),
+  );
+  // メモを1件書く（「社内メモ」のタグが付く）
+  await admin.getByRole("button", { name: "＋メモ作成" }).click();
+  await admin.getByPlaceholder("このスタッフに関するメモを入力").fill("面談したい");
+  await admin.getByRole("button", { name: "作成", exact: true }).click();
+  await admin.getByTestId("note-single").first().waitFor({ timeout: 15000 });
+  log("メモには「社内メモ」のタグが付く", (await admin.getByTestId("note-single").first().innerText()).includes("社内メモ"));
+  // お知らせを画像付きで送る
+  await mockBlobUpload(admin);
+  await admin.getByRole("button", { name: "＋お知らせを送る" }).click();
+  await admin.getByTestId("sent-notice-title").fill("面談の日程");
+  await admin.getByTestId("sent-notice-body").fill("来週どこかで15分ください");
+  const png = Buffer.from(
+    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==",
+    "base64",
+  );
+  await admin.locator('input[type=file]').last().setInputFiles({ name: "地図.png", mimeType: "image/png", buffer: png });
+  await admin.waitForTimeout(2500);
+  await admin.screenshot({ path: process.env.SHOT_DIR ? `${process.env.SHOT_DIR}/sent-notice-form.png` : "/tmp/sent-notice-form.png" });
+  await admin.getByRole("button", { name: "送る", exact: true }).click();
+  await noticeCards.filter({ hasText: "面談の日程" }).waitFor({ timeout: 15000 });
+  cardsText = await noticeCards.allInnerTexts();
+  log(
+    "スタッフ詳細から送ると、その人だけに届いて一覧に未読で出る",
+    noticeFor(realStaffId, "面談の日程") === "1" && noticeFor(otherStaff, "面談の日程") === "0" && cardsText.some((t) => t.includes("面談の日程") && t.includes("未読")),
+  );
+  const attachCount = psql(
+    `select count(*) from "NoteAttachment" a join "CompanyAnnouncement" c on c.id=a."companyAnnouncementId" where c."companyId"='${companyId}' and c.title='面談の日程';`,
+  );
+  log("お知らせに画像を付けて送れる", attachCount === "1");
+  const order = await admin.locator("[data-testid=sent-notice], [data-testid=note-single]").allInnerTexts();
+  log("メモとお知らせが1つの一覧に新しい順で並ぶ", order.length === 3 && order[0].includes("面談の日程") && order[1].includes("面談したい") && order[2].includes("個別のお知らせ"));
+  await admin.screenshot({ path: process.env.SHOT_DIR ? `${process.env.SHOT_DIR}/sent-notices.png` : "/tmp/sent-notices.png" });
+  await staff.goto("http://localhost:3000/staff/notices");
+  await staff.waitForTimeout(500);
+  log("スタッフのお知らせに届く", (await staff.locator("main").innerText()).includes("面談の日程"));
+  await admin.setViewportSize({ width: 1280, height: 720 });
+  await admin.goto("http://localhost:3000/company");
+  await admin.getByRole("button", { name: "お知らせ", exact: true }).click();
 
   // 削除
   // 削除は鉛筆（編集）のポップアップの中から

@@ -12,6 +12,8 @@ export type GroupableNote = {
   title: string | null;
   authorName: string;
   createdAt: string;
+  // 並べ替え用の日時（ISO）。お知らせなどと混ぜて並べるとき、同じ日の中でも書いた順に並ぶように
+  sortAt?: string;
 };
 
 type Item<N> = { kind: "group"; title: string; notes: N[] } | { kind: "single"; note: N };
@@ -66,8 +68,18 @@ export function NoteTitleInput({ value, onChange, titles }: { value: string; onC
   );
 }
 
+// メモ以外のもの（スタッフに送ったお知らせなど）を同じ一覧に日時順で混ぜるとき。date は並べ替え用の日時（ISO）
+export type ExtraListItem = { id: string; date: string; node: ReactNode };
+
+// メモにだけ付けるタグ（お知らせと混ぜて並べるとき、本人に見えないメモだと分かるように）
+function MemoTag() {
+  return <span className="shrink-0 rounded bg-muted/15 px-1.5 py-0.5 text-[10px] font-semibold text-muted">社内メモ</span>;
+}
+
 export function GroupedNoteList<N extends GroupableNote>({
   notes,
+  extraItems,
+  emptyText = "メモはまだありません。",
   renderBody,
   pending,
   onDelete,
@@ -75,6 +87,8 @@ export function GroupedNoteList<N extends GroupableNote>({
   onContinue,
 }: {
   notes: N[];
+  extraItems?: ExtraListItem[];
+  emptyText?: string;
   renderBody: (note: N) => ReactNode;
   pending: boolean;
   onDelete: (note: N) => void;
@@ -97,7 +111,15 @@ export function GroupedNoteList<N extends GroupableNote>({
   const [titleDraft, setTitleDraft] = useState("");
   const listId = useId();
   const titles = noteTitles(notes);
-  const items = groupNotes(notes);
+  // お知らせなどを混ぜるときは、メモに「社内メモ」のタグを付け、塊はいちばん新しいメモの日付の位置に並べる
+  const tagged = Boolean(extraItems);
+  type Row = { kind: "note"; item: Item<N>; date: string } | { kind: "extra"; extra: ExtraListItem; date: string };
+  const rows: Row[] = [
+    ...(extraItems ?? []).map((extra): Row => ({ kind: "extra", extra, date: extra.date })),
+    ...groupNotes(notes).map((item): Row => ({ kind: "note", item, date: item.kind === "single" ? (item.note.sortAt ?? item.note.createdAt) : (item.notes[0].sortAt ?? item.notes[0].createdAt) })),
+  ];
+  // 新しいものが上（並べ替えは安定なので、同じ日時ならそれぞれの中の順はそのまま）
+  rows.sort((a, b) => (a.date === b.date ? 0 : a.date < b.date ? 1 : -1));
 
   function toggle(title: string) {
     setOpened((prev) => {
@@ -189,9 +211,16 @@ export function GroupedNoteList<N extends GroupableNote>({
         ))}
       </datalist>
       <ul className="flex flex-col gap-2">
-        {items.map((it) =>
-          it.kind === "single" ? (
+        {rows.map((row) => {
+          if (row.kind === "extra") return <li key={`x:${row.extra.id}`}>{row.extra.node}</li>;
+          const it = row.item;
+          return it.kind === "single" ? (
             <li key={it.note.id} className="rounded-lg border border-border p-3 text-sm" data-testid="note-single">
+              {tagged ? (
+                <div className="mb-1">
+                  <MemoTag />
+                </div>
+              ) : null}
               {renderBody(it.note)}
               {footer(it.note)}
             </li>
@@ -203,7 +232,10 @@ export function GroupedNoteList<N extends GroupableNote>({
                 className="flex w-full items-center justify-between gap-3 px-3 py-2.5 text-left"
                 aria-expanded={opened.has(it.title)}
               >
-                <span className="min-w-0 truncate font-semibold text-primary">{it.title}</span>
+                <span className="flex min-w-0 items-center gap-1.5">
+                  {tagged ? <MemoTag /> : null}
+                  <span className="min-w-0 truncate font-semibold text-primary">{it.title}</span>
+                </span>
                 <span className="flex shrink-0 items-center gap-2">
                   <span className="rounded-full bg-primary/10 px-2 py-0.5 text-xs font-semibold text-primary">{it.notes.length}件</span>
                   <svg
@@ -253,9 +285,9 @@ export function GroupedNoteList<N extends GroupableNote>({
                 </>
               )}
             </li>
-          ),
-        )}
-        {notes.length === 0 ? <p className="py-6 text-center text-sm text-muted">メモはまだありません。</p> : null}
+          );
+        })}
+        {rows.length === 0 ? <p className="py-6 text-center text-sm text-muted">{emptyText}</p> : null}
       </ul>
     </>
   );
