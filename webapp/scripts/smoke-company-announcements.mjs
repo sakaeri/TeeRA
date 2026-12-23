@@ -310,6 +310,20 @@ try {
   await staff.goto("http://localhost:3000/staff/notices");
   await staff.waitForTimeout(500);
   log("スタッフのお知らせに届く", (await staff.locator("main").innerText()).includes("面談の日程"));
+  // スタッフ詳細から直す・削除する（ダッシュボードで直す・削除するのと同じ）
+  const mendan = noticeCards.filter({ hasText: "面談の日程" });
+  await mendan.getByRole("button", { name: "直す" }).click();
+  await admin.getByTestId("sent-notice-title").fill("面談の日程（変更）");
+  await admin.getByRole("button", { name: "保存する", exact: true }).click();
+  await noticeCards.filter({ hasText: "面談の日程（変更）" }).waitFor({ timeout: 15000 });
+  log(
+    "スタッフ詳細から直すと、お知らせが直り「編集済み」と出る",
+    noticeFor(realStaffId, "面談の日程（変更）") === "1" && (await noticeCards.filter({ hasText: "面談の日程（変更）" }).innerText()).includes("（編集済み）"),
+  );
+  await noticeCards.filter({ hasText: "面談の日程（変更）" }).getByRole("button", { name: "削除" }).click();
+  await admin.getByRole("button", { name: "削除する", exact: true }).click();
+  await noticeCards.filter({ hasText: "面談の日程（変更）" }).waitFor({ state: "detached", timeout: 15000 });
+  log("スタッフ詳細から削除すると、本人のお知らせからも消える", noticeFor(realStaffId, "面談の日程（変更）") === "0");
   await admin.setViewportSize({ width: 1280, height: 720 });
   await admin.goto("http://localhost:3000/company");
   await admin.getByRole("button", { name: "お知らせ", exact: true }).click();
