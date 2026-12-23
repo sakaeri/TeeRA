@@ -3133,7 +3133,7 @@ function SentNoticeCard({
   canEdit: boolean;
   onEdit: () => void;
 }) {
-  // 最初は閉じておき（タグ・タイトル・日付・既読だけ）、押すと内容と添付が開く。送った直後のものは開いて出す
+  // 最初は閉じておき（タグ・タイトル・日付・既読だけ）、行を押すと内容と添付が開く（ダッシュボードの「お知らせ」と同じく矢印は付けない）。送った直後のものは開いて出す
   const [open, setOpen] = useState(defaultOpen);
   return (
     <div className="rounded-lg border border-accent/60 bg-accent/5 text-sm" data-testid="sent-notice">
@@ -3153,9 +3153,6 @@ function SentNoticeCard({
           <span className={`rounded px-1.5 py-0.5 text-[10px] font-semibold ${notice.read ? "bg-muted/15 text-muted" : "bg-amber-50 text-amber-700"}`}>
             {notice.read ? "既読" : "未読"}
           </span>
-          <svg viewBox="0 0 20 20" aria-hidden="true" className={`h-4 w-4 text-muted transition-transform ${open ? "" : "-rotate-90"}`}>
-            <path d="M5 8l5 5 5-5" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
-          </svg>
         </span>
       </button>
       {canEdit ? (
