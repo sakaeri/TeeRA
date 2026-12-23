@@ -204,7 +204,7 @@ try {
   await admin.waitForTimeout(300);
   await openPaidLeave();
   body = await admin.textContent("body");
-  log("見送り後は保存した予定日が消え、入社日から計算した日が出る", body.includes("次回付与予定日: 2027-11-01（入社日から計算）"));
+  log("見送り後は保存した予定日が消え、入社日から計算した日が出る", body.includes("次回付与予定日: 2027-11-01") && !body.includes("入社日から計算"));
   await admin.getByRole("button", { name: /付与・使用履歴/ }).click();
   body = await admin.textContent("body");
   log("見送り履歴が記録される", /見送り/.test(body));
@@ -224,7 +224,15 @@ try {
   await admin.waitForTimeout(300);
   await openPaidLeave();
   const expectedGrant = psql(`select to_char((current_date + interval '10 days')::date, 'YYYY-MM-DD');`);
-  log("予定日を保存していない人は、入社日から計算した次回付与日が出る", (await admin.getByTestId("paid-leave-next-date").innerText()).includes(`${expectedGrant}（入社日から計算）`));
+  log("予定日を保存していない人は、入社日から計算した次回付与日が出る", (await admin.getByTestId("paid-leave-next-date").innerText()).trim() === `次回付与予定日: ${expectedGrant}`);
+  // スマホ幅でも「＋付与する」が1行のまま（次回付与予定日の行に押されて折り返さない）
+  await admin.setViewportSize({ width: 390, height: 844 });
+  await admin.getByTestId("paid-leave-next-date").scrollIntoViewIfNeeded();
+  await admin.waitForTimeout(300);
+  const grantBtnBox = await admin.getByRole("button", { name: "＋付与する" }).boundingBox();
+  log("スマホ幅でも「＋付与する」が1行で出る", grantBtnBox && grantBtnBox.height < 36);
+  await admin.screenshot({ path: process.env.SHOT_DIR ? `${process.env.SHOT_DIR}/paid-leave-card-mobile.png` : "/tmp/paid-leave-card-mobile.png" });
+  await admin.setViewportSize({ width: 1280, height: 720 });
   await admin.getByRole("button", { name: "＋付与する" }).click();
   const hint = await admin.getByTestId("paid-leave-statutory").innerText();
   log(
