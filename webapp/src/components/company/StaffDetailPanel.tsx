@@ -1399,7 +1399,6 @@ export function StaffDetailPanel({
                         defaultOpen={noticeIdsBeforeSend !== null && !noticeIdsBeforeSend.has(n.id)}
                         canEdit={data.canSendNotice && Boolean(n.announcementId)}
                         onEdit={() => setEditingNotice(n)}
-                        onDelete={() => setDeleteNoticeTarget(n)}
                       />
                     ),
                   }))}
@@ -1427,7 +1426,16 @@ export function StaffDetailPanel({
                   <SendNoticeModal staffUserId={userId} onClose={() => setShowNoticeForm(false)} onSent={refresh} />
                 ) : null}
                 {editingNotice ? (
-                  <SendNoticeModal staffUserId={userId} editing={editingNotice} onClose={() => setEditingNotice(null)} onSent={refresh} />
+                  <SendNoticeModal
+                    staffUserId={userId}
+                    editing={editingNotice}
+                    onClose={() => setEditingNotice(null)}
+                    onSent={refresh}
+                    onDelete={() => {
+                      setDeleteNoticeTarget(editingNotice);
+                      setEditingNotice(null);
+                    }}
+                  />
                 ) : null}
                 {deleteNoticeTarget ? (
                   <ConfirmDialog
@@ -3119,23 +3127,22 @@ function SentNoticeCard({
   defaultOpen,
   canEdit,
   onEdit,
-  onDelete,
 }: {
   notice: SentNotice;
   defaultOpen: boolean;
   canEdit: boolean;
   onEdit: () => void;
-  onDelete: () => void;
 }) {
   // 最初は閉じておき（タグ・タイトル・日付・既読だけ）、押すと内容と添付が開く。送った直後のものは開いて出す
   const [open, setOpen] = useState(defaultOpen);
   return (
     <div className="rounded-lg border border-accent/60 bg-accent/5 text-sm" data-testid="sent-notice">
+      <div className="flex items-center">
       <button
         type="button"
         onClick={() => setOpen(!open)}
         aria-expanded={open}
-        className="flex w-full items-center justify-between gap-2 px-3 py-2.5 text-left"
+        className={`flex min-w-0 flex-1 items-center justify-between gap-2 py-2.5 pl-3 text-left ${canEdit ? "pr-1" : "pr-3"}`}
       >
         <span className="flex min-w-0 items-center gap-1.5">
           <span className="shrink-0 rounded bg-accent/25 px-1.5 py-0.5 text-[10px] font-semibold text-foreground">お知らせ</span>
@@ -3151,25 +3158,27 @@ function SentNoticeCard({
           </svg>
         </span>
       </button>
+      {canEdit ? (
+        // ダッシュボードの「お知らせ」と同じ鉛筆。編集の画面の下から削除もできる
+        <button
+          type="button"
+          onClick={onEdit}
+          aria-label={`「${notice.title}」を編集`}
+          className="mr-1.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-muted hover:bg-background hover:text-primary"
+        >
+          <svg viewBox="0 0 20 20" fill="none" className="h-4 w-4" aria-hidden="true">
+            <path d="M13.5 3.5l3 3L7 16H4v-3l9.5-9.5z" stroke="currentColor" strokeWidth="1.6" strokeLinejoin="round" />
+          </svg>
+        </button>
+      ) : null}
+      </div>
       {open ? (
         <div className="border-t border-accent/40 px-3 py-2.5" data-testid="sent-notice-detail">
           {notice.body ? <p className="whitespace-pre-wrap wrap-anywhere">{notice.body}</p> : null}
           <NoteAttachmentList attachments={notice.attachments} />
-          <div className="mt-2 flex items-center justify-between gap-2 text-xs text-muted">
-            <span>
-              {notice.sentOn} 本人に送信{notice.edited ? "（編集済み）" : ""}
-            </span>
-            {canEdit ? (
-              <span className="flex items-center gap-3">
-                <button type="button" onClick={onEdit} className="text-primary hover:underline">
-                  直す
-                </button>
-                <button type="button" onClick={onDelete} className="hover:text-red-600">
-                  削除
-                </button>
-              </span>
-            ) : null}
-          </div>
+          <p className="mt-2 text-xs text-muted">
+            {notice.sentOn} 本人に送信{notice.edited ? "（編集済み）" : ""}
+          </p>
         </div>
       ) : null}
     </div>
@@ -3178,17 +3187,19 @@ function SentNoticeCard({
 
 // 「＋お知らせを送る」：この人だけにお知らせを送る。ダッシュボードで宛先を「個別に選ぶ」にして送るお知らせと同じ
 // （スタッフのお知らせに届き、プッシュ通知も届く）。画像・PDFも付けられる
-// editing を渡すと「直す」画面になる（ダッシュボードで直すのと同じ。スタッフのお知らせにも反映され「編集済み」と出る）
+// editing を渡すと編集の画面になる（ダッシュボードの鉛筆と同じ。スタッフのお知らせにも反映され「編集済み」と出る。下から削除もできる）
 function SendNoticeModal({
   staffUserId,
   editing,
   onClose,
   onSent,
+  onDelete,
 }: {
   staffUserId: string;
   editing?: SentNotice;
   onClose: () => void;
   onSent: () => Promise<void> | void;
+  onDelete?: () => void;
 }) {
   const [title, setTitle] = useState(editing?.title ?? "");
   const [body, setBody] = useState(editing?.body ?? "");
@@ -3218,7 +3229,7 @@ function SendNoticeModal({
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/30 p-4" onClick={onClose}>
       <div className="max-h-popup w-full max-w-sm overflow-y-auto rounded-2xl bg-white p-5 shadow-lg" onClick={(e) => e.stopPropagation()}>
         <div className="mb-3 flex items-center justify-between">
-          <h3 className="font-serif-jp text-lg font-bold text-primary">{editing ? "お知らせを直す" : "この人にお知らせを送る"}</h3>
+          <h3 className="font-serif-jp text-lg font-bold text-primary">{editing ? "お知らせを編集" : "この人にお知らせを送る"}</h3>
           <button type="button" onClick={onClose} aria-label="閉じる" className="text-muted">
             ✕
           </button>
@@ -3261,6 +3272,11 @@ function SendNoticeModal({
           >
             {editing ? "保存する" : "送る"}
           </button>
+          {editing && onDelete ? (
+            <button type="button" disabled={pending} onClick={onDelete} className="mt-1 w-full text-center text-sm text-red-600 disabled:opacity-60">
+              このお知らせを削除する
+            </button>
+          ) : null}
         </div>
       </div>
     </div>

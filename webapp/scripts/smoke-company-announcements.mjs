@@ -296,7 +296,7 @@ try {
     (await noticeCards.filter({ hasText: "面談の日程" }).getByTestId("sent-notice-detail").count()) === 1 &&
       (await noticeCards.filter({ hasText: "個別のお知らせ" }).getByTestId("sent-notice-detail").count()) === 0,
   );
-  await noticeCards.filter({ hasText: "面談の日程" }).getByRole("button").first().click();
+  await noticeCards.filter({ hasText: "面談の日程" }).getByRole("button", { name: "面談の日程" }).first().click();
   log("お知らせは押すと畳める", (await noticeCards.filter({ hasText: "面談の日程" }).getByTestId("sent-notice-detail").count()) === 0);
   const attachCount = psql(
     `select count(*) from "NoteAttachment" a join "CompanyAnnouncement" c on c.id=a."companyAnnouncementId" where c."companyId"='${companyId}' and c.title='面談の日程';`,
@@ -304,7 +304,7 @@ try {
   log("お知らせに画像を付けて送れる", attachCount === "1");
   const order = await admin.locator("[data-testid=sent-notice], [data-testid=note-single]").allInnerTexts();
   log("メモとお知らせが1つの一覧に新しい順で並ぶ", order.length === 3 && order[0].includes("面談の日程") && order[1].includes("面談したい") && order[2].includes("個別のお知らせ"));
-  await noticeCards.filter({ hasText: "面談の日程" }).getByRole("button").first().click();
+  await noticeCards.filter({ hasText: "面談の日程" }).getByRole("button", { name: "面談の日程" }).first().click();
   await admin.waitForTimeout(300);
   await admin.screenshot({ path: process.env.SHOT_DIR ? `${process.env.SHOT_DIR}/sent-notices.png` : "/tmp/sent-notices.png" });
   await staff.goto("http://localhost:3000/staff/notices");
@@ -312,7 +312,9 @@ try {
   log("スタッフのお知らせに届く", (await staff.locator("main").innerText()).includes("面談の日程"));
   // スタッフ詳細から直す・削除する（ダッシュボードで直す・削除するのと同じ）
   const mendan = noticeCards.filter({ hasText: "面談の日程" });
-  await mendan.getByRole("button", { name: "直す" }).click();
+  await mendan.getByRole("button", { name: "「面談の日程」を編集" }).click();
+  await admin.waitForTimeout(300);
+  await admin.screenshot({ path: process.env.SHOT_DIR ? `${process.env.SHOT_DIR}/sent-notice-edit.png` : "/tmp/sent-notice-edit.png" });
   await admin.getByTestId("sent-notice-title").fill("面談の日程（変更）");
   await admin.getByRole("button", { name: "保存する", exact: true }).click();
   await noticeCards.filter({ hasText: "面談の日程（変更）" }).waitFor({ timeout: 15000 });
@@ -320,7 +322,8 @@ try {
     "スタッフ詳細から直すと、お知らせが直り「編集済み」と出る",
     noticeFor(realStaffId, "面談の日程（変更）") === "1" && (await noticeCards.filter({ hasText: "面談の日程（変更）" }).innerText()).includes("（編集済み）"),
   );
-  await noticeCards.filter({ hasText: "面談の日程（変更）" }).getByRole("button", { name: "削除" }).click();
+  await noticeCards.filter({ hasText: "面談の日程（変更）" }).getByRole("button", { name: "「面談の日程（変更）」を編集" }).click();
+  await admin.getByRole("button", { name: "このお知らせを削除する" }).click();
   await admin.getByRole("button", { name: "削除する", exact: true }).click();
   await noticeCards.filter({ hasText: "面談の日程（変更）" }).waitFor({ state: "detached", timeout: 15000 });
   log("スタッフ詳細から削除すると、本人のお知らせからも消える", noticeFor(realStaffId, "面談の日程（変更）") === "0");
