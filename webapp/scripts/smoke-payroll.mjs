@@ -154,6 +154,38 @@ try {
     await admin.locator("section", { hasText: "勤務内訳" }).getByRole("button", { name: "＋追加", exact: true }).isVisible(),
   );
 
+  // 勤務内訳の行・控除は、数量を空欄のまま追加できる（空欄は数量1・金額のみ）
+  await admin.locator("section", { hasText: "勤務内訳" }).getByRole("button", { name: "＋追加", exact: true }).click();
+  const addLineModal = admin.locator("div.fixed.inset-0", { hasText: "勤務内訳に行を追加" });
+  await addLineModal.getByLabel("内容").fill("年末調整還付金");
+  await addLineModal.getByTestId("add-line-quantity").fill("");
+  await addLineModal.getByLabel("単価").fill("33424");
+  log("勤務内訳：数量が空欄でも「追加する」が押せる", await addLineModal.getByRole("button", { name: "追加する" }).isEnabled());
+  await admin.screenshot({ path: process.env.SHOT_DIR ? `${process.env.SHOT_DIR}/add-line-no-qty.png` : "/tmp/add-line-no-qty.png" });
+  await addLineModal.getByRole("button", { name: "追加する" }).click();
+  await addLineModal.waitFor({ state: "detached" });
+  await admin.waitForTimeout(500);
+  log(
+    "勤務内訳：数量空欄の行は数量1・単価そのままの金額で入る",
+    psql(`select hours || '/' || rate || '/' || amount from "SalarySlipLine" where description='年末調整還付金' order by id desc limit 1;`) === "1/33424/33424",
+  );
+  const deductionSection = admin.locator("section", { has: admin.getByRole("heading", { name: "控除", exact: true }) });
+  await deductionSection.getByRole("button", { name: "＋追加" }).click();
+  const addDeductionModal = admin.locator("div.fixed.inset-0", { hasText: "控除項目を追加" });
+  await addDeductionModal.getByLabel("項目名").fill("寮費");
+  await addDeductionModal.getByTestId("add-deduction-quantity").fill("");
+  await addDeductionModal.getByLabel("単価").fill("15000");
+  log("控除：数量が空欄でも「追加する」が押せる", await addDeductionModal.getByRole("button", { name: "追加する" }).isEnabled());
+  await addDeductionModal.getByRole("button", { name: "追加する" }).click();
+  await addDeductionModal.waitFor({ state: "detached" });
+  await admin.waitForTimeout(800);
+  const dormDeduction = psql(
+    `select d from "SalarySlip" s, jsonb_array_elements(s.deductions::jsonb) d where d->>'label'='寮費' limit 1;`,
+  );
+  log("控除：数量空欄なら金額だけの項目として入る（数量×単価の形にしない）", dormDeduction.includes('"amount": 15000') && !dormDeduction.includes("quantity"));
+  await admin.reload();
+  await expandSalaryGroups(admin, { timeout: 5000 });
+
   // 有給休暇: 年間付与日数の編集欄は廃止され、残日数・次回付与予定日の
   // 読み取り専用表示（スタッフ詳細で管理）に変わった
   const paidLeaveSection = admin.locator("section", { hasText: "有給休暇" });

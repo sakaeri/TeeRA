@@ -638,7 +638,8 @@ function AddLineModal({
   const [desc, setDesc] = useState("");
   const [hours, setHours] = useState("");
   const [rate, setRate] = useState("");
-  const canSubmit = desc && hours && rate;
+  // 数量は空欄でもよい（年末調整還付金など金額が決まっている行）。空欄は数量1として扱い、PDFには金額だけ載る
+  const canSubmit = desc && rate;
 
   return (
     <div className="fixed inset-0 z-40 flex items-center justify-center bg-black/30 p-4" onClick={onClose}>
@@ -672,7 +673,9 @@ function AddLineModal({
             <input
               type="number"
               value={hours}
+              placeholder="空欄なら金額のみ"
               onChange={(e) => setHours(e.target.value)}
+              data-testid="add-line-quantity"
               className="rounded-lg border border-border px-2 py-1.5 text-sm"
             />
           </label>
@@ -697,7 +700,7 @@ function AddLineModal({
           <button
             type="button"
             disabled={!canSubmit}
-            onClick={() => onSubmit(desc, Number(hours), Number(rate))}
+            onClick={() => onSubmit(desc, hours ? Number(hours) : 1, Number(rate))}
             className="flex-1 rounded-lg bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground disabled:opacity-60"
           >
             追加する
@@ -1109,7 +1112,9 @@ function DeductionsSection({
           onSubmit={(label, quantity, unitPrice) => {
             save([
               ...deductions,
-              { id: `custom-${Date.now()}`, label, amount: Math.round(quantity * unitPrice), quantity, unitPrice },
+              quantity === null
+                ? { id: `custom-${Date.now()}`, label, amount: Math.round(unitPrice) }
+                : { id: `custom-${Date.now()}`, label, amount: Math.round(quantity * unitPrice), quantity, unitPrice },
             ]);
             setShowAddModal(false);
           }}
@@ -1201,12 +1206,13 @@ function AddDeductionModal({
 }: {
   presets?: ItemPreset[];
   onClose: () => void;
-  onSubmit: (label: string, quantity: number, unitPrice: number) => void;
+  onSubmit: (label: string, quantity: number | null, unitPrice: number) => void;
 }) {
   const [label, setLabel] = useState("");
   const [quantity, setQuantity] = useState("1");
   const [unitPrice, setUnitPrice] = useState("");
-  const canSubmit = label && quantity && unitPrice;
+  // 数量は空欄でもよい。空欄なら単価をそのまま金額にする（数量×単価の形にはしない）
+  const canSubmit = label && unitPrice;
 
   return (
     <div className="fixed inset-0 z-40 flex items-center justify-center bg-black/30 p-4" onClick={onClose}>
@@ -1239,7 +1245,9 @@ function AddDeductionModal({
             <input
               type="number"
               value={quantity}
+              placeholder="空欄なら金額のみ"
               onChange={(e) => setQuantity(e.target.value)}
+              data-testid="add-deduction-quantity"
               className="rounded-lg border border-border px-2 py-1.5 text-sm"
             />
           </label>
@@ -1264,7 +1272,7 @@ function AddDeductionModal({
           <button
             type="button"
             disabled={!canSubmit}
-            onClick={() => onSubmit(label, Number(quantity), Number(unitPrice))}
+            onClick={() => onSubmit(label, quantity ? Number(quantity) : null, Number(unitPrice))}
             className="flex-1 rounded-lg bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground disabled:opacity-60"
           >
             追加する

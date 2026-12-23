@@ -635,7 +635,8 @@ function AddInvoiceLineModal({
   const [taxRatePercent, setTaxRatePercent] = useState("10");
   // スタッフ名は必須にしない — まとめて業務内容×単価×数量で計上する行
   // （特定のスタッフに紐付かない明細）もあるため。
-  const canSubmit = desc && hours && rate;
+  // 数量も空欄でよい（金額が決まっている行）。空欄は数量1として扱い、単位なしならPDFには金額だけ載る
+  const canSubmit = desc && rate;
 
   return (
     <div className="fixed inset-0 z-40 flex items-center justify-center bg-black/30 p-4" onClick={onClose}>
@@ -671,6 +672,7 @@ function AddInvoiceLineModal({
               <input
                 type="number"
                 value={hours}
+                placeholder="空欄なら1"
                 onChange={(e) => setHours(e.target.value)}
                 className="rounded-lg border border-border px-2 py-1.5 text-sm"
               />
@@ -724,7 +726,7 @@ function AddInvoiceLineModal({
             type="button"
             disabled={!canSubmit}
             onClick={() =>
-              onSubmit({ staffName, description: desc, hours: Number(hours), unit: unit || null, rate: Number(rate), taxRatePercent: Number(taxRatePercent) })
+              onSubmit({ staffName, description: desc, hours: hours ? Number(hours) : 1, unit: unit || null, rate: Number(rate), taxRatePercent: Number(taxRatePercent) })
             }
             className="flex-1 rounded-lg bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground disabled:opacity-60"
           >
