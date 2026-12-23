@@ -291,12 +291,21 @@ try {
     "スタッフ詳細から送ると、その人だけに届いて一覧に未読で出る",
     noticeFor(realStaffId, "面談の日程") === "1" && noticeFor(otherStaff, "面談の日程") === "0" && cardsText.some((t) => t.includes("面談の日程") && t.includes("未読")),
   );
+  log(
+    "送った直後のお知らせは開いて出て、前からあるお知らせは閉じている",
+    (await noticeCards.filter({ hasText: "面談の日程" }).getByTestId("sent-notice-detail").count()) === 1 &&
+      (await noticeCards.filter({ hasText: "個別のお知らせ" }).getByTestId("sent-notice-detail").count()) === 0,
+  );
+  await noticeCards.filter({ hasText: "面談の日程" }).getByRole("button").first().click();
+  log("お知らせは押すと畳める", (await noticeCards.filter({ hasText: "面談の日程" }).getByTestId("sent-notice-detail").count()) === 0);
   const attachCount = psql(
     `select count(*) from "NoteAttachment" a join "CompanyAnnouncement" c on c.id=a."companyAnnouncementId" where c."companyId"='${companyId}' and c.title='面談の日程';`,
   );
   log("お知らせに画像を付けて送れる", attachCount === "1");
   const order = await admin.locator("[data-testid=sent-notice], [data-testid=note-single]").allInnerTexts();
   log("メモとお知らせが1つの一覧に新しい順で並ぶ", order.length === 3 && order[0].includes("面談の日程") && order[1].includes("面談したい") && order[2].includes("個別のお知らせ"));
+  await noticeCards.filter({ hasText: "面談の日程" }).getByRole("button").first().click();
+  await admin.waitForTimeout(300);
   await admin.screenshot({ path: process.env.SHOT_DIR ? `${process.env.SHOT_DIR}/sent-notices.png` : "/tmp/sent-notices.png" });
   await staff.goto("http://localhost:3000/staff/notices");
   await staff.waitForTimeout(500);
