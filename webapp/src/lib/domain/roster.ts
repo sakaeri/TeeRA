@@ -376,6 +376,13 @@ export async function getStaffMonthDetail(params: {
     .filter((id): id is string => id !== null);
 
   const staffNotes = await listStaffNotes(membership.id);
+  // この人あてに個別に送ったお知らせ（ダッシュボードで「個別に選ぶ」で送ったものも含む）。全員・チームあては長くなるので出さない
+  const sentNotices = await prisma.staffNotice.findMany({
+    where: { companyId: params.companyId, staffUserId: params.userId, companyAnnouncement: { audience: "INDIVIDUAL" } },
+    select: { id: true, readAt: true, createdAt: true, companyAnnouncement: { select: { title: true, body: true } } },
+    orderBy: { createdAt: "desc" },
+    take: 50,
+  });
 
   // スタッフ詳細の「計算する」ボタン用 — その月の給与明細が既に作成されて
   // いれば（下書きでも）差引支給額を表示し、まだ無ければnull（未計算）の
@@ -413,6 +420,13 @@ export async function getStaffMonthDetail(params: {
       authorName: n.author.name,
       createdAt: n.createdAt.toISOString().slice(0, 10),
       attachments: n.attachments.map(noteAttachmentView),
+    })),
+    sentNotices: sentNotices.map((n) => ({
+      id: n.id,
+      title: n.companyAnnouncement?.title ?? "",
+      body: n.companyAnnouncement?.body ?? "",
+      sentOn: n.createdAt.toISOString().slice(0, 10),
+      read: Boolean(n.readAt),
     })),
     teams: teamMemberships.map((tm) => ({ teamId: tm.teamId, teamName: tm.team.name, role: tm.role })),
     monthlyHours: Math.round(hours * 10) / 10,

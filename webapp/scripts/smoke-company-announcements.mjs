@@ -226,6 +226,35 @@ try {
   home = await staff.locator("main").innerText();
   log("未読が無いとホームのお知らせ欄は出ない", !home.includes("お知らせ（未読"));
 
+  // スタッフ詳細の「社内メモ」タブの下に、本人に送ったお知らせが並び、そこから送れる
+  await admin.setViewportSize({ width: 390, height: 844 });
+  await admin.goto(`http://localhost:3000/company/roster?staff=${realStaffId}`);
+  await admin.getByRole("button", { name: "社内メモ" }).click();
+  const sentBox = admin.getByTestId("sent-notices");
+  await sentBox.waitFor({ timeout: 15000 });
+  let sentText = await sentBox.innerText();
+  log(
+    "スタッフ詳細に、個別に送ったお知らせが既読付きで出る（全員・チームあては出ない）",
+    sentText.includes("個別のお知らせ") && sentText.includes("既読") && !sentText.includes("全員へのお知らせ") && !sentText.includes("チームAだけ"),
+  );
+  await sentBox.getByRole("button", { name: "＋お知らせを送る" }).click();
+  await admin.getByTestId("sent-notice-title").fill("面談の日程");
+  await admin.getByTestId("sent-notice-body").fill("来週どこかで15分ください");
+  await admin.screenshot({ path: process.env.SHOT_DIR ? `${process.env.SHOT_DIR}/sent-notice-form.png` : "/tmp/sent-notice-form.png" });
+  await admin.getByRole("button", { name: "送る", exact: true }).click();
+  await sentBox.getByText("面談の日程").waitFor({ timeout: 15000 });
+  sentText = await sentBox.innerText();
+  log("スタッフ詳細から送ると、その人だけに届いて一覧に未読で出る", noticeFor(realStaffId, "面談の日程") === "1" && noticeFor(otherStaff, "面談の日程") === "0" && sentText.includes("未読"));
+  await sentBox.getByRole("button", { name: /面談の日程/ }).click();
+  log("押すと内容が開く", (await sentBox.innerText()).includes("来週どこかで15分ください"));
+  await admin.screenshot({ path: process.env.SHOT_DIR ? `${process.env.SHOT_DIR}/sent-notices.png` : "/tmp/sent-notices.png" });
+  await staff.goto("http://localhost:3000/staff/notices");
+  await staff.waitForTimeout(500);
+  log("スタッフのお知らせに届く", (await staff.locator("main").innerText()).includes("面談の日程"));
+  await admin.setViewportSize({ width: 1280, height: 720 });
+  await admin.goto("http://localhost:3000/company");
+  await admin.getByRole("button", { name: "お知らせ", exact: true }).click();
+
   // 削除
   // 削除は鉛筆（編集）のポップアップの中から
   log("一覧に削除ボタンは出さない", (await admin.locator("#announcements li").getByRole("button", { name: "削除", exact: true }).count()) === 0);
