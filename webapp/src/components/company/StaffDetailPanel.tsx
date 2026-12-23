@@ -1129,19 +1129,17 @@ export function StaffDetailPanel({
                     </div>
                   )}
 
-                  <div className="mt-3 flex items-center justify-between">
-                    <div>
+                  <div className="mt-3 flex items-center justify-between gap-3">
+                    <div className="min-w-0">
                       <p className="text-sm">残日数: {data.paidLeave.balance}日</p>
                       <p className="text-xs text-muted" data-testid="paid-leave-next-date">
-                        次回付与予定日:{" "}
-                        {data.paidLeave.nextGrantDate ??
-                          (data.paidLeave.suggestion ? `${data.paidLeave.suggestion.grantDate}（入社日から計算）` : "未設定")}
+                        次回付与予定日: {data.paidLeave.nextGrantDate ?? data.paidLeave.suggestion?.grantDate ?? "未設定"}
                       </p>
                     </div>
                     <button
                       type="button"
                       onClick={() => openGrantForm(data.paidLeave)}
-                      className="rounded-lg bg-primary px-3 py-1.5 text-xs font-semibold text-primary-foreground"
+                      className="shrink-0 whitespace-nowrap rounded-lg bg-primary px-3 py-1.5 text-xs font-semibold text-primary-foreground"
                     >
                       ＋付与する
                     </button>
