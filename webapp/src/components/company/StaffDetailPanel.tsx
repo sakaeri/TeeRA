@@ -303,6 +303,8 @@ export function StaffDetailPanel({
   const [loadError, setLoadError] = useState(false);
   const [showNoteForm, setShowNoteForm] = useState(false);
   const [showNoticeForm, setShowNoticeForm] = useState(false);
+  // お知らせを送る直前にあったお知らせ。送った直後の（ここに無い）お知らせだけ開いて出す
+  const [noticeIdsBeforeSend, setNoticeIdsBeforeSend] = useState<Set<string> | null>(null);
   const [newNoteContent, setNewNoteContent] = useState("");
   const [newNoteTitle, setNewNoteTitle] = useState("");
   const [newNoteAttachments, setNewNoteAttachments] = useState<NoteAttachmentInput[]>([]);
@@ -1353,7 +1355,10 @@ export function StaffDetailPanel({
                   {data.canSendNotice && !data.isProxy ? (
                     <button
                       type="button"
-                      onClick={() => setShowNoticeForm(true)}
+                      onClick={() => {
+                        setNoticeIdsBeforeSend(new Set(data.sentNotices.map((n) => n.id)));
+                        setShowNoticeForm(true);
+                      }}
                       className="shrink-0 whitespace-nowrap rounded-lg border border-primary bg-white px-3 py-1.5 text-xs font-semibold text-primary"
                     >
                       ＋お知らせを送る
@@ -1372,7 +1377,7 @@ export function StaffDetailPanel({
                 </div>
                 <GroupedNoteList
                   notes={data.staffNotes}
-                  extraItems={data.sentNotices.map((n) => ({ id: n.id, date: n.sentAt, node: <SentNoticeCard notice={n} /> }))}
+                  extraItems={data.sentNotices.map((n) => ({ id: n.id, date: n.sentAt, node: <SentNoticeCard notice={n} defaultOpen={noticeIdsBeforeSend !== null && !noticeIdsBeforeSend.has(n.id)} /> }))}
                   emptyText="メモ・お知らせはまだありません。"
                   pending={pending}
                   renderBody={(n) => (
@@ -3059,19 +3064,38 @@ function PaidLeaveGrantTable() {
 
 // 「社内メモ」タブの一覧に、メモと混ぜて並べる「本人に送ったお知らせ」。メモ（本人には見えない）と見分けられるよう、
 // 色付きの「お知らせ」のタグと枠の色を付け、既読・未読も出す
-function SentNoticeCard({ notice }: { notice: SentNotice }) {
+function SentNoticeCard({ notice, defaultOpen }: { notice: SentNotice; defaultOpen: boolean }) {
+  // 最初は閉じておき（タグ・タイトル・日付・既読だけ）、押すと内容と添付が開く。送った直後のものは開いて出す
+  const [open, setOpen] = useState(defaultOpen);
   return (
-    <div className="rounded-lg border border-accent/60 bg-accent/5 p-3 text-sm" data-testid="sent-notice">
-      <div className="mb-1 flex items-center justify-between gap-2">
-        <span className="rounded bg-accent/25 px-1.5 py-0.5 text-[10px] font-semibold text-foreground">お知らせ</span>
-        <span className={`rounded px-1.5 py-0.5 text-[10px] font-semibold ${notice.read ? "bg-muted/15 text-muted" : "bg-amber-50 text-amber-700"}`}>
-          {notice.read ? "既読" : "未読"}
+    <div className="rounded-lg border border-accent/60 bg-accent/5 text-sm" data-testid="sent-notice">
+      <button
+        type="button"
+        onClick={() => setOpen(!open)}
+        aria-expanded={open}
+        className="flex w-full items-center justify-between gap-2 px-3 py-2.5 text-left"
+      >
+        <span className="flex min-w-0 items-center gap-1.5">
+          <span className="shrink-0 rounded bg-accent/25 px-1.5 py-0.5 text-[10px] font-semibold text-foreground">お知らせ</span>
+          <span className="min-w-0 truncate font-semibold">{notice.title}</span>
         </span>
-      </div>
-      <p className="font-semibold wrap-anywhere">{notice.title}</p>
-      {notice.body ? <p className="mt-0.5 whitespace-pre-wrap wrap-anywhere">{notice.body}</p> : null}
-      <NoteAttachmentList attachments={notice.attachments} />
-      <p className="mt-2 text-xs text-muted">{notice.sentOn} 本人に送信</p>
+        <span className="flex shrink-0 items-center gap-2">
+          <span className="text-[11px] text-muted">{notice.sentOn.slice(5).replace("-", "/")}</span>
+          <span className={`rounded px-1.5 py-0.5 text-[10px] font-semibold ${notice.read ? "bg-muted/15 text-muted" : "bg-amber-50 text-amber-700"}`}>
+            {notice.read ? "既読" : "未読"}
+          </span>
+          <svg viewBox="0 0 20 20" aria-hidden="true" className={`h-4 w-4 text-muted transition-transform ${open ? "" : "-rotate-90"}`}>
+            <path d="M5 8l5 5 5-5" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
+          </svg>
+        </span>
+      </button>
+      {open ? (
+        <div className="border-t border-accent/40 px-3 py-2.5" data-testid="sent-notice-detail">
+          {notice.body ? <p className="whitespace-pre-wrap wrap-anywhere">{notice.body}</p> : null}
+          <NoteAttachmentList attachments={notice.attachments} />
+          <p className="mt-2 text-xs text-muted">{notice.sentOn} 本人に送信</p>
+        </div>
+      ) : null}
     </div>
   );
 }
