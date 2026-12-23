@@ -379,7 +379,7 @@ export async function getStaffMonthDetail(params: {
   // この人あてに個別に送ったお知らせ（ダッシュボードで「個別に選ぶ」で送ったものも含む）。全員・チームあては長くなるので出さない
   const sentNotices = await prisma.staffNotice.findMany({
     where: { companyId: params.companyId, staffUserId: params.userId, companyAnnouncement: { audience: "INDIVIDUAL" } },
-    select: { id: true, readAt: true, createdAt: true, companyAnnouncement: { select: { title: true, body: true } } },
+    select: { id: true, readAt: true, createdAt: true, companyAnnouncement: { select: { title: true, body: true, attachments: true } } },
     orderBy: { createdAt: "desc" },
     take: 50,
   });
@@ -419,6 +419,7 @@ export async function getStaffMonthDetail(params: {
       content: n.content,
       authorName: n.author.name,
       createdAt: n.createdAt.toISOString().slice(0, 10),
+      sortAt: n.createdAt.toISOString(),
       attachments: n.attachments.map(noteAttachmentView),
     })),
     sentNotices: sentNotices.map((n) => ({
@@ -426,7 +427,9 @@ export async function getStaffMonthDetail(params: {
       title: n.companyAnnouncement?.title ?? "",
       body: n.companyAnnouncement?.body ?? "",
       sentOn: n.createdAt.toISOString().slice(0, 10),
+      sentAt: n.createdAt.toISOString(),
       read: Boolean(n.readAt),
+      attachments: (n.companyAnnouncement?.attachments ?? []).map(noteAttachmentView),
     })),
     teams: teamMemberships.map((tm) => ({ teamId: tm.teamId, teamName: tm.team.name, role: tm.role })),
     monthlyHours: Math.round(hours * 10) / 10,
