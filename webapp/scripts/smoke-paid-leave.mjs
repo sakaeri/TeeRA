@@ -228,13 +228,18 @@ try {
   await admin.getByRole("button", { name: "＋付与する" }).click();
   const hint = await admin.getByTestId("paid-leave-statutory").innerText();
   log(
-    "付与ダイアログに法定の目安（勤続1年6か月・勤務日数）が出る",
-    hint.includes("法定の目安：8日") && hint.includes("勤続1年6か月") && hint.includes(`勤務 ${workedDays}日`) && !hint.includes("記録がある期間だけ"),
+    "付与ダイアログには法定の目安と「勤続1年6か月・週4日」だけが出る（勤務日数などは出さない）",
+    hint.includes("法定の目安：8日") && hint.includes("勤続1年6か月・週4日") && !hint.includes("勤務") && !hint.includes("記録がある期間だけ"),
   );
   // 「i」に週4日以下の付与日数の表が全部出る
   await admin.setViewportSize({ width: 390, height: 844 });
   await admin.getByTestId("paid-leave-statutory").getByRole("button", { name: "説明を見る" }).click();
   const table = admin.getByTestId("paid-leave-proportional-table");
+  const detail = await admin.getByTestId("paid-leave-statutory-detail").innerText();
+  log(
+    "「i」の中に、この人の勤務日数と段（週4日）が出る",
+    detail.includes(`勤務 ${workedDays}日`) && detail.includes("週4日の段") && !detail.includes("1年にすると") && !detail.includes("記録がある期間だけ"),
+  );
   log(
     "「i」に週4日以下の付与日数の表（勤続7段×週4〜1日）が出て、スマホでもはみ出さない",
     (await table.locator("tbody tr").count()) === 7 &&

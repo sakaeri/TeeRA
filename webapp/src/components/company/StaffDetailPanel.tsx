@@ -2904,18 +2904,42 @@ function AllowedRequestDesireSetting({ membershipId, initial }: { membershipId: 
 
 // 「有給休暇を付与」の法定の目安（勤続年数と、記録にある勤務日数から）
 function PaidLeaveStatutoryHint({ s }: { s: PaidLeaveSuggestionView }) {
-  const basisText =
+  // 画面にはどの段か（週○日）だけ出し、日数の計算などの細かいことは「i」の中に書く
+  const band =
     s.basis === "NORMAL"
-      ? "週5日以上（または週30時間以上）"
-      : s.basis === "PROPORTIONAL"
-        ? `年${s.annualDays}日ぶんの勤務（週4日以下）`
-        : `年${s.annualDays}日ぶんの勤務（法定では付与の対象外）`;
+      ? s.annualDays >= 217
+        ? "週5日以上"
+        : "週30時間以上"
+      : s.annualDays >= 169
+        ? "週4日"
+        : s.annualDays >= 121
+          ? "週3日"
+          : s.annualDays >= 73
+            ? "週2日"
+            : s.annualDays >= 48
+              ? "週1日"
+              : "週1日未満（法定では付与の対象外）";
   return (
     <div className="rounded-lg border border-border px-3 py-2 text-xs" data-testid="paid-leave-statutory">
       <div className="flex items-center gap-1.5">
         <span className="font-semibold text-foreground">法定の目安：{s.days}日</span>
         <InfoPopupButton title="法定の目安">
-          <p>労働基準法で決まっている付与日数を、勤続年数と、TeeRAにある勤務の記録から出しています。</p>
+          <div className="rounded-lg bg-muted/10 px-3 py-2" data-testid="paid-leave-statutory-detail">
+            <p className="font-semibold text-foreground">この人の計算</p>
+            <p className="mt-1">
+              {s.periodLabel}の勤務 {s.workDays}日
+            </p>
+            {s.annualDays !== s.workDays ? (
+              <p>
+                最初の付与は6か月の日数で見るため、1年にすると約{s.annualDays}日 → {band}の段
+              </p>
+            ) : (
+              <p>→ {band}の段</p>
+            )}
+            {s.basis === "NORMAL" && s.annualDays < 217 ? <p>（週平均 {s.weeklyHours}時間）</p> : null}
+            {s.partialRecord ? <p className="mt-1">TeeRAに記録がある期間だけで計算しています。</p> : null}
+          </div>
+          <p className="mt-3">労働基準法で決まっている付与日数を、勤続年数と、TeeRAにある勤務の記録から出しています。</p>
           <p className="mt-2">
             週5日以上（年217日以上）または週30時間以上働く人は、6か月で10日、1年6か月で11日、2年6か月で12日、3年6か月で14日、4年6か月で16日、5年6か月で18日、6年6か月以上で20日です。
           </p>
@@ -2925,11 +2949,7 @@ function PaidLeaveStatutoryHint({ s }: { s: PaidLeaveSuggestionView }) {
         </InfoPopupButton>
       </div>
       <p className="mt-1 text-muted">
-        {s.service}・{basisText}
-      </p>
-      <p className="text-muted">
-        {s.periodLabel}の勤務 {s.workDays}日
-        {s.partialRecord ? "（記録がある期間だけで計算しています）" : ""}
+        勤続{s.service.replace(/^勤続/, "")}・{band}
       </p>
     </div>
   );
