@@ -22,6 +22,8 @@ import {
   setStaffNoteTitleAction,
   deleteStaffNoteAction,
   createCompanyAnnouncementAction,
+  updateCompanyAnnouncementAction,
+  deleteCompanyAnnouncementAction,
   inviteProxyUpgradeAction,
   updateStaffIdDocumentAction,
   updateStaffBankInfoAction,
@@ -123,7 +125,19 @@ type StaffNote = {
   attachments: NoteAttachmentView[];
 };
 
-type SentNotice = { id: string; title: string; body: string; sentOn: string; sentAt: string; read: boolean; attachments: NoteAttachmentView[] };
+type SentNotice = {
+  id: string;
+  title: string;
+  body: string;
+  sentOn: string;
+  sentAt: string;
+  read: boolean;
+  attachments: NoteAttachmentView[];
+  announcementId: string | null;
+  attachmentInputs: NoteAttachmentInput[];
+  recipientCount: number;
+  edited: boolean;
+};
 
 type StaffMonthDetail = {
   membershipId: string;
@@ -305,6 +319,8 @@ export function StaffDetailPanel({
   const [showNoticeForm, setShowNoticeForm] = useState(false);
   // お知らせを送る直前にあったお知らせ。送った直後の（ここに無い）お知らせだけ開いて出す
   const [noticeIdsBeforeSend, setNoticeIdsBeforeSend] = useState<Set<string> | null>(null);
+  const [editingNotice, setEditingNotice] = useState<SentNotice | null>(null);
+  const [deleteNoticeTarget, setDeleteNoticeTarget] = useState<SentNotice | null>(null);
   const [newNoteContent, setNewNoteContent] = useState("");
   const [newNoteTitle, setNewNoteTitle] = useState("");
   const [newNoteAttachments, setNewNoteAttachments] = useState<NoteAttachmentInput[]>([]);
@@ -1377,7 +1393,15 @@ export function StaffDetailPanel({
                 </div>
                 <GroupedNoteList
                   notes={data.staffNotes}
-                  extraItems={data.sentNotices.map((n) => ({ id: n.id, date: n.sentAt, node: <SentNoticeCard notice={n} defaultOpen={noticeIdsBeforeSend !== null && !noticeIdsBeforeSend.has(n.id)} /> }))}
+                  extraItems={data.sentNotices.map((n) => ({ id: n.id, date: n.sentAt, node: (
+                      <SentNoticeCard
+                        notice={n}
+                        defaultOpen={noticeIdsBeforeSend !== null && !noticeIdsBeforeSend.has(n.id)}
+                        canEdit={data.canSendNotice && Boolean(n.announcementId)}
+                        onEdit={() => setEditingNotice(n)}
+                      />
+                    ),
+                  }))}
                   emptyText="メモ・お知らせはまだありません。"
                   pending={pending}
                   renderBody={(n) => (
@@ -1400,6 +1424,40 @@ export function StaffDetailPanel({
                 />
                 {showNoticeForm ? (
                   <SendNoticeModal staffUserId={userId} onClose={() => setShowNoticeForm(false)} onSent={refresh} />
+                ) : null}
+                {editingNotice ? (
+                  <SendNoticeModal
+                    staffUserId={userId}
+                    editing={editingNotice}
+                    onClose={() => setEditingNotice(null)}
+                    onSent={refresh}
+                    onDelete={() => {
+                      setDeleteNoticeTarget(editingNotice);
+                      setEditingNotice(null);
+                    }}
+                  />
+                ) : null}
+                {deleteNoticeTarget ? (
+                  <ConfirmDialog
+                    message={
+                      deleteNoticeTarget.recipientCount > 1
+                        ? `このお知らせを削除します。一緒に送ったほかの${deleteNoticeTarget.recipientCount - 1}人のお知らせからも消えます。よろしいですか？`
+                        : "このお知らせを削除します。本人のお知らせからも消えます。よろしいですか？"
+                    }
+                    confirmLabel="削除する"
+                    pending={pending}
+                    onConfirm={() => {
+                      const target = deleteNoticeTarget;
+                      setDeleteNoticeTarget(null);
+                      if (!target.announcementId) return;
+                      const announcementId = target.announcementId;
+                      startTransition(async () => {
+                        await deleteCompanyAnnouncementAction(announcementId);
+                        await refresh();
+                      });
+                    }}
+                    onCancel={() => setDeleteNoticeTarget(null)}
+                  />
                 ) : null}
               </div>
             ) : null}
@@ -3064,16 +3122,27 @@ function PaidLeaveGrantTable() {
 
 // 「社内メモ」タブの一覧に、メモと混ぜて並べる「本人に送ったお知らせ」。メモ（本人には見えない）と見分けられるよう、
 // 色付きの「お知らせ」のタグと枠の色を付け、既読・未読も出す
-function SentNoticeCard({ notice, defaultOpen }: { notice: SentNotice; defaultOpen: boolean }) {
-  // 最初は閉じておき（タグ・タイトル・日付・既読だけ）、押すと内容と添付が開く。送った直後のものは開いて出す
+function SentNoticeCard({
+  notice,
+  defaultOpen,
+  canEdit,
+  onEdit,
+}: {
+  notice: SentNotice;
+  defaultOpen: boolean;
+  canEdit: boolean;
+  onEdit: () => void;
+}) {
+  // 最初は閉じておき（タグ・タイトル・日付・既読だけ）、行を押すと内容と添付が開く（ダッシュボードの「お知らせ」と同じく矢印は付けない）。送った直後のものは開いて出す
   const [open, setOpen] = useState(defaultOpen);
   return (
     <div className="rounded-lg border border-accent/60 bg-accent/5 text-sm" data-testid="sent-notice">
+      <div className="flex items-center">
       <button
         type="button"
         onClick={() => setOpen(!open)}
         aria-expanded={open}
-        className="flex w-full items-center justify-between gap-2 px-3 py-2.5 text-left"
+        className={`flex min-w-0 flex-1 items-center justify-between gap-2 py-2.5 pl-3 text-left ${canEdit ? "pr-1" : "pr-3"}`}
       >
         <span className="flex min-w-0 items-center gap-1.5">
           <span className="shrink-0 rounded bg-accent/25 px-1.5 py-0.5 text-[10px] font-semibold text-foreground">お知らせ</span>
@@ -3084,16 +3153,29 @@ function SentNoticeCard({ notice, defaultOpen }: { notice: SentNotice; defaultOp
           <span className={`rounded px-1.5 py-0.5 text-[10px] font-semibold ${notice.read ? "bg-muted/15 text-muted" : "bg-amber-50 text-amber-700"}`}>
             {notice.read ? "既読" : "未読"}
           </span>
-          <svg viewBox="0 0 20 20" aria-hidden="true" className={`h-4 w-4 text-muted transition-transform ${open ? "" : "-rotate-90"}`}>
-            <path d="M5 8l5 5 5-5" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
-          </svg>
         </span>
       </button>
+      {canEdit ? (
+        // ダッシュボードの「お知らせ」と同じ鉛筆。編集の画面の下から削除もできる
+        <button
+          type="button"
+          onClick={onEdit}
+          aria-label={`「${notice.title}」を編集`}
+          className="mr-1.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-muted hover:bg-background hover:text-primary"
+        >
+          <svg viewBox="0 0 20 20" fill="none" className="h-4 w-4" aria-hidden="true">
+            <path d="M13.5 3.5l3 3L7 16H4v-3l9.5-9.5z" stroke="currentColor" strokeWidth="1.6" strokeLinejoin="round" />
+          </svg>
+        </button>
+      ) : null}
+      </div>
       {open ? (
         <div className="border-t border-accent/40 px-3 py-2.5" data-testid="sent-notice-detail">
           {notice.body ? <p className="whitespace-pre-wrap wrap-anywhere">{notice.body}</p> : null}
           <NoteAttachmentList attachments={notice.attachments} />
-          <p className="mt-2 text-xs text-muted">{notice.sentOn} 本人に送信</p>
+          <p className="mt-2 text-xs text-muted">
+            {notice.sentOn} 本人に送信{notice.edited ? "（編集済み）" : ""}
+          </p>
         </div>
       ) : null}
     </div>
@@ -3102,10 +3184,23 @@ function SentNoticeCard({ notice, defaultOpen }: { notice: SentNotice; defaultOp
 
 // 「＋お知らせを送る」：この人だけにお知らせを送る。ダッシュボードで宛先を「個別に選ぶ」にして送るお知らせと同じ
 // （スタッフのお知らせに届き、プッシュ通知も届く）。画像・PDFも付けられる
-function SendNoticeModal({ staffUserId, onClose, onSent }: { staffUserId: string; onClose: () => void; onSent: () => Promise<void> | void }) {
-  const [title, setTitle] = useState("");
-  const [body, setBody] = useState("");
-  const [attachments, setAttachments] = useState<NoteAttachmentInput[]>([]);
+// editing を渡すと編集の画面になる（ダッシュボードの鉛筆と同じ。スタッフのお知らせにも反映され「編集済み」と出る。下から削除もできる）
+function SendNoticeModal({
+  staffUserId,
+  editing,
+  onClose,
+  onSent,
+  onDelete,
+}: {
+  staffUserId: string;
+  editing?: SentNotice;
+  onClose: () => void;
+  onSent: () => Promise<void> | void;
+  onDelete?: () => void;
+}) {
+  const [title, setTitle] = useState(editing?.title ?? "");
+  const [body, setBody] = useState(editing?.body ?? "");
+  const [attachments, setAttachments] = useState<NoteAttachmentInput[]>(editing?.attachmentInputs ?? []);
   const [uploading, setUploading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
@@ -3114,11 +3209,15 @@ function SendNoticeModal({ staffUserId, onClose, onSent }: { staffUserId: string
     setError(null);
     startTransition(async () => {
       try {
-        await createCompanyAnnouncementAction({ title, body, audience: "INDIVIDUAL", teamIds: [], staffUserIds: [staffUserId], attachments });
+        if (editing?.announcementId) {
+          await updateCompanyAnnouncementAction(editing.announcementId, { title, body, attachments });
+        } else {
+          await createCompanyAnnouncementAction({ title, body, audience: "INDIVIDUAL", teamIds: [], staffUserIds: [staffUserId], attachments });
+        }
         await onSent();
         onClose();
       } catch {
-        setError("送れませんでした。時間をおいてもう一度お試しください。");
+        setError(editing ? "保存できませんでした。時間をおいてもう一度お試しください。" : "送れませんでした。時間をおいてもう一度お試しください。");
       }
     });
   }
@@ -3127,7 +3226,7 @@ function SendNoticeModal({ staffUserId, onClose, onSent }: { staffUserId: string
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/30 p-4" onClick={onClose}>
       <div className="max-h-popup w-full max-w-sm overflow-y-auto rounded-2xl bg-white p-5 shadow-lg" onClick={(e) => e.stopPropagation()}>
         <div className="mb-3 flex items-center justify-between">
-          <h3 className="font-serif-jp text-lg font-bold text-primary">この人にお知らせを送る</h3>
+          <h3 className="font-serif-jp text-lg font-bold text-primary">{editing ? "お知らせを編集" : "この人にお知らせを送る"}</h3>
           <button type="button" onClick={onClose} aria-label="閉じる" className="text-muted">
             ✕
           </button>
@@ -3154,7 +3253,13 @@ function SendNoticeModal({ staffUserId, onClose, onSent }: { staffUserId: string
             />
           </label>
           <NoteAttachmentPicker value={attachments} onChange={setAttachments} onUploadingChange={setUploading} />
-          <p className="text-xs text-muted">メモと違い、本人のお知らせに届きます（通知も届きます）。</p>
+          <p className="text-xs text-muted">
+            {editing
+              ? editing.recipientCount > 1
+                ? `一緒に送ったほかの${editing.recipientCount - 1}人のお知らせも直ります（通知は届きません）。`
+                : "本人のお知らせも直り、「編集済み」と出ます（通知は届きません）。"
+              : "メモと違い、本人のお知らせに届きます（通知も届きます）。"}
+          </p>
           {error ? <p className="text-xs text-rose-700">{error}</p> : null}
           <button
             type="button"
@@ -3162,8 +3267,13 @@ function SendNoticeModal({ staffUserId, onClose, onSent }: { staffUserId: string
             onClick={send}
             className="rounded-lg bg-primary px-4 py-2.5 text-sm font-semibold text-primary-foreground disabled:opacity-60"
           >
-            送る
+            {editing ? "保存する" : "送る"}
           </button>
+          {editing && onDelete ? (
+            <button type="button" disabled={pending} onClick={onDelete} className="mt-1 w-full text-center text-sm text-red-600 disabled:opacity-60">
+              このお知らせを削除する
+            </button>
+          ) : null}
         </div>
       </div>
     </div>
