@@ -2919,7 +2919,8 @@ function PaidLeaveStatutoryHint({ s }: { s: PaidLeaveSuggestionView }) {
           <p className="mt-2">
             週5日以上（年217日以上）または週30時間以上働く人は、6か月で10日、1年6か月で11日、2年6か月で12日、3年6か月で14日、4年6か月で16日、5年6か月で18日、6年6か月以上で20日です。
           </p>
-          <p className="mt-2">それより少ない人は、1年の勤務日数に応じて少なくなります（年169〜216日は7日〜、年121〜168日は5日〜、年73〜120日は3日〜、年48〜72日は1日〜）。最初の付与は、入社からの6か月の勤務日数で判断します。</p>
+          <p className="mt-2">それより少ない人は、1年の勤務日数（週の日数）と勤続年数で次のとおりです。最初の付与は、入社からの6か月の勤務日数で判断します。</p>
+          <PaidLeaveProportionalTable />
           <p className="mt-2">出勤率が8割未満の時は付与しなくてよい決まりですが、休んだ理由は記録から分からないので、ここでは判断していません。日数はそのまま書き換えられます。</p>
         </InfoPopupButton>
       </div>
@@ -2976,5 +2977,45 @@ function ClearableInput({
         </button>
       ) : null}
     </div>
+  );
+}
+
+// 週4日以下の人の付与日数（法定の表）。「法定の目安」の「i」に出す。スマホでも横にはみ出さないよう、
+// 行を勤続年数、列を週の日数（1年の勤務日数）にする
+const PROPORTIONAL_COLUMNS = [
+  { week: "週4日", range: "169〜216日", days: [7, 8, 9, 10, 12, 13, 15] },
+  { week: "週3日", range: "121〜168日", days: [5, 6, 6, 8, 9, 10, 11] },
+  { week: "週2日", range: "73〜120日", days: [3, 4, 4, 5, 6, 6, 7] },
+  { week: "週1日", range: "48〜72日", days: [1, 2, 2, 2, 3, 3, 3] },
+];
+const SERVICE_ROWS = ["6か月", "1年6か月", "2年6か月", "3年6か月", "4年6か月", "5年6か月", "6年6か月〜"];
+
+function PaidLeaveProportionalTable() {
+  return (
+    <table className="mt-2 w-full border-collapse text-[11px]" data-testid="paid-leave-proportional-table">
+      <thead>
+        <tr className="text-muted">
+          <th className="border border-border px-1 py-1 text-left font-normal">勤続</th>
+          {PROPORTIONAL_COLUMNS.map((c) => (
+            <th key={c.week} className="border border-border px-1 py-1 font-normal">
+              <span className="block font-semibold text-foreground">{c.week}</span>
+              <span className="block text-[10px]">{c.range}</span>
+            </th>
+          ))}
+        </tr>
+      </thead>
+      <tbody>
+        {SERVICE_ROWS.map((label, i) => (
+          <tr key={label}>
+            <td className="border border-border px-1 py-1 whitespace-nowrap">{label}</td>
+            {PROPORTIONAL_COLUMNS.map((c) => (
+              <td key={c.week} className="border border-border px-1 py-1 text-center">
+                {c.days[i]}日
+              </td>
+            ))}
+          </tr>
+        ))}
+      </tbody>
+    </table>
   );
 }

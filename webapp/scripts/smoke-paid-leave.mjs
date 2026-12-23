@@ -231,6 +231,21 @@ try {
     "付与ダイアログに法定の目安（勤続1年6か月・勤務日数）が出る",
     hint.includes("法定の目安：8日") && hint.includes("勤続1年6か月") && hint.includes(`勤務 ${workedDays}日`) && !hint.includes("記録がある期間だけ"),
   );
+  // 「i」に週4日以下の付与日数の表が全部出る
+  await admin.setViewportSize({ width: 390, height: 844 });
+  await admin.getByTestId("paid-leave-statutory").getByRole("button", { name: "説明を見る" }).click();
+  const table = admin.getByTestId("paid-leave-proportional-table");
+  log(
+    "「i」に週4日以下の付与日数の表（勤続7段×週4〜1日）が出て、スマホでもはみ出さない",
+    (await table.locator("tbody tr").count()) === 7 &&
+      (await table.locator("thead").innerText()).includes("73〜120日") &&
+      (await table.evaluate((t) => t.scrollWidth <= t.parentElement.clientWidth)),
+  );
+  await admin.waitForTimeout(400);
+  await admin.screenshot({ path: process.env.SHOT_DIR ? `${process.env.SHOT_DIR}/paid-leave-table.png` : "/tmp/paid-leave-table.png" });
+  await admin.mouse.click(5, 5);
+  await table.waitFor({ state: "detached" });
+  await admin.setViewportSize({ width: 1280, height: 720 });
   log("付与日数に法定の目安が最初から入る", (await admin.locator('input[type=number]').first().inputValue()) === "8");
   const nextAfter = psql(`select to_char((current_date + interval '10 days' + interval '12 months')::date, 'YYYY-MM-DD');`);
   log("その次の付与予定日も入社日から計算した日が入る", (await admin.locator('input[type=date]').last().inputValue()) === nextAfter);
