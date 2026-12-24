@@ -2,6 +2,7 @@
 
 import { isQuantityUnit } from "@/lib/quantityUnit";
 import { revalidatePath } from "next/cache";
+import { isTeeShortage, type TeeSpendResult } from "@/lib/teeShortage";
 import { requireCompanyAdminOrEditor } from "@/lib/auth/session";
 import { canManageAny } from "@/lib/auth/permissions";
 import { prisma } from "@/lib/prisma";
@@ -147,10 +148,16 @@ export async function setInvoiceRegistrationNumberAction(invoiceId: string, numb
   revalidatePath("/company/settings");
 }
 
-export async function issueInvoiceAction(invoiceId: string) {
+export async function issueInvoiceAction(invoiceId: string): Promise<TeeSpendResult> {
   const { userId } = await assertAccess(invoiceId);
-  await issueInvoice({ invoiceId, issuedByUserId: userId });
+  try {
+    await issueInvoice({ invoiceId, issuedByUserId: userId });
+  } catch (e) {
+    if (isTeeShortage(e)) return { ok: false, reason: "insufficient_tee" };
+    throw e;
+  }
   revalidatePath("/company/invoices");
+  return { ok: true };
 }
 
 export async function reopenInvoiceForEditAction(invoiceId: string) {

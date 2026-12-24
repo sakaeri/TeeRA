@@ -23,6 +23,8 @@ function psql(sql) {
 
 const browser = await chromium.launch({ executablePath: "/opt/pw-browsers/chromium" });
 const admin = await (await browser.newContext()).newPage();
+// 未設定の項目が残る契約書を送る時の確認は「OK」で進める
+admin.on("dialog", (d) => d.accept());
 const staff = await (await browser.newContext({ viewport: { width: 390, height: 844 } })).newPage();
 const suffix = Date.now();
 const companyName = `招待契約確認株式会社${suffix}`;

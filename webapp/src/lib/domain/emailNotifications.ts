@@ -1,3 +1,4 @@
+import { reportTimeCheck } from "@/lib/reportTimeCheck";
 import { timeRangeLabel } from "@/lib/timeRangeLabel";
 import "server-only";
 import { randomBytes, createHash } from "node:crypto";
@@ -265,6 +266,7 @@ export async function getApproveWorkReportTokenInfo(token: string) {
     companyName: record.workReport.shift.company.name,
     date: record.workReport.shift.date.toISOString().slice(0, 10),
     timeLabel: reportTimeLabel(record.workReport, record.workReport.shift),
+    timeCheck: reportTimeCheck(record.workReport, record.workReport.shift),
     outcomeLabel: reportOutcomeLabel(record.workReport),
     taskLabel: record.workReport.taskName ?? record.workReport.shift.taskName ?? "（未指定）",
   };

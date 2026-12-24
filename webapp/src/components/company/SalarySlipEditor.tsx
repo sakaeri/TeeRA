@@ -6,6 +6,7 @@ import { RateFixList } from "@/components/company/RateFixList";
 import { ContractNotice } from "@/components/company/SalaryContractNotice";
 import type { SalaryContractNotice } from "@/lib/domain/payroll";
 import { PdfLink } from "@/components/PdfLink";
+import { TeeShortageNotice } from "@/components/company/TeeShortageNotice";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { WorkReportThread, type WorkReportThreadMessage } from "@/components/WorkReportThread";
 import { applyLineOrder } from "@/lib/invoiceLineGrouping";
@@ -136,6 +137,7 @@ export function SalarySlipEditor({
   const [pending, startTransition] = useTransition();
   const [showAddLineModal, setShowAddLineModal] = useState(false);
   const [showIssueConfirm, setShowIssueConfirm] = useState(false);
+  const [teeShortage, setTeeShortage] = useState(false);
 
   const isEditable = slip.status === "DRAFT";
   const staffRequest = slip.staffRequest ?? null;
@@ -170,14 +172,22 @@ export function SalarySlipEditor({
   // 同月内の再発行、および無料枠内の発行は確認を挟まずそのまま発行する。
   // Teeを実際に課金する時だけ確認ダイアログを出す（無料なのに確認を
   // 挟まれるのは煩わしいという指摘への対応）。
+  function issue() {
+    startTransition(async () => {
+      const result = await issueSalarySlipAction(slip.id);
+      setTeeShortage(!result.ok);
+      setShowIssueConfirm(false);
+    });
+  }
   function issueOrConfirm() {
+    setTeeShortage(false);
     // 単価が決まっていない勤務先×業務内容があれば、基本給で発行していいか確かめる（発行は止めない）
     if (slip.unresolved.length > 0) {
       const names = [...new Set(slip.unresolved.map((u) => `${u.workplaceName ? `${u.workplaceName}の` : ""}${u.taskName}`))].join("・");
       if (!confirm(`${names}の単価が未確認です。基本給で計算したまま発行しますか？`)) return;
     }
     if (slip.issues.length > 0 || willUseFreeQuota) {
-      startTransition(() => issueSalarySlipAction(slip.id));
+      issue();
     } else {
       setShowIssueConfirm(true);
     }
@@ -568,6 +578,9 @@ export function SalarySlipEditor({
             onCancel={() => setConfirmRequest(false)}
           />
         ) : null}
+        {teeShortage ? (
+          <TeeShortageNotice>発行には1Teeが必要です。給料明細は下書きのまま残っているので、チャージしてからもう一度発行してください。</TeeShortageNotice>
+        ) : null}
         {showIssueConfirm ? (
           <div className="mt-4 rounded-lg border border-accent bg-accent/10 p-4 text-sm">
             {/* willUseFreeQuotaの時はissueOrConfirmが確認を挟まず即発行する
@@ -577,12 +590,7 @@ export function SalarySlipEditor({
               <button
                 type="button"
                 disabled={pending}
-                onClick={() =>
-                  startTransition(async () => {
-                    await issueSalarySlipAction(slip.id);
-                    setShowIssueConfirm(false);
-                  })
-                }
+                onClick={issue}
                 className="rounded-lg bg-primary px-4 py-1.5 text-sm font-semibold text-primary-foreground"
               >
                 発行する

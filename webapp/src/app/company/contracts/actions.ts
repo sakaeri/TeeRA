@@ -54,6 +54,7 @@ export async function createTemplateAction(input: CreateTemplateInput) {
   await assertRelationshipOwned(membership.companyId, input.companyRelationshipId);
 
   const template = await createTemplate({ ...input, companyId: membership.companyId });
+  revalidatePath("/company");
   revalidatePath("/company/settings");
   revalidatePath("/company/roster");
   return template;

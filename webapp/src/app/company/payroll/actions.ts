@@ -15,6 +15,7 @@ import {
   deleteReceivedStaffInvoice,
 } from "@/lib/domain/staffInvoices";
 import { revalidatePath } from "next/cache";
+import { isTeeShortage, type TeeSpendResult } from "@/lib/teeShortage";
 import { includeMissedEarlierShifts, dismissMissedEarlierShift, setSalarySlipPeriodEnd, createNextSalarySlip } from "@/lib/domain/payroll";
 import { requireCompanyAdminOrEditor } from "@/lib/auth/session";
 import { canManageAny } from "@/lib/auth/permissions";
@@ -188,13 +189,19 @@ export async function updatePaidLeaveAction(
   revalidatePath("/company/payroll");
 }
 
-export async function issueSalarySlipAction(salarySlipId: string) {
+export async function issueSalarySlipAction(salarySlipId: string): Promise<TeeSpendResult> {
   const { userId } = await requireCompanyAdminOrEditor();
   await assertAccess(salarySlipId);
-  await issueSalarySlip({ salarySlipId, issuedByUserId: userId });
+  try {
+    await issueSalarySlip({ salarySlipId, issuedByUserId: userId });
+  } catch (e) {
+    if (isTeeShortage(e)) return { ok: false, reason: "insufficient_tee" };
+    throw e;
+  }
   // スタッフのアプリの「給料明細」に届いたことを知らせる（送れなくても発行は成立させる）
   await notifyStaffPayslipIssued(salarySlipId).catch((err) => console.error("[notify] payslip issued failed", err));
   revalidatePath("/company/payroll");
+  return { ok: true };
 }
 
 // 内容を修正する: 確定済み・発行済みの明細を下書きに戻す。再発行は

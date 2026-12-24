@@ -1,4 +1,5 @@
 import "server-only";
+import { reportTimeCheck } from "@/lib/reportTimeCheck";
 import { prisma } from "@/lib/prisma";
 import { registerStaffTaskName, registerPlacementTaskName, isCoveredByBaseContract } from "@/lib/domain/contracts";
 import { todayJst } from "@/lib/date";
@@ -1302,6 +1303,7 @@ export async function getWorkReportDetail(shiftId: string) {
     clockSource: r && submitted ? clockSource(r) : null,
     breakMinutes: r?.breakMinutes ?? 0,
     computedMinutes: r?.computedMinutes ?? 0,
+    timeCheck: r && submitted ? reportTimeCheck(r, shift) : { plannedLabel: null, warning: null },
     comment: r?.comment ?? null,
     // キャンセルの記録があるシフト：メモ（ここで書ける。キャンセル料・補償は請求書・給料明細を作る時に入れるか決める）
     cancellation: shift.cancellation ? { note: shift.cancellation.note ?? "" } : null,

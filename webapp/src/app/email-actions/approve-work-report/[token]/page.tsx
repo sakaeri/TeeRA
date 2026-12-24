@@ -1,3 +1,4 @@
+import { ReportTimeNotes } from "@/components/company/ReportTimeNotes";
 import { getApproveWorkReportTokenInfo } from "@/lib/domain/emailNotifications";
 import { ApproveWorkReportButton } from "@/components/email-actions/ApproveWorkReportButton";
 
@@ -46,6 +47,7 @@ export default async function ApproveWorkReportPage({
                     <span className="text-muted">時間：</span>
                     {info.timeLabel}
                   </p>
+                  <ReportTimeNotes check={info.timeCheck} />
                   <p>
                     <span className="text-muted">業務内容：</span>
                     {info.taskLabel}

@@ -1,5 +1,7 @@
 "use client";
 
+import type { ReportTimeCheck } from "@/lib/reportTimeCheck";
+import { ReportTimeNotes } from "@/components/company/ReportTimeNotes";
 import { useState, useTransition } from "react";
 import { approveWorkReportAction, rejectWorkReportAction } from "@/app/company/workreports/actions";
 import { WorkReportCorrectionForm } from "@/components/company/WorkReportCorrectionForm";
@@ -12,6 +14,7 @@ type Row = {
   outcome: string;
   date: string;
   computedHours: string;
+  timeCheck: ReportTimeCheck;
   comment: string | null;
   taskName: string | null;
   clockInTime: string | null;
@@ -112,6 +115,7 @@ export function WorkReportsQueue({
                     </span>
                   </div>
                 ) : null}
+                <ReportTimeNotes check={r.timeCheck} className="mt-2" />
                 {r.comment ? <p className="mt-2 text-xs text-muted">コメント：{r.comment}</p> : null}
                 {errors[r.id] ? <p className="mt-1 text-xs text-red-600">{errors[r.id]}</p> : null}
                 <div className="mt-3 flex flex-col gap-2">
