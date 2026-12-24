@@ -26,9 +26,10 @@ export const metadata: Metadata = {
 
 const yen = (n: number) => `${n.toLocaleString("ja-JP")}円`;
 
-const FEATURES: { title: string; body: string; image: string; width: number; height: number; alt: string }[] = [
+const FEATURES: { title: string; short: string; body: string; image: string; width: number; height: number; alt: string }[] = [
   {
-    title: "誰が、どの現場に入るか",
+    title: "シフト",
+    short: "誰がどの現場か、カレンダーでひと目",
     body: "カレンダーでシフトを組むと、スタッフのスマホに届きます。取引先・チーム・スタッフごとに絞り込めて、人が足りない日には募集も出せます。",
     image: "/lp/calendar.png",
     width: 1024,
@@ -36,7 +37,8 @@ const FEATURES: { title: string; body: string; image: string; width: number; hei
     alt: "スタッフの名前が日ごとに並んだシフトカレンダーの画面",
   },
   {
-    title: "働いた時間は、スタッフがスマホで報告",
+    title: "勤務の報告",
+    short: "スタッフがスマホで提出、会社は承認するだけ",
     body: "出勤・退勤・休憩と業務内容を、その日のうちにスマホから提出。届いた報告を確かめて承認するだけなので、月末に集計し直す必要がありません。",
     image: "/lp/timecard.png",
     width: 672,
@@ -44,7 +46,8 @@ const FEATURES: { title: string; body: string; image: string; width: number; hei
     alt: "出退勤の時刻と業務内容を入力する業務報告の画面",
   },
   {
-    title: "給料明細は、承認した勤務から",
+    title: "給料明細",
+    short: "承認した勤務から自動で計算",
     body: "契約の時給や業務ごとの単価で計算します。業務委託のスタッフには支払明細を作れます。控除や備考は翌月に引き継がれ、明細はPDFで発行できます。",
     image: "/lp/payroll.png",
     width: 896,
@@ -52,7 +55,8 @@ const FEATURES: { title: string; body: string; image: string; width: number; hei
     alt: "勤務内訳と控除から差引支給額を計算する給料明細の画面",
   },
   {
-    title: "請求書も、同じ勤務から",
+    title: "請求書",
+    short: "取引先ごとの単価と締め日で自動で作成",
     body: "取引先ごとの単価と締め日で明細ができます。消費税の区分、インボイスの登録番号、実績表、キャンセル料にも対応しています。",
     image: "/lp/invoice.png",
     width: 896,
@@ -61,38 +65,27 @@ const FEATURES: { title: string; body: string; image: string; width: number; hei
   },
 ];
 
-const PAID_TIERS: { tier: PaidPlanTier; fit: string }[] = [
-  { tier: "STANDARD", fit: "過去の記録をずっと残して見たい会社" },
-  { tier: "BUSINESS", fit: "明細と請求書を合わせて月100枚くらいまで" },
-  { tier: "PRO", fit: "明細と請求書を合わせて月500枚くらいまで" },
-  { tier: "ENTERPRISE", fit: "枚数を気にせず発行したい会社" },
-];
-
-const STEPS = [
-  { title: "アカウントと事業所を登録", body: "メールアドレスと事業所名で始められます。カードの登録はいりません。" },
-  { title: "スタッフと取引先を追加", body: "スタッフには招待URLを送るだけ。取引先は名前だけでも登録できます。" },
-  { title: "シフトを1件作ってみる", body: "カレンダーで日付を選び、勤務先と時間を入れれば、その日から使えます。" },
-];
+const PAID_TIERS: PaidPlanTier[] = ["STANDARD", "BUSINESS", "PRO", "ENTERPRISE"];
 
 const FAQ = [
   {
-    q: "取引先がTeeRAを使っていなくても大丈夫ですか？",
+    q: "取引先が使っていなくても大丈夫？",
     a: "使えます。取引先を「仮」で登録すれば、業務報告の承認から請求書まで自社だけで進められます。取引先もTeeRAを使う場合は、シフトを共有して、取引先に業務報告を承認してもらえます。",
   },
   {
-    q: "スタッフはアプリのインストールが必要ですか？",
+    q: "スタッフはインストールが必要？",
     a: "いりません。招待URLをスマホのブラウザで開いて登録します。ホーム画面に追加すれば、アプリのように開けます。",
   },
   {
-    q: "所得税や社会保険料も自動で計算されますか？",
+    q: "所得税や社会保険料も自動計算？",
     a: "所得税・社会保険料などの控除は、金額を入力する方式です。一度入れた控除は翌月に引き継がれます。",
   },
   {
-    q: "発行した明細や請求書を間違えたら、また料金がかかりますか？",
+    q: "直して発行し直すと、また料金がかかる？",
     a: "同じ対象月のものを直して発行し直す場合、追加の料金はかかりません。",
   },
   {
-    q: "有料プランはいつでもやめられますか？",
+    q: "有料プランはいつでもやめられる？",
     a: "いつでも解約できます。解約しても、次の更新日の前日まではそのまま使えます（日割りの返金はありません）。",
   },
 ];
@@ -139,6 +132,21 @@ function OneShiftFigure() {
   );
 }
 
+// 要約だけを見せて、気になる人だけタップで開く（閉じていても文章はページに入っているので検索にも伝わる）
+function Fold({ summary, children }: { summary: ReactNode; children: ReactNode }) {
+  return (
+    <details className="group">
+      <summary className="flex cursor-pointer list-none items-center justify-between gap-4 py-4 [&::-webkit-details-marker]:hidden">
+        <span className="min-w-0 flex-1">{summary}</span>
+        <svg aria-hidden viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} className="h-5 w-5 shrink-0 text-foreground/60 transition-transform group-open:rotate-180">
+          <path d="M6 9l6 6 6-6" strokeLinecap="round" strokeLinejoin="round" />
+        </svg>
+      </summary>
+      <div className="pb-6">{children}</div>
+    </details>
+  );
+}
+
 function H2({ children }: { children: ReactNode }) {
   return <h2 className="text-balance font-serif-jp text-2xl font-bold leading-snug text-primary sm:text-3xl">{children}</h2>;
 }
@@ -182,117 +190,113 @@ export default async function LandingPage() {
               <span className="inline-block">請求書にも。</span>
             </h1>
             <p className="mt-5 max-w-xl leading-relaxed text-primary-foreground/85">
-              TeeRAは、取引先の現場にスタッフを送る会社のためのシフト管理アプリです。スタッフの業務報告を承認すると、その勤務が給料明細と取引先への請求書の両方に入ります。
+              スタッフの勤務を承認すると、給料と取引先への請求の両方に入るシフト管理アプリです。
             </p>
             <div className="mt-8">
               <StartLink>無料で始める</StartLink>
-              <p className="mt-3 text-balance text-sm text-primary-foreground/80">シフト管理・タイムカードは無料。カード登録もいりません。</p>
+              <p className="mt-3 text-balance text-sm text-primary-foreground/80">カード登録なしで使えます。</p>
             </div>
           </div>
           <OneShiftFigure />
         </section>
       </div>
 
-      <section id="features" className="mx-auto w-full max-w-5xl scroll-mt-4 px-5 py-14 sm:px-8 sm:py-20">
-        <H2>
-          <span className="inline-block">同じ数字を、</span>
-          <span className="inline-block">何度も打ち直さない</span>
-        </H2>
-        <p className="mt-4 max-w-2xl leading-relaxed text-foreground/80">
-          シフト表、出勤簿、給料計算、請求書。別々のExcelに写していた時間を、ひとつの流れにまとめます。
-        </p>
-        <div className="mt-10 flex flex-col gap-12 sm:gap-16">
+      <section id="features" className="mx-auto w-full max-w-3xl scroll-mt-4 px-5 py-12 sm:px-8 sm:py-16">
+        <H2>できること</H2>
+        <div className="mt-5 divide-y divide-border border-y border-border">
           {FEATURES.map((f) => (
-            <div key={f.image} className="grid items-center gap-5 md:grid-cols-[1fr_1.25fr] md:gap-10">
-              <div>
-                <h3 className="text-balance font-serif-jp text-xl font-bold text-primary">{f.title}</h3>
-                <p className="mt-3 leading-relaxed text-foreground/80">{f.body}</p>
-              </div>
-              <div className="max-h-[26rem] overflow-hidden rounded-xl border border-border">
+            <Fold
+              key={f.image}
+              summary={
+                <>
+                  <span className="block font-bold text-primary">{f.title}</span>
+                  <span className="mt-0.5 block text-sm text-foreground/75">{f.short}</span>
+                </>
+              }
+            >
+              <p className="text-sm leading-relaxed text-foreground/85">{f.body}</p>
+              <div className="mt-4 overflow-hidden rounded-xl border border-border">
                 {/* eslint-disable-next-line @next/next/no-img-element */}
                 <img src={f.image} alt={f.alt} width={f.width} height={f.height} loading="lazy" className="h-auto w-full" />
               </div>
-            </div>
+            </Fold>
           ))}
+          <Fold
+            summary={
+              <>
+                <span className="block font-bold text-primary">ほかにも</span>
+                <span className="mt-0.5 block text-sm text-foreground/75">契約書、有給休暇、お知らせなど</span>
+              </>
+            }
+          >
+            <p className="text-sm leading-relaxed text-foreground/85">
+              契約書の発行と電子での同意、有給休暇の管理、取引先ごとのキャンセル規定、スタッフへのお知らせ、業務報告でたまるポイントと販促品の交換ができます。
+            </p>
+          </Fold>
         </div>
-        <p className="mt-12 rounded-xl border border-border bg-white p-5 text-sm leading-relaxed text-foreground/80">
-          <span className="font-bold text-primary">ほかにも：</span>
-          契約書の発行と電子での同意、有給休暇の管理、取引先ごとのキャンセル規定、スタッフへのお知らせ、業務報告でたまるポイントと販促品の交換。
-        </p>
       </section>
 
       <section id="pricing" className="scroll-mt-4 border-y border-border bg-white">
-        <div className="mx-auto w-full max-w-5xl px-5 py-14 sm:px-8 sm:py-20">
+        <div className="mx-auto w-full max-w-3xl px-5 py-12 sm:px-8 sm:py-16">
           <H2>料金</H2>
-          <p className="mt-4 max-w-2xl leading-relaxed text-foreground/80">
-            スタッフの人数では料金は変わりません。変わるのは、PDFで発行する枚数と、見られる記録の期間です。
-          </p>
-
-          <div className="mt-8 rounded-2xl border-2 border-primary p-5 sm:p-7">
-            <div className="flex flex-wrap items-baseline justify-between gap-x-6 gap-y-1">
+          <div className="mt-5 rounded-2xl border-2 border-primary p-5 sm:p-6">
+            <div className="flex items-baseline justify-between gap-4">
               <h3 className="font-serif-jp text-xl font-bold text-primary">{PLAN_LABEL.FREE}プラン</h3>
               <p className="text-2xl font-bold tabular-nums">
                 0円<span className="text-sm font-normal text-foreground/70">／月</span>
               </p>
             </div>
-            <ul className="mt-4 grid gap-2 text-sm leading-relaxed text-foreground/85 sm:grid-cols-2">
-              <li>シフト管理・タイムカード・業務報告</li>
-              <li>給料と請求額の計算</li>
-              <li>給料明細・請求書のPDF発行は1枚{perPdf}</li>
+            <ul className="mt-3 flex flex-col gap-1 text-sm leading-relaxed text-foreground/85">
+              <li>明細・請求書のPDFは1枚{perPdf}</li>
               <li>見られる記録は直近3か月分</li>
             </ul>
           </div>
-
-          <h3 className="mt-10 font-serif-jp text-xl font-bold text-primary">有料プラン</h3>
-          <p className="mt-2 text-sm leading-relaxed text-foreground/80">
-            無料プランの内容に加えて、過去の記録を期間の制限なく見られます。枚数を超えた分は1枚{perPdf}です。
-          </p>
-          <ul className="mt-4 divide-y divide-border border-y border-border">
-            {PAID_TIERS.map(({ tier, fit }) => {
-              const quota = PLAN_PDF_QUOTA[tier];
-              return (
-                <li key={tier} className="grid grid-cols-[1fr_auto] items-baseline gap-x-4 gap-y-1 py-4 sm:grid-cols-[10rem_9rem_1fr_auto]">
-                  <span className="font-bold text-primary">{PLAN_LABEL[tier]}</span>
-                  <span className="order-3 text-sm sm:order-none">{Number.isFinite(quota) ? `PDF 月${quota}枚まで` : "PDF 無制限"}</span>
-                  <span className="order-4 col-span-2 text-sm text-foreground/75 sm:order-none sm:col-span-1">{fit}</span>
-                  <span className="text-lg font-bold tabular-nums">
-                    {yen(PLAN_YEN[tier])}
-                    <span className="text-sm font-normal text-foreground/70">／月</span>
+          <div className="mt-3 border-b border-border">
+            <Fold
+              summary={
+                <>
+                  <span className="block font-bold text-primary">
+                    有料プラン 月{yen(PLAN_YEN.STANDARD)}〜
                   </span>
-                </li>
-              );
-            })}
-          </ul>
+                  <span className="mt-0.5 block text-sm text-foreground/75">PDFの枚数込み。過去の記録もずっと見られる</span>
+                </>
+              }
+            >
+              <ul className="divide-y divide-border">
+                {PAID_TIERS.map((tier) => {
+                  const quota = PLAN_PDF_QUOTA[tier];
+                  return (
+                    <li key={tier} className="flex items-baseline justify-between gap-4 py-3">
+                      <span>
+                        <span className="block font-bold text-primary">{PLAN_LABEL[tier]}</span>
+                        <span className="text-sm text-foreground/80">{Number.isFinite(quota) ? `PDF 月${quota}枚まで` : "PDF 無制限"}</span>
+                      </span>
+                      <span className="shrink-0 text-lg font-bold tabular-nums">
+                        {yen(PLAN_YEN[tier])}
+                        <span className="text-sm font-normal text-foreground/70">／月</span>
+                      </span>
+                    </li>
+                  );
+                })}
+              </ul>
+              <p className="mt-2 text-xs leading-relaxed text-foreground/70">枚数を超えた分は1枚{perPdf}です。</p>
+            </Fold>
+          </div>
           <p className="mt-3 text-xs leading-relaxed text-foreground/70">
-            価格はすべて税込です。チームを2つ以上に分ける場合は、追加のときに別途料金がかかります。
+            税込。スタッフの人数では変わりません。2つ目からのチーム追加は別料金です。
           </p>
         </div>
       </section>
 
-      <section className="mx-auto w-full max-w-5xl px-5 py-14 sm:px-8 sm:py-20">
-        <H2>はじめかた</H2>
-        <ol className="mt-8 grid gap-6 sm:grid-cols-3 sm:gap-8">
-          {STEPS.map((s, i) => (
-            <li key={s.title} className="border-t-2 border-accent pt-4">
-              <h3 className="font-bold text-primary">
-                {i + 1}. {s.title}
-              </h3>
-              <p className="mt-2 text-sm leading-relaxed text-foreground/80">{s.body}</p>
-            </li>
-          ))}
-        </ol>
-      </section>
-
-      <section className="mx-auto w-full max-w-5xl px-5 pb-14 sm:px-8 sm:pb-20">
+      <section className="mx-auto w-full max-w-3xl px-5 py-12 sm:px-8 sm:py-16">
         <H2>よくある質問</H2>
-        <dl className="mt-6 divide-y divide-border border-y border-border">
+        <div className="mt-5 divide-y divide-border border-y border-border">
           {FAQ.map((f) => (
-            <div key={f.q} className="grid gap-2 py-5 md:grid-cols-[1fr_1.4fr] md:gap-8">
-              <dt className="text-balance font-bold text-primary">{f.q}</dt>
-              <dd className="text-sm leading-relaxed text-foreground/85">{f.a}</dd>
-            </div>
+            <Fold key={f.q} summary={<span className="block text-balance font-bold text-primary">{f.q}</span>}>
+              <p className="text-sm leading-relaxed text-foreground/85">{f.a}</p>
+            </Fold>
           ))}
-        </dl>
+        </div>
       </section>
 
       <section className="bg-primary px-5 py-14 text-center text-primary-foreground sm:py-16">
