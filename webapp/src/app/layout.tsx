@@ -3,6 +3,8 @@ import { SelectNumberOnFocus } from "@/components/SelectNumberOnFocus";
 import { Zen_Old_Mincho } from "next/font/google";
 import "./globals.css";
 import { ServiceWorkerSetup } from "@/components/ServiceWorkerSetup";
+import { SiteAnalytics } from "@/components/SiteAnalytics";
+import { siteUrl } from "@/lib/siteUrl";
 
 // 本文の書体は、スマホ・パソコンにもともと入っている日本語の書体を使う
 // （globals.cssの--font-sans-jp）。以前はNoto Sans JPをネットから読み込んで
@@ -39,6 +41,7 @@ const SPLASH_SIZES: [number, number, number][] = [
 ];
 
 export const metadata: Metadata = {
+  metadataBase: new URL(siteUrl()),
   title: "TeeRA — シフト管理",
   description: "TeeRA シフト管理プラットフォーム",
   // iOSでホーム画面に追加して開いた場合（スタンドアロン表示）は、
@@ -84,6 +87,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
         {children}
         <ServiceWorkerSetup />
         <SelectNumberOnFocus />
+        <SiteAnalytics />
       </body>
     </html>
   );
