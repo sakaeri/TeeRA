@@ -28,6 +28,7 @@ import {
 import { getWorkReportDetail } from "@/lib/domain/workReports";
 import { listClients } from "@/lib/domain/relationships";
 import { prisma } from "@/lib/prisma";
+import { attachPrivateFile } from "@/lib/domain/privateFiles";
 import { assertTeamsOwnedByCompany, assertUserInCompany } from "@/lib/domain/ownership";
 import {
   inviteStaff,
@@ -716,9 +717,10 @@ export async function updateStaffAddressPhoneAction(
 }
 
 export async function updateStaffIdDocumentAction(membershipId: string, side: "front" | "back", url: string) {
-  const { membership } = await requireCompanyAdminOrEditor();
+  const { userId, membership } = await requireCompanyAdminOrEditor();
   if (!canManageCompanySettings(membership)) throw new Error("forbidden");
-  await assertMembershipOwnedByCompany(membershipId, membership.companyId);
+  const target = await assertMembershipOwnedByCompany(membershipId, membership.companyId);
+  await attachPrivateFile({ url, userId, companyId: membership.companyId, subjectUserId: target.userId });
   await updateMembershipIdDocument({ membershipId, side, url });
   revalidatePath("/company/roster");
 }

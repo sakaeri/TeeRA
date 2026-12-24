@@ -113,6 +113,7 @@ export async function redeemInvite(token: string, userId: string) {
           data: { staffUserId: userId },
         });
         await tx.promoRedemption.updateMany({ where: { staffUserId: proxyUserId }, data: { staffUserId: userId } });
+        await tx.privateFile.updateMany({ where: { subjectUserId: proxyUserId }, data: { subjectUserId: userId } });
         await tx.user.delete({ where: { id: proxyUserId } });
       } else {
         const role = invite.targetRole ?? "STAFF";

@@ -28,6 +28,7 @@ on:
           - shift-start-reminders
           - shift-request-digest
           - weekly-digest
+          - protect-legacy-files
 
 jobs:
   call-notifications-endpoint:

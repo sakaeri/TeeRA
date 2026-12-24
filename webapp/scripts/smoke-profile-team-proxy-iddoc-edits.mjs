@@ -1,6 +1,7 @@
 import { chromium } from "playwright-core";
 import { execSync } from "node:child_process";
 import { extractMagicLinkFromLog } from "./_lib/magicLinkAuth.mjs";
+import { insertUploadedFile } from "./_lib/privateFile.mjs";
 
 function log(label, ok) {
   console.log(`${ok ? "OK  " : "FAIL"} ${label}`);
@@ -133,8 +134,9 @@ try {
   // 実際のストレージには繋がず、/api/uploadだけ即座に固定URLを返すよう
   // モックして、本番のアップロードUI〜サーバーアクションの流れ
   // （updateMembershipIdDocument）をそのまま通して履歴退避を検証する。
+  const newFileUrl = insertUploadedFile(psql, { companyId, uploaderEmail: adminEmail, ext: "jpg" });
   await admin.route("**/api/upload", (route) =>
-    route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ url: "https://example.com/new-id-front.jpg" }) }),
+    route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ url: newFileUrl }) }),
   );
 
   await admin.goto("http://localhost:3000/company/roster");
@@ -160,7 +162,7 @@ try {
   await admin.waitForTimeout(400);
 
   const newUrl = psql(`select "idDocumentFrontUrl" from "CompanyMembership" where id='${membershipId}';`);
-  log("新しい画像に差し替わる", newUrl === "https://example.com/new-id-front.jpg");
+  log("新しい画像に差し替わる", newUrl === newFileUrl);
   const historyCount = Number(
     psql(`select count(*) from "IdDocumentUploadHistory" where "membershipId"='${membershipId}' and side='front';`),
   );

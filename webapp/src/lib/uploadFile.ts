@@ -34,13 +34,15 @@ async function shrinkImage(file: File): Promise<File> {
   }
 }
 
-export async function uploadFile(original: File): Promise<string> {
+// 既定では、見てよい人だけが開ける形で保存する。スタッフ全員に見せる販促品の画像だけ visibility: "public"
+export async function uploadFile(original: File, visibility: "private" | "public" = "private"): Promise<string> {
   const file = await shrinkImage(original);
   if (file.size > MAX_UPLOAD_BYTES) {
     throw new Error("ファイルが大きすぎます（4MBまで）。写真を撮り直すか、小さくしてから選んでください。");
   }
   const form = new FormData();
   form.append("file", file);
+  form.append("visibility", visibility);
   const res = await fetch("/api/upload", { method: "POST", body: form });
   if (!res.ok) {
     if (res.status === 413) throw new Error("ファイルが大きすぎます（4MBまで）。写真を撮り直すか、小さくしてから選んでください。");

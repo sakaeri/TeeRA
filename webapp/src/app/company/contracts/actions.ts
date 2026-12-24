@@ -29,6 +29,7 @@ import {
   type TemplateInput,
   type UploadOnlyTemplateInput,
 } from "@/lib/domain/contracts";
+import { attachPrivateFile } from "@/lib/domain/privateFiles";
 import { assertClientOfCompany } from "@/lib/domain/ownership";
 import { createStaffNotice } from "@/lib/domain/notices";
 import { moveContractStartEarlier } from "@/lib/domain/payroll";
@@ -387,6 +388,7 @@ export async function generateStaffContractFromUploadAction(
     where: { userId: staffUserId, companyId: membership.companyId, OR: [{ role: "STAFF" }, { canWorkShifts: true }] },
   });
   if (!staffMembership) throw new Error("forbidden");
+  await attachPrivateFile({ url: uploadedDocumentUrl, userId, companyId: membership.companyId, subjectUserId: staffUserId });
 
   await generateStaffContractFromNewTemplateViaUpload({
     companyId: membership.companyId,
@@ -430,6 +432,7 @@ export async function assignUploadOnlyTemplateAction(
     where: { userId: staffUserId, companyId: membership.companyId, OR: [{ role: "STAFF" }, { canWorkShifts: true }] },
   });
   if (!staffMembership) throw new Error("forbidden");
+  await attachPrivateFile({ url: uploadedDocumentUrl, userId, companyId: membership.companyId, subjectUserId: staffUserId });
 
   await startStaffContractFromUpload({
     templateId,

@@ -7,6 +7,10 @@ import {
   runContractConsentReminders,
   runWorkReportDigests,
 } from "@/lib/domain/emailNotifications";
+import { protectLegacyFiles } from "@/lib/domain/privateFiles";
+
+// 以前のファイルの置き換え（protectLegacyFiles）は40秒で区切る
+export const maxDuration = 60;
 
 // Vercelの無料(Hobby)プランのCronは1日1回までしか使えないため、この受付口は
 // SupabaseのCron（pg_cron＋pg_net、webapp/supabase/notifications-cron.sql）から
@@ -44,7 +48,11 @@ export async function GET(request: Request) {
       break;
     case "shift-request-digest":
       await runShiftRequestDigest();
+      // 公開で置いていた頃の身分証などが残っていれば、暗号化したものに置き換える（1日1回のついで）
+      await protectLegacyFiles().catch((err) => console.error("[private-files] failed", err));
       break;
+    case "protect-legacy-files":
+      return Response.json({ ok: true, job, ...(await protectLegacyFiles()) });
     case "weekly-digest":
       await runUnsubmittedWorkReportReminders();
       await runContractConsentReminders();

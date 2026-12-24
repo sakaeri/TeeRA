@@ -37,6 +37,7 @@ import { markStaffNoticeRead, markAllStaffNoticesRead } from "@/lib/domain/notic
 import { updateMembershipIdDocument, updateMembershipBankInfo, updateStaffAddressPhone } from "@/lib/domain/roster";
 import { addStaffRelationshipNote } from "@/lib/domain/relationships";
 import { prisma } from "@/lib/prisma";
+import { attachPrivateFile } from "@/lib/domain/privateFiles";
 import { consentToElectronicPayslip } from "@/lib/domain/staffPayslips";
 import { saveStaffInvoice, withdrawStaffInvoice, issueStaffInvoiceByStaff, askStaffInvoiceFix, StaffInvoiceError, type StaffInvoiceInput } from "@/lib/domain/staffInvoices";
 
@@ -59,6 +60,7 @@ async function myMembershipId(userId: string, companyId: string) {
 export async function updateMyIdDocumentAction(companyId: string, side: "front" | "back", url: string) {
   const { userId } = await requireCompanyStaffRole();
   const membershipId = await myMembershipId(userId, companyId);
+  await attachPrivateFile({ url, userId, companyId, subjectUserId: userId });
   await updateMembershipIdDocument({ membershipId, side, url });
   revalidatePath(`/staff/contracts/${companyId}`);
 }
