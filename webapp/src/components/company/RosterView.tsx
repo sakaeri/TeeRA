@@ -14,7 +14,8 @@ import { StaffDetailPanel } from "@/components/company/StaffDetailPanel";
 import { ClientDetailPanel } from "@/components/company/ClientDetailPanel";
 import { useClickOutside } from "@/lib/useClickOutside";
 import { CopyUrlField } from "@/components/CopyUrlField";
-import { TemplateModal, type Template, type UploadOnlyTemplate, type ClientOption } from "@/components/company/ContractsView";
+import { confirmContractGaps, contractGaps } from "@/lib/contractGaps";
+import { ContractGapsNotice, TemplateModal, type Template, type UploadOnlyTemplate, type ClientOption } from "@/components/company/ContractsView";
 import { todayJst } from "@/lib/date";
 
 type StaffRow = {
@@ -588,6 +589,7 @@ export function RosterView({
           clients={clients.map((c) => ({ id: c.id, name: c.name }))}
           contractTemplates={contractTemplates}
           uploadOnlyTemplates={uploadOnlyTemplates}
+          canCreateTemplate={isCompanyScopeAdmin}
           knownTaskNames={knownTaskNames}
           allTeams={teams}
           initialTab={selectedStaffId === initialStaffId ? initialStaffTab : undefined}
@@ -657,6 +659,7 @@ function InviteStaffModal({
   const [templateModalMode, setTemplateModalMode] = useState<"new" | "duplicate" | null>(null);
   const selectedTemplate = templates.find((t) => t.id === templateId);
   const selectedFullTemplate = contractTemplates.find((t) => t.id === templateId);
+  const contractGapList = selectedFullTemplate ? contractGaps(selectedFullTemplate) : [];
   const needsTeamChoice = !isCompanyScopeAdmin && myManagedTeams.length > 1;
 
   const effectiveTeamId = isCompanyScopeAdmin
@@ -731,6 +734,13 @@ function InviteStaffModal({
                 </label>
               </div>
             ) : null}
+            {contractGapList.length > 0 ? (
+              <div className="mt-3">
+                <ContractGapsNotice gaps={contractGapList}>
+                  契約書に「未設定」と載ります。{isCompanyScopeAdmin ? "設定＞契約関連のテンプレートの編集で入れられます。" : ""}
+                </ContractGapsNotice>
+              </div>
+            ) : null}
             <div className="mt-2 flex flex-col items-start gap-1 text-xs sm:flex-row sm:items-center sm:gap-3">
               <button
                 type="button"
@@ -781,7 +791,8 @@ function InviteStaffModal({
           <button
             type="button"
             disabled={pending || (needsTeamChoice && !teamId)}
-            onClick={() =>
+            onClick={() => {
+              if (!confirmContractGaps(contractGapList)) return;
               startTransition(async () => {
                 const generated = await inviteStaffAction(
                   effectiveTeamId,
@@ -789,8 +800,8 @@ function InviteStaffModal({
                   templateId ? contractStartDate || undefined : undefined,
                 );
                 setUrl(generated);
-              })
-            }
+              });
+            }}
             className="w-full rounded-lg bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground disabled:opacity-60"
           >
             招待URLを発行する

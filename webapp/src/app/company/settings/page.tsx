@@ -1,3 +1,4 @@
+import { reportTimeCheck } from "@/lib/reportTimeCheck";
 import { clockSource } from "@/lib/clockSource";
 import { redirect } from "next/navigation";
 import { requireCompanyAdminOrEditor } from "@/lib/auth/session";
@@ -162,6 +163,7 @@ export default async function SettingsPage({ searchParams }: PageProps<"/company
             outcome: OUTCOME_LABEL[r.outcome] ?? r.outcome,
             date: shift?.date.toISOString().slice(0, 10) ?? "",
             computedHours: (r.computedMinutes / 60).toFixed(1),
+            timeCheck: reportTimeCheck(r, r.shift),
             comment: r.comment,
             taskName: r.taskName ?? shift?.taskName ?? null,
             clockInTime: r.clockIn ? formatJstTime(r.clockIn) : null,

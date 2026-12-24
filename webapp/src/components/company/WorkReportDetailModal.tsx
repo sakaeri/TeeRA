@@ -1,5 +1,6 @@
 "use client";
 
+import { ReportTimeNotes } from "@/components/company/ReportTimeNotes";
 import { WorkReportThread } from "@/components/WorkReportThread";
 import { useEffect, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
@@ -246,6 +247,7 @@ export function WorkReportDetailModal({
                 ) : null}
               </dl>
             )}
+            {mode !== "correct" ? <ReportTimeNotes check={detail.timeCheck} className="-mt-2" /> : null}
 
             {!detail.submitted ? (
               <p className="text-xs text-muted">スタッフがまだ業務報告を提出していません。</p>

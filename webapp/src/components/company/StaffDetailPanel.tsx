@@ -289,6 +289,7 @@ export function StaffDetailPanel({
   clients,
   contractTemplates,
   uploadOnlyTemplates,
+  canCreateTemplate,
   allTeams,
   initialTab,
   onClose,
@@ -298,6 +299,7 @@ export function StaffDetailPanel({
   clients: ClientOption[];
   contractTemplates: Template[];
   uploadOnlyTemplates: UploadOnlyTemplate[];
+  canCreateTemplate: boolean;
   // 業務内容の候補は、単価を追加する画面で勤務先ごとに読み込むようにしたので使わない（呼び出し側との互換のため残す）
   knownTaskNames?: string[];
   allTeams: { id: string; name: string }[];
@@ -1834,6 +1836,9 @@ export function StaffDetailPanel({
         <ChooseBaseTemplateModal
           staffName={data.name}
           templates={contractTemplates}
+          clients={clients}
+          companyName={companyName}
+          canCreateTemplate={canCreateTemplate}
           existingContractCount={data.contracts.filter((c) => c.status !== "ENDED").length}
           onNext={(t) => setGenerateBaseTemplate(t)}
           onClose={() => setShowGenerateChoose(false)}

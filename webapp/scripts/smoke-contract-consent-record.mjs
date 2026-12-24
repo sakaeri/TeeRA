@@ -47,6 +47,8 @@ function canonicalJson(value) {
 const STAFF_UA = "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) SmokeTestBrowser/1.0";
 const browser = await chromium.launch({ executablePath: "/opt/pw-browsers/chromium" });
 const admin = await (await browser.newContext()).newPage();
+// 未設定の項目が残る契約書を送る時の確認は「OK」で進める
+admin.on("dialog", (d) => d.accept());
 const staff = await (
   await browser.newContext({ userAgent: STAFF_UA, extraHTTPHeaders: { "x-forwarded-for": "203.0.113.7" } })
 ).newPage();

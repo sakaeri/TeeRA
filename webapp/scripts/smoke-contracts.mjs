@@ -19,6 +19,8 @@ function log(label, ok) {
 const browser = await chromium.launch({ executablePath: "/opt/pw-browsers/chromium" });
 const adminCtx = await browser.newContext();
 const admin = await adminCtx.newPage();
+// 未設定の項目が残る契約書を送る時の確認は「OK」で進める
+admin.on("dialog", (d) => d.accept());
 const staffCtx = await browser.newContext();
 const staff = await staffCtx.newPage();
 

@@ -1,5 +1,7 @@
 "use client";
 
+import type { ReportTimeCheck } from "@/lib/reportTimeCheck";
+import { ReportTimeNotes } from "@/components/company/ReportTimeNotes";
 import { InfoPopupButton } from "@/components/InfoPopupButton";
 import { RequestDatesCalendar } from "@/components/company/RequestCalendars";
 import { useEffect, useState, useTransition, type ReactNode } from "react";
@@ -131,6 +133,7 @@ type PendingReportEntry = {
   clockOut: string | null;
   breakMinutes: number;
   computedHours: string;
+  timeCheck: ReportTimeCheck;
   comment: string | null;
   taskName: string | null;
   isUnscheduled: boolean;
@@ -475,6 +478,7 @@ export function DashboardView({
   uploadOnlyTemplates,
   companyName,
   contractClients,
+  canCreateTemplate,
   initialTab,
   initialOpenPopup,
   initialReportDetailId,
@@ -509,6 +513,7 @@ export function DashboardView({
   uploadOnlyTemplates: UploadOnlyTemplate[];
   companyName: string;
   contractClients: ClientOption[];
+  canCreateTemplate: boolean;
   initialTab?: DashboardTab;
   initialOpenPopup?: PopupKind;
   initialReportDetailId?: string;
@@ -678,6 +683,9 @@ export function DashboardView({
         <ChooseBaseTemplateModal
           staffName={generateTarget.name}
           templates={contractTemplates}
+          clients={contractClients}
+          companyName={companyName}
+          canCreateTemplate={canCreateTemplate}
           onNext={(t) => setGenerateBaseTemplate(t)}
           onClose={() => setGenerateTarget(null)}
         />
@@ -1278,12 +1286,18 @@ function PendingReportsPopup({
 }) {
   const [pending, startTransition] = useTransition();
   const [confirmBulk, setConfirmBulk] = useState(false);
+  const longCount = entries.filter((e) => e.timeCheck.warning).length;
   return (
     <PopupShell title="業務報告未承認" subtitle="確認して承認・差戻しを行ってください" onClose={onClose}>
       {allowBulkApprove && entries.length > 0 ? (
         confirmBulk ? (
           <div className="flex flex-col gap-2 rounded-xl bg-background p-3 text-sm">
             <p>この{entries.length}件をまとめて承認します。よろしいですか？</p>
+            {longCount > 0 ? (
+              <p className="rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-xs text-amber-900" data-testid="bulk-time-warning">
+                ⚠️ 勤務時間が長い報告が{longCount}件あります。先に内容を確かめてください。
+              </p>
+            ) : null}
             <div className="flex gap-2">
               <button type="button" onClick={() => setConfirmBulk(false)} className="flex-1 rounded-lg border border-border px-3 py-1.5 text-xs">
                 やめる
@@ -1334,6 +1348,9 @@ function PendingReportsPopup({
             <p className="mt-0.5 truncate text-xs text-muted">
               {[r.teamName, r.workplaceName, r.taskName].filter(Boolean).join("・")}
             </p>
+            {r.timeCheck.warning ? (
+              <p className="mt-1 text-xs font-semibold text-amber-800">⚠️ 勤務時間が長い報告（実働{r.computedHours}時間）</p>
+            ) : null}
           </div>
           <span className="shrink-0 rounded-lg bg-primary px-3 py-1.5 text-xs font-semibold text-primary-foreground">確認する</span>
         </button>
@@ -1412,6 +1429,7 @@ function WorkReportDetailModal({
                 <p className="text-lg font-semibold">{entry.computedHours}時間</p>
               </div>
             </div>
+            <ReportTimeNotes check={entry.timeCheck} className="mt-3" />
           </>
         ) : (
           <p className="rounded-xl bg-background p-3 text-sm">{entry.outcome}</p>

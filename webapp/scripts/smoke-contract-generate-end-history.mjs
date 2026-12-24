@@ -25,6 +25,8 @@ function psql(sql) {
 
 const browser = await chromium.launch({ executablePath: "/opt/pw-browsers/chromium" });
 const admin = await (await browser.newContext()).newPage();
+// 未設定の項目が残る契約書を送る時の確認は「OK」で進める
+admin.on("dialog", (d) => d.accept());
 const staff = await (await browser.newContext()).newPage();
 
 const adminEmail = `contract-gen-admin-${Date.now()}@example.com`;

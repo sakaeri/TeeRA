@@ -182,6 +182,7 @@ export default async function CompanyDashboardPage({ searchParams }: PageProps<"
         missingDocumentStaff={dashboardData.missingDocumentStaff}
         awaitingConsentStaff={dashboardData.awaitingConsentStaff}
         companyName={company.name}
+        canCreateTemplate={isCompanyScopeAdmin(membership)}
         contractClients={clients.map((c) => ({
           id: c.id,
           name: c.clientCompany?.name ?? c.proxyName ?? "(名称未設定)",

@@ -2,6 +2,7 @@
 
 import { MonthCancellations, type MonthCancellation } from "@/components/company/MonthCancellations";
 import { PdfLink } from "@/components/PdfLink";
+import { TeeShortageNotice } from "@/components/company/TeeShortageNotice";
 import { InfoPopupButton } from "@/components/InfoPopupButton";
 import { InvoiceLineGroups } from "@/components/company/InvoiceLineGroups";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
@@ -211,6 +212,7 @@ export function InvoiceEditor({
   const [note, setNoteState] = useState(invoice.note);
   const [regNumber, setRegNumber] = useState(invoice.invoiceRegistrationNumber);
   const [showIssueConfirm, setShowIssueConfirm] = useState(false);
+  const [teeShortage, setTeeShortage] = useState(false);
   const [showAddLineModal, setShowAddLineModal] = useState(false);
   // 押したらすぐ切り替わって見えるように、画面側でも持っておく
   const [groupLinesByTask, setGroupLinesByTask] = useState(invoice.groupLinesByTask);
@@ -221,9 +223,17 @@ export function InvoiceEditor({
   // 同月内の再発行、および無料枠内の発行は確認を挟まずそのまま発行する。
   // Teeを実際に課金する時だけ確認ダイアログを出す（無料なのに確認を
   // 挟まれるのは煩わしいという指摘への対応）。
+  function issue() {
+    startTransition(async () => {
+      const result = await issueInvoiceAction(invoice.id);
+      setTeeShortage(!result.ok);
+      setShowIssueConfirm(false);
+    });
+  }
   function issueOrConfirm() {
+    setTeeShortage(false);
     if (invoice.issues.length > 0 || willUseFreeQuota) {
-      startTransition(() => issueInvoiceAction(invoice.id));
+      issue();
     } else {
       setShowIssueConfirm(true);
     }
@@ -586,6 +596,9 @@ export function InvoiceEditor({
           </div>
         ) : null}
 
+        {teeShortage ? (
+          <TeeShortageNotice>発行には1Teeが必要です。請求書は下書きのまま残っているので、チャージしてからもう一度発行してください。</TeeShortageNotice>
+        ) : null}
         {showIssueConfirm ? (
           <div className="mt-4 rounded-lg border border-accent bg-accent/10 p-4 text-sm">
             {/* willUseFreeQuotaの時はissueOrConfirmが確認を挟まず即発行する
@@ -595,12 +608,7 @@ export function InvoiceEditor({
               <button
                 type="button"
                 disabled={pending}
-                onClick={() =>
-                  startTransition(async () => {
-                    await issueInvoiceAction(invoice.id);
-                    setShowIssueConfirm(false);
-                  })
-                }
+                onClick={issue}
                 className="rounded-lg bg-primary px-4 py-1.5 text-sm font-semibold text-primary-foreground"
               >
                 発行する

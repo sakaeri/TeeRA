@@ -13,6 +13,7 @@ import {
   assignUploadOnlyTemplateAction,
 } from "@/app/company/contracts/actions";
 import { ImageDropzone } from "@/components/ImageDropzone";
+import { confirmContractGaps, contractGaps } from "@/lib/contractGaps";
 
 export type Template = {
   id: string;
@@ -346,15 +347,34 @@ export function GenerateOrUploadChoiceModal({
   );
 }
 
+// 契約書に「未設定」のまま載る項目の一覧（送る前に気づけるように出す）
+export function ContractGapsNotice({ gaps, children }: { gaps: string[]; children?: React.ReactNode }) {
+  if (gaps.length === 0) return null;
+  return (
+    <div className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-xs text-amber-900" data-testid="contract-gaps">
+      <p className="font-semibold">⚠️ 未設定の項目があります</p>
+      <p className="mt-1">{gaps.join("・")}</p>
+      {children ? <p className="mt-1">{children}</p> : null}
+    </div>
+  );
+}
+
 export function ChooseBaseTemplateModal({
   staffName,
   templates,
+  clients,
+  companyName,
+  canCreateTemplate,
   existingContractCount = 0,
   onNext,
   onClose,
 }: {
   staffName: string;
   templates: Template[];
+  clients: ClientOption[];
+  companyName: string;
+  // テンプレートを作れるのは本部だけ（チームのマネージャーには作る入口を出さない）
+  canCreateTemplate: boolean;
   existingContractCount?: number;
   onNext: (template: Template) => void;
   onClose: () => void;
@@ -362,7 +382,19 @@ export function ChooseBaseTemplateModal({
   const [templateId, setTemplateId] = useState("");
   const [acknowledged, setAcknowledged] = useState(false);
   const selected = templates.find((t) => t.id === templateId) ?? null;
+  const [creating, setCreating] = useState(false);
   const needsAcknowledgement = existingContractCount > 0;
+
+  if (creating) {
+    return (
+      <TemplateModal
+        clients={clients}
+        companyName={companyName}
+        onSaved={(created) => setTemplateId(created.id)}
+        onClose={() => setCreating(false)}
+      />
+    );
+  }
 
   return (
     <div className="fixed inset-0 z-30 flex items-center justify-center bg-black/30 p-4" onClick={onClose}>
@@ -388,7 +420,10 @@ export function ChooseBaseTemplateModal({
         ) : null}
 
         {templates.length === 0 ? (
-          <p className="text-sm text-muted">利用できる契約書テンプレートがありません。先にテンプレートを作成してください。</p>
+          <p className="text-sm text-muted">
+            契約書のもとになるテンプレートがまだありません。
+            {canCreateTemplate ? "雇用形態・業務内容・賃金などを入れて作ると、続けて契約書を作れます。" : "本部の管理者に作成を依頼してください。"}
+          </p>
         ) : (
           <label className="flex flex-col gap-1 text-xs">
             <span>
@@ -409,14 +444,30 @@ export function ChooseBaseTemplateModal({
           </label>
         )}
 
-        <button
-          type="button"
-          disabled={!selected || (needsAcknowledgement && !acknowledged)}
-          onClick={() => selected && onNext(selected)}
-          className="mt-4 w-full rounded-lg bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground disabled:opacity-60"
-        >
-          次へ
-        </button>
+        {canCreateTemplate ? (
+          <button
+            type="button"
+            onClick={() => setCreating(true)}
+            className={
+              templates.length === 0
+                ? "mt-4 w-full rounded-lg bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground"
+                : "mt-2 text-xs font-semibold text-primary underline"
+            }
+          >
+            ＋ 新しいテンプレートを作る
+          </button>
+        ) : null}
+
+        {templates.length > 0 ? (
+          <button
+            type="button"
+            disabled={!selected || (needsAcknowledgement && !acknowledged)}
+            onClick={() => selected && onNext(selected)}
+            className="mt-4 w-full rounded-lg bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground disabled:opacity-60"
+          >
+            次へ
+          </button>
+        ) : null}
       </div>
     </div>
   );
@@ -443,7 +494,10 @@ export function AssignOrCustomizeModal({
   const [contractStartDate, setContractStartDate] = useState(todayJst());
   const [pending, startTransition] = useTransition();
 
+  const gaps = contractGaps(template);
+
   function submit() {
+    if (!confirmContractGaps(gaps)) return;
     startTransition(async () => {
       await assignExistingTemplateAction(template.id, staffUserId, contractStartDate);
       onAssigned();
@@ -466,6 +520,14 @@ export function AssignOrCustomizeModal({
             {template.wageAmount}円
           </p>
         </div>
+
+        {gaps.length > 0 ? (
+          <div className="mb-4">
+            <ContractGapsNotice gaps={gaps}>
+              契約書に「未設定」と載ります。下の「内容を編集して専用の契約書を作る」から入れられます。
+            </ContractGapsNotice>
+          </div>
+        ) : null}
 
         <label className="flex flex-col gap-1 text-xs">
           <span>
@@ -950,6 +1012,27 @@ export function TemplateModal({
   }
 
   const canSubmit = Boolean(jobDescription) && Number(wageAmount) > 0;
+  const gaps = contractGaps({
+    scheduleType,
+    fixedWeekdays,
+    workStartTime,
+    workEndTime,
+    restNote,
+    paymentClosingDay,
+    paymentDay,
+    contractPeriodType,
+    contractEndDate,
+  });
+
+  function submit() {
+    // スタッフに送る契約書の時だけ確かめる（テンプレートは後から直せる）
+    if (generateForStaff && !confirmContractGaps(gaps)) return;
+    startTransition(async () => {
+      const created = await submitTemplate();
+      if (created) onSaved?.(created);
+      onClose();
+    });
+  }
 
   async function submitTemplate() {
     const payload = {
@@ -1241,7 +1324,7 @@ export function TemplateModal({
             ) : (
               <div className="flex flex-col gap-1">
                 {scheduleType === "FIXED" ? (
-                  <p className="text-sm">{offDayLabel || "勤務日を選択すると自動で表示されます"}</p>
+                  <p className="text-sm">{fixedWeekdays.length > 0 ? offDayLabel || "なし" : "勤務日を選択すると自動で表示されます"}</p>
                 ) : null}
                 <input
                   type="text"
@@ -1564,6 +1647,14 @@ export function TemplateModal({
           </div>
         ) : null}
 
+        {!readOnly && canSubmit && gaps.length > 0 ? (
+          <div className="mt-6">
+            <ContractGapsNotice gaps={gaps}>
+              このままだと契約書に「未設定」と載ります。{preview ? "「内容を編集する」から入れられます。" : "上の欄で入れられます。"}
+            </ContractGapsNotice>
+          </div>
+        ) : null}
+
         {!readOnly ? (
           <div className="mt-6 flex gap-2">
             <button
@@ -1577,13 +1668,7 @@ export function TemplateModal({
             <button
               type="button"
               disabled={pending || !canSubmit}
-              onClick={() =>
-                startTransition(async () => {
-                  const created = await submitTemplate();
-                  if (created) onSaved?.(created);
-                  onClose();
-                })
-              }
+              onClick={submit}
               className="flex-1 rounded-lg bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground disabled:opacity-60"
             >
               {generateForStaff ? (

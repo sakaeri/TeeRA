@@ -21,6 +21,8 @@ writeFileSync(fakePdfPath, "%PDF-1.4 fake contract scan for smoke test");
 
 const browser = await chromium.launch({ executablePath: "/opt/pw-browsers/chromium" });
 const admin = await (await browser.newContext()).newPage();
+// 未設定の項目が残る契約書を送る時の確認は「OK」で進める
+admin.on("dialog", (d) => d.accept());
 
 const adminEmail = `contract-upload-admin-${Date.now()}@example.com`;
 

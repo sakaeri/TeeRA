@@ -1,5 +1,6 @@
 "use client";
 
+import type { ReportTimeCheck } from "@/lib/reportTimeCheck";
 import { AllowancesSettings, type AllowanceRow, type AllowanceTargets } from "@/components/company/AllowancesSettings";
 import { CLOSING_DAY_OPTIONS, closingDayLabel } from "@/lib/closingPeriod";
 import { ROUNDING_MODE_LABEL, ROUNDING_UNIT_OPTIONS, roundingLabel, type TimeRounding, type TimeRoundingMode } from "@/lib/timeRounding";
@@ -91,6 +92,7 @@ type WorkReportRow = {
   outcome: string;
   date: string;
   computedHours: string;
+  timeCheck: ReportTimeCheck;
   comment: string | null;
   taskName: string | null;
   clockInTime: string | null;
@@ -618,7 +620,7 @@ function HowToSection() {
           alt="業務報告の承認画面"
           steps={[
             "「設定」→「業務報告」タブを開く",
-            "スタッフから提出された実働時間・業務内容を確認する",
+            "スタッフから提出された時刻・実働時間・業務内容を確認する。シフトの予定も並んで出て、予定より1時間以上長い勤務には注意が出る（退勤の押し忘れなどに気づける）",
             "問題なければ「承認する」。時間・勤務先・業務内容や、出勤／欠勤／勤務先キャンセルの区分が違う場合は「内容を直す」でこちらから直し、スタッフが確認すると完了。スタッフ本人に直してほしい時は「スタッフに直してもらう」で理由を書いて戻す",
             "スタッフが当日に別の現場へ回って報告の勤務先を変えた時は「A → B（スタッフが変更）」と出て、承認は新しい勤務先がする。元の依頼主のシフトは取消（振替）になり、やることの「振替」からカレンダーの変更履歴でキャンセル料を入れる（なしも選べる）",
             "承認した後に間違いに気づいたら、カレンダーやスタッフ詳細から報告を開き「承認を取り消して直す」。承認前に戻るので、直して承認し直す（報告は消えない。発行済みの給料明細・請求書は作り直す）",

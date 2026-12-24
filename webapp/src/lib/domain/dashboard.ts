@@ -1,4 +1,5 @@
 import "server-only";
+import { reportTimeCheck } from "@/lib/reportTimeCheck";
 import { approvalPeriodMonth, isMonthlyApproval, isMonthlyApprovalDeferred } from "@/lib/reportApprovalTiming";
 import { prisma } from "@/lib/prisma";
 import { listPendingReportsForCompany } from "@/lib/domain/workReports";
@@ -353,6 +354,7 @@ export function computePendingReportEntries(data: DashboardData, companyId?: str
     clockOut: r.clockOut ? formatJstTime(r.clockOut) : null,
     breakMinutes: r.breakMinutes,
     computedHours: (r.computedMinutes / 60).toFixed(1),
+    timeCheck: reportTimeCheck(r, r.shift),
     comment: r.comment,
     taskName: r.taskName ?? r.shift.taskName,
     isUnscheduled: r.shift.createdVia === "STAFF_REPORT",
