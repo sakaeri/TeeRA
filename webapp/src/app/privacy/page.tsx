@@ -75,7 +75,7 @@ export default function PrivacyPage() {
               <p>運営者は、本サービスの提供に必要な範囲で、個人情報の取り扱いを次のような事業者に委託しています。委託先は、運営者が適切に管理します。</p>
               <Ol
                 items={[
-                  "サーバー・ファイルの保管：Vercel Inc.（米国）",
+                  "サーバー・ファイルの保管、アクセス解析：Vercel Inc.（米国）",
                   "決済：Stripe, Inc.（米国）",
                   "メールの送信：Resend, Inc.（米国）",
                   "データベースの保管：Supabase, Inc.（米国）",
@@ -111,7 +111,7 @@ export default function PrivacyPage() {
         },
         {
           title: "9. Cookieなどの利用",
-          body: <p>本サービスは、ログインの状態を保つためなどにCookieを使います。広告のためのCookieは使っていません。</p>,
+          body: <p>本サービスは、ログインの状態を保つためなどにCookieを使います。広告のためのCookieは使っていません。トップページや登録画面などの公開ページでは、見られた回数・参照元・端末の種類などを、Cookieを使わない方法（Vercel Web Analytics）で集計しています。</p>,
         },
         {
           title: "10. 改定",

@@ -11,5 +11,5 @@ export const LEGAL_OPERATOR = {
 };
 
 // 利用規約・プライバシーポリシーの版。中身を変えたら日付を更新する（登録時に同意した版として記録する）。
-export const LEGAL_VERSION = "2026-12-06";
-export const LEGAL_VERSION_LABEL = "2026年12月6日";
+export const LEGAL_VERSION = "2026-12-24";
+export const LEGAL_VERSION_LABEL = "2026年12月24日";
