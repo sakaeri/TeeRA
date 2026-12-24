@@ -10,7 +10,7 @@ type Tx = Prisma.TransactionClient;
 // 元のシフトは一覧から消えるのに募集側のfilledカウントだけ残ってしまい、
 // 「1/1なのに確定スタッフが誰もいない」という不整合になる（cancelShiftと
 // 同じ考え方 — 発生元を必ず巻き戻す）。
-export async function supersedeShift(
+async function supersedeShift(
   tx: Tx,
   params: { shiftId: string; newShiftId: string; confirmedByUserId: string },
 ) {
@@ -95,6 +95,61 @@ function timeRangesOverlapWithBuffer(
 // キャンセル料の記録（ShiftCancellation）は残るので請求には影響しない。
 export async function releaseHeldShiftsOnReassign(client: Tx | typeof prisma, staffUserId: string, date: Date) {
   await client.shift.updateMany({ where: { staffUserId, date, status: "ON_HOLD" }, data: { status: "CANCELLED" } });
+}
+
+export type ConflictView = {
+  id: string;
+  startTime: string | null;
+  endTime: string | null;
+  // 確認して続けると、新しいシフトに入れ替わって消えるか（他社のシフトは消えずに残る）
+  replaced: boolean;
+};
+
+// 重なったシフトのうち、画面に渡してよい項目だけにする。掛け持ちの人では他社の
+// シフトも含まれるため、備考・業務内容などの中身は渡さない。
+export function toConflictView(
+  shift: { id: string; companyId: string; companyRelationshipId: string | null; startTime: string | null; endTime: string | null },
+  scope: { companyId: string; companyRelationshipId?: string },
+): ConflictView {
+  return {
+    id: shift.id,
+    startTime: shift.startTime,
+    endTime: shift.endTime,
+    replaced:
+      shift.companyId === scope.companyId &&
+      (!scope.companyRelationshipId || shift.companyRelationshipId === scope.companyRelationshipId),
+  };
+}
+
+// 重なりを確認して続けた時、新しいシフトに入れ替わる分を取り消す。渡されたIDのうち、
+// 同じ会社・同じスタッフ・同じ日の確定シフトだけが対象（他社のシフトには触れない）。
+export async function supersedeOverriddenShifts(
+  tx: Tx,
+  params: {
+    overrideShiftIds: string[] | undefined;
+    companyId: string;
+    companyRelationshipId?: string;
+    staffUserId: string;
+    date: Date;
+    newShiftId: string;
+    confirmedByUserId: string;
+  },
+) {
+  if (!params.overrideShiftIds?.length) return;
+  const targets = await tx.shift.findMany({
+    where: {
+      id: { in: params.overrideShiftIds, not: params.newShiftId },
+      companyId: params.companyId,
+      companyRelationshipId: params.companyRelationshipId,
+      staffUserId: params.staffUserId,
+      date: params.date,
+      status: "CONFIRMED",
+    },
+    select: { id: true },
+  });
+  for (const { id } of targets) {
+    await supersedeShift(tx, { shiftId: id, newShiftId: params.newShiftId, confirmedByUserId: params.confirmedByUserId });
+  }
 }
 
 export async function findConflictingShifts(
@@ -205,6 +260,7 @@ export async function createAssignedShift(params: {
   note?: string;
   confirmedByUserId: string;
   overrideShiftIds?: string[]; // set when the caller has already confirmed the override(s) with staff — one entry per conflicting shift being superseded
+  overrideOnlyRelationshipId?: string; // 指定した取引先の現場のシフトだけを入れ替える（依頼主が派遣会社の名義で作る時）
   confirmedDespiteOffRequest?: boolean; // set when the caller has already confirmed assigning despite a pending 休み希望
   companyRelationshipId?: string; // set for 取引先オーダー (source becomes CLIENT, billable on that client's invoice)
   taskName?: string; // 業務内容 — 単価は保持しない。給与/請求計算時にその都度参照される
@@ -273,13 +329,15 @@ export async function createAssignedShift(params: {
       });
     }
 
-    for (const overriddenId of params.overrideShiftIds ?? []) {
-      await supersedeShift(tx, {
-        shiftId: overriddenId,
-        newShiftId: created.id,
-        confirmedByUserId: params.confirmedByUserId,
-      });
-    }
+    await supersedeOverriddenShifts(tx, {
+      overrideShiftIds: params.overrideShiftIds,
+      companyId: params.companyId,
+      companyRelationshipId: params.overrideOnlyRelationshipId,
+      staffUserId: params.staffUserId,
+      date: params.date,
+      newShiftId: created.id,
+      confirmedByUserId: params.confirmedByUserId,
+    });
 
     await autoResolveMatchingWorkRequest(tx, {
       staffUserId: params.staffUserId,

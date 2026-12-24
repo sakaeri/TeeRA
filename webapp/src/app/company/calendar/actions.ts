@@ -6,10 +6,13 @@ import { setShiftAllowances, type ShiftAllowanceInput } from "@/lib/domain/allow
 import { requireCompanyAdminOrEditor } from "@/lib/auth/session";
 import { canManageShifts, isCompanyScopeAdmin } from "@/lib/auth/permissions";
 import { prisma } from "@/lib/prisma";
+import { assertClientOfCompany, assertTeamsOwnedByCompany, assertUserInCompany } from "@/lib/domain/ownership";
 import {
   createAssignedShift,
   findConflictingShifts,
   findPendingOffRequest,
+  toConflictView,
+  type ConflictView,
   cancelShift,
   dismissShiftRequest,
   updateShiftTime,
@@ -84,10 +87,20 @@ export async function createAssignedShiftAction(input: {
     shiftCompanyId = rel.agencyCompanyId;
     effectiveCompanyRelationshipId = rel.id;
     effectiveTeamId = undefined;
+  } else {
+    await assertUserInCompany(membership.companyId, input.staffUserId);
+    await assertTeamsOwnedByCompany(membership.companyId, [input.teamId]);
+    await assertClientOfCompany(membership.companyId, input.companyRelationshipId);
   }
+  // 重なりの確認で「このシフトに入れ替わる」のは、これから作るシフトと同じ会社のものだけ
+  // （依頼主が派遣会社の名義で作る時は、自社の現場のものだけ）
+  const replaceScope = {
+    companyId: shiftCompanyId,
+    companyRelationshipId: input.viaAgencyRelationshipId ? effectiveCompanyRelationshipId : undefined,
+  };
 
   const offRequestDates: string[] = [];
-  const conflictsByDate: { date: string; conflicts: { id: string; startTime: string | null; endTime: string | null }[] }[] = [];
+  const conflictsByDate: { date: string; conflicts: ConflictView[] }[] = [];
   const createdShiftIds: string[] = [];
 
   // 先に全部の日を確かめてから作る（何も書き込まない）。以前は1日ずつ作りながら確かめ、途中で
@@ -107,7 +120,7 @@ export async function createAssignedShiftAction(input: {
         isAllDay: input.isAllDay,
         isUndecided: input.isUndecided,
       });
-      if (conflicts.length > 0) conflictsByDate.push({ date, conflicts });
+      if (conflicts.length > 0) conflictsByDate.push({ date, conflicts: conflicts.map((c) => toConflictView(c, replaceScope)) });
     }
   }
   if (offRequestDates.length > 0) return { status: "off_request" as const, offRequestDates };
@@ -129,12 +142,13 @@ export async function createAssignedShiftAction(input: {
       confirmedByUserId: userId,
       createdByCompanyId: membership.companyId,
       overrideShiftIds: input.overridesByDate?.[date],
+      overrideOnlyRelationshipId: replaceScope.companyRelationshipId,
       confirmedDespiteOffRequest: input.confirmedOffDates?.includes(date),
     });
     if (result.status === "off_request") {
       offRequestDates.push(date);
     } else if (result.status === "conflict") {
-      conflictsByDate.push({ date, conflicts: result.conflicts });
+      conflictsByDate.push({ date, conflicts: result.conflicts.map((c) => toConflictView(c, replaceScope)) });
     } else {
       createdShiftIds.push(result.shift.id);
     }
@@ -187,6 +201,7 @@ export async function createPublicRecruitmentAction(input: {
 }) {
   const { userId, membership } = await requireCompanyAdminOrEditor();
   if (!canManageShifts(membership, input.teamId)) throw new Error("forbidden");
+  await assertTeamsOwnedByCompany(membership.companyId, [input.teamId]);
 
   await createPublicRecruitment({
     companyRelationshipId: input.companyRelationshipId || undefined,
@@ -382,8 +397,16 @@ export async function assignStaffToRecruitmentAction(input: {
     if (result.status === "created") {
       revalidatePath("/company/calendar");
       revalidatePath("/company");
+      return { status: "created" as const };
     }
-    return result;
+    // 他社のシフト・希望のことがあるので、画面で使う項目だけを返す
+    if (result.status === "conflict") {
+      return {
+        status: "conflict" as const,
+        conflicts: result.conflicts.map((c) => toConflictView(c, { companyId: membership.companyId })),
+      };
+    }
+    return { status: "off_request" as const };
   } catch (error) {
     // 同じスタッフを重複して追加しようとした場合（一覧が更新される前に
     // 連続でボタンを押した等）はDBのユニーク制約違反になる。

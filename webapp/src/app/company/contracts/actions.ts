@@ -29,6 +29,7 @@ import {
   type TemplateInput,
   type UploadOnlyTemplateInput,
 } from "@/lib/domain/contracts";
+import { assertClientOfCompany } from "@/lib/domain/ownership";
 import { createStaffNotice } from "@/lib/domain/notices";
 import { moveContractStartEarlier } from "@/lib/domain/payroll";
 import { listAllowances } from "@/lib/domain/allowances";
@@ -49,6 +50,7 @@ type CreateTemplateInput = Omit<TemplateInput, "companyId">;
 export async function createTemplateAction(input: CreateTemplateInput) {
   const { membership } = await requireCompanyAdminOrEditor();
   if (!canManage(membership)) throw new Error("forbidden");
+  await assertRelationshipOwned(membership.companyId, input.companyRelationshipId);
 
   const template = await createTemplate({ ...input, companyId: membership.companyId });
   revalidatePath("/company/settings");
@@ -64,8 +66,9 @@ export async function updateTemplateAction(
   const { membership } = await requireCompanyAdminOrEditor();
   if (!canManage(membership)) throw new Error("forbidden");
   await prisma.contractTemplate.findFirstOrThrow({ where: { id: templateId, companyId: membership.companyId } });
+  await assertRelationshipOwned(membership.companyId, changes.companyRelationshipId);
 
-  await updateOrDuplicateTemplate({ templateId, changes, duplicateTitle });
+  await updateOrDuplicateTemplate({ templateId, changes: { ...changes, companyId: membership.companyId }, duplicateTitle });
   revalidatePath("/company/settings");
 }
 
@@ -83,12 +86,8 @@ export async function deleteTemplateAction(templateId: string) {
 // 登録した場合でも、単価を設定すべきなのは常に派遣会社側であるべきなので
 // agencyCompanyIdで見る（company/actions.tsのassertRelationshipAgencySide
 // と同じ考え方）。
-async function assertRelationshipOwned(companyId: string, companyRelationshipId?: string) {
-  if (!companyRelationshipId) return;
-  const rel = await prisma.companyRelationship.findFirst({
-    where: { id: companyRelationshipId, agencyCompanyId: companyId },
-  });
-  if (!rel) throw new Error("forbidden");
+async function assertRelationshipOwned(companyId: string, companyRelationshipId?: string | null) {
+  await assertClientOfCompany(companyId, companyRelationshipId);
 }
 
 // 業務内容の登録のみ行う（単価は付けない）— シフト作成モーダルのその場追加
@@ -359,6 +358,7 @@ export async function generateStaffContractAction(input: CreateTemplateInput, st
     where: { userId: staffUserId, companyId: membership.companyId, OR: [{ role: "STAFF" }, { canWorkShifts: true }] },
   });
   if (!staffMembership) throw new Error("forbidden");
+  await assertRelationshipOwned(membership.companyId, input.companyRelationshipId);
 
   await generateStaffContractFromNewTemplate({
     companyId: membership.companyId,

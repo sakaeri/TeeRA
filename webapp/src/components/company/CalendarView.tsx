@@ -2537,7 +2537,7 @@ function MultiAssignModal({
   const [phase, setPhase] = useState<"select" | "done">("select");
   const [pending, startTransition] = useTransition();
   const [results, setResults] = useState<{ name: string; ok: boolean; reason?: string }[]>([]);
-  const [conflicts, setConflicts] = useState<{ id: string; startTime: string | null; endTime: string | null }[] | null>(
+  const [conflicts, setConflicts] = useState<ShiftConflict[] | null>(
     null,
   );
   const [overrideChecked, setOverrideChecked] = useState(false);
@@ -2658,7 +2658,7 @@ function MultiAssignModal({
               <p className="mb-1 font-semibold">{conflictTargetName}さんは他のシフトと重複しています。</p>
               <ul className="mb-2 list-disc pl-4">
                 {conflicts.map((c) => (
-                  <li key={c.id}>{c.startTime ? timeRangeLabel(c.startTime, c.endTime) : "終日/未定"}</li>
+                  <li key={c.id}>{conflictLabel(c)}</li>
                 ))}
               </ul>
               <label className="mb-2 flex items-center gap-1">
@@ -2726,6 +2726,14 @@ function MultiAssignModal({
   );
 }
 
+type ShiftConflict = { id: string; startTime: string | null; endTime: string | null; replaced: boolean };
+
+// 確認して続けても他社のシフトは消えないので、消えるものと見分けられるようにする
+function conflictLabel(c: ShiftConflict) {
+  const time = c.startTime ? timeRangeLabel(c.startTime, c.endTime) : "終日/未定";
+  return c.replaced ? time : `${time}（他社のシフトのため、そのまま残ります）`;
+}
+
 function RecruitmentAssignControls({
   recruitmentId,
   remaining,
@@ -2737,7 +2745,7 @@ function RecruitmentAssignControls({
 }) {
   const [staffUserId, setStaffUserId] = useState(staffOptions[0]?.id ?? "");
   const [confirming, setConfirming] = useState(false);
-  const [conflicts, setConflicts] = useState<{ id: string; startTime: string | null; endTime: string | null }[] | null>(null);
+  const [conflicts, setConflicts] = useState<ShiftConflict[] | null>(null);
   const [offRequestWarning, setOffRequestWarning] = useState(false);
   const [overrideChecked, setOverrideChecked] = useState(false);
   const [offConfirmChecked, setOffConfirmChecked] = useState(false);
@@ -2886,7 +2894,7 @@ function RecruitmentAssignControls({
         >
           <ul className="mb-3 list-disc pl-4 text-sm text-muted">
             {conflicts.map((c) => (
-              <li key={c.id}>{c.startTime ? timeRangeLabel(c.startTime, c.endTime) : "終日/未定"}</li>
+              <li key={c.id}>{conflictLabel(c)}</li>
             ))}
           </ul>
           <label className="mb-4 flex items-center gap-1.5 text-sm">
@@ -4021,7 +4029,7 @@ function AssignShiftModal({
   const [isUndecided, setIsUndecided] = useState(false);
   const [note, setNote] = useState("");
   const [conflictsByDate, setConflictsByDate] = useState<
-    { date: string; conflicts: { id: string; startTime: string | null; endTime: string | null }[] }[] | null
+    { date: string; conflicts: ShiftConflict[] }[] | null
   >(null);
   const [offRequestDates, setOffRequestDates] = useState<string[] | null>(null);
   // 休み希望の日ごとの「確認済み」（全部の日を確認済みにするか外すと作成できる）
@@ -4642,7 +4650,7 @@ function AssignShiftModal({
             <ul className="mb-2 list-disc pl-4">
               {conflictsByDate.map(({ date, conflicts }) => (
                 <li key={date}>
-                  {date}: {conflicts.map((c) => (c.startTime ? timeRangeLabel(c.startTime, c.endTime) : "終日/未定")).join("、")}
+                  {date}: {conflicts.map(conflictLabel).join("、")}
                 </li>
               ))}
             </ul>
@@ -5318,7 +5326,7 @@ function OrderAssignDropdown({
 }) {
   const [recruitmentId, setRecruitmentId] = useState("");
   const [confirming, setConfirming] = useState(false);
-  const [conflicts, setConflicts] = useState<{ id: string; startTime: string | null; endTime: string | null }[] | null>(null);
+  const [conflicts, setConflicts] = useState<ShiftConflict[] | null>(null);
   const [offRequestWarning, setOffRequestWarning] = useState(false);
   const [overrideChecked, setOverrideChecked] = useState(false);
   const [offConfirmChecked, setOffConfirmChecked] = useState(false);
@@ -5462,7 +5470,7 @@ function OrderAssignDropdown({
         >
           <ul className="mb-3 list-disc pl-4 text-sm text-muted">
             {conflicts.map((c) => (
-              <li key={c.id}>{c.startTime ? timeRangeLabel(c.startTime, c.endTime) : "終日/未定"}</li>
+              <li key={c.id}>{conflictLabel(c)}</li>
             ))}
           </ul>
           <label className="mb-4 flex items-center gap-1.5 text-sm">

@@ -34,10 +34,13 @@ export async function GET(request: Request) {
   const [shifts, company, team, relationship] = await Promise.all([
     listShiftsForMonth({ companyId: membership.companyId, year, month, teamId, companyRelationshipId }),
     prisma.company.findUniqueOrThrow({ where: { id: membership.companyId } }),
-    teamId ? prisma.team.findUnique({ where: { id: teamId } }) : null,
+    teamId ? prisma.team.findFirst({ where: { id: teamId, companyId: membership.companyId } }) : null,
     companyRelationshipId
-      ? prisma.companyRelationship.findUnique({
-          where: { id: companyRelationshipId },
+      ? prisma.companyRelationship.findFirst({
+          where: {
+            id: companyRelationshipId,
+            OR: [{ agencyCompanyId: membership.companyId }, { clientCompanyId: membership.companyId }],
+          },
           include: { clientCompany: true, agencyCompany: true },
         })
       : null,

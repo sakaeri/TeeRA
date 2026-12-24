@@ -241,7 +241,8 @@ export async function inviteProxyUpgrade(params: {
   createdByUserId: string;
 }) {
   const membership = await prisma.companyMembership.findFirst({
-    where: { userId: params.proxyUserId, companyId: params.companyId },
+    // 本人がログインできる本アカウントは対象外（別の人に引き継がれると乗っ取りになる）
+    where: { userId: params.proxyUserId, companyId: params.companyId, user: { isProxy: true } },
   });
   if (!membership) throw new Error("proxy_membership_not_found");
 
