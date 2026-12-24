@@ -338,6 +338,25 @@ model IdDocumentUploadHistory {
   @@index([membershipId, createdAt])
 }
 
+// 身分証・契約書の書面など、見てよい人が限られるファイル。中身は1つずつ別の鍵で
+// 暗号化してVercel Blobに置くので、置き場所のURLが漏れても読めない。画面には
+// /api/files/[id] を渡し、権限を確かめてから復号して返す（lib/domain/privateFiles.ts）。
+model PrivateFile {
+  id               String    @id @default(cuid())
+  companyId        String
+  uploadedByUserId String
+  subjectUserId    String? // 誰の書類か（身分証・契約書）。やることの画像はnull
+  attachedAt       DateTime? // 書類として保存した日時。それまではアップロードした本人だけが見られる
+  blobUrl          String
+  encryptionKey    String
+  contentType      String
+  legacyUrl        String? // 公開で置いていた頃のファイルのうち、まだ消していないもの
+  createdAt        DateTime  @default(now())
+
+  @@index([subjectUserId])
+  @@index([legacyUrl])
+}
+
 enum PaidLeaveEventType {
   GRANT // 付与（残日数が増える）
   USE // 給料明細での使用日数入力による消化（残日数が減る）

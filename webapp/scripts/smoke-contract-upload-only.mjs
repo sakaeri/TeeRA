@@ -2,6 +2,7 @@ import { chromium } from "playwright-core";
 import { execSync } from "node:child_process";
 import { writeFileSync } from "node:fs";
 import { extractMagicLinkFromLog } from "./_lib/magicLinkAuth.mjs";
+import { insertUploadedFile } from "./_lib/privateFile.mjs";
 
 function log(label, ok) {
   console.log(`${ok ? "OK  " : "FAIL"} ${label}`);
@@ -39,13 +40,14 @@ try {
   // ロードAPIは失敗する（smoke-profile-team-proxy-iddoc-edits.mjsと同じ
   // 回避策）。アップロードモーダルの動作自体の確認が目的なので、/api/upload
   // をモックして固定URLを返す。
-  await admin.route("**/api/upload", (route) =>
-    route.fulfill({
+  await admin.route("**/api/upload", (route) => {
+    const url = insertUploadedFile(psql, { companyId: psql(`select "companyId" from "CompanyMembership" m join "User" u on u.id=m."userId" where u.email='${adminEmail}';`), uploaderEmail: adminEmail, ext: "pdf" });
+    return route.fulfill({
       status: 200,
       contentType: "application/json",
-      body: JSON.stringify({ url: "https://example.com/signed-contract.pdf" }),
-    }),
-  );
+      body: JSON.stringify({ url }),
+    });
+  });
 
   // base ACTIVE template to generate from (used by the normal-mode sanity check)
   await admin.goto("http://localhost:3000/company/settings?tab=contracts");
@@ -112,7 +114,7 @@ try {
   );
   const [status, uploadedUrl, hasConsentedAt] = contractRow.split("|");
   log("アップロードで作成した契約は即座にACTIVEになる（同意待ちを経由しない）", status === "ACTIVE");
-  log("アップロードした署名済み書面のURLが記録される", uploadedUrl === "https://example.com/signed-contract.pdf");
+  log("アップロードした署名済み書面のURLが記録される", /^\/api\/files\/testfile\w+\.pdf$/.test(uploadedUrl));
   log("consentedAtも同時に記録される", hasConsentedAt === "true");
 
   const templateRow = psql(

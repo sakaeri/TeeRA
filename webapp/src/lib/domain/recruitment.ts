@@ -8,7 +8,7 @@ import {
   findConflictingShifts,
   findPendingOffRequest,
   isPastDate,
-  supersedeShift,
+  supersedeOverriddenShifts,
   timeRangesOverlap,
 } from "@/lib/domain/shifts";
 import { todayJst } from "@/lib/date";
@@ -738,13 +738,14 @@ export async function assignStaffToRecruitment(params: {
       });
     }
 
-    for (const overriddenId of params.overrideShiftIds ?? []) {
-      await supersedeShift(tx, {
-        shiftId: overriddenId,
-        newShiftId: shift.id,
-        confirmedByUserId: params.assignedByUserId,
-      });
-    }
+    await supersedeOverriddenShifts(tx, {
+      overrideShiftIds: params.overrideShiftIds,
+      companyId: params.assignerCompanyId,
+      staffUserId: params.staffUserId,
+      date: recruitment.date,
+      newShiftId: shift.id,
+      confirmedByUserId: params.assignedByUserId,
+    });
 
     return { status: "created" as const, entry, shift };
   });

@@ -46,7 +46,7 @@ export function PromoImagePicker({
     const uploaded: string[] = [];
     for (const file of accepted) {
       try {
-        uploaded.push(await uploadFile(file));
+        uploaded.push(await uploadFile(file, "public"));
       } catch {
         setError("アップロードできませんでした。もう一度お試しください。");
       }

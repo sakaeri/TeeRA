@@ -4,6 +4,8 @@ import { revalidatePath } from "next/cache";
 import { requireCompanyAdminOrEditor } from "@/lib/auth/session";
 import { createManualTodo, resolveTodo, reopenTodo, addTodoComment, deleteTodoComment } from "@/lib/domain/dashboard";
 import { prisma } from "@/lib/prisma";
+import { attachPrivateFile } from "@/lib/domain/privateFiles";
+import { assertUserInCompany } from "@/lib/domain/ownership";
 
 async function assertTodoOwnedByCompany(todoItemId: string, companyId: string) {
   const todo = await prisma.todoItem.findFirstOrThrow({ where: { id: todoItemId, companyId } });
@@ -17,6 +19,10 @@ export async function createManualTodoAction(input: {
   imageUrl?: string;
 }) {
   const { userId, membership } = await requireCompanyAdminOrEditor();
+  await assertUserInCompany(membership.companyId, input.recipientUserId);
+  if (input.imageUrl) {
+    await attachPrivateFile({ url: input.imageUrl, userId, companyId: membership.companyId, subjectUserId: null });
+  }
 
   await createManualTodo({
     companyId: membership.companyId,

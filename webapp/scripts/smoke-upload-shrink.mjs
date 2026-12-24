@@ -1,6 +1,7 @@
 import { chromium } from "playwright-core";
 import { execSync } from "node:child_process";
 import { extractMagicLinkFromLog } from "./_lib/magicLinkAuth.mjs";
+import { insertUploadedFile } from "./_lib/privateFile.mjs";
 
 // スマホの大きな写真（4.5MB超）でも身分証などをアップロードできる：
 // ・画像はブラウザで縮小してから送る（サーバーが受け取れるのは約4.5MBまで）
@@ -67,7 +68,10 @@ try {
     const body = route.request().postDataBuffer() ?? Buffer.alloc(0);
     sent.push(body);
     if (status === 413) return route.fulfill({ status: 413, contentType: "text/plain", body: "Request Entity Too Large" });
-    return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ url: `https://example.com/id-${sent.length}.jpg` }) });
+    const uploaderEmail = `shrink-${suffix}@example.com`;
+    const companyId = psql(`select m."companyId" from "CompanyMembership" m join "User" u on u.id=m."userId" where u.email='${uploaderEmail}';`);
+    const url = insertUploadedFile(psql, { companyId, uploaderEmail, ext: "jpg" });
+    return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ url }) });
   });
 
   await page.goto("http://localhost:3000/company/roster");

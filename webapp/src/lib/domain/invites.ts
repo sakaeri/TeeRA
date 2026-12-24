@@ -85,6 +85,12 @@ export async function redeemInvite(token: string, userId: string) {
         // 給与明細・ポイント履歴等）も実アカウントへ付け替えてからでないと、
         // 仮アカウントUser削除時にそれらの実績データごと消えてしまう。
         const proxyUserId = invite.upgradeProxyUserId;
+        // 引き継げるのは、この会社の仮アカウントだけ（本アカウントは引き継がせない）
+        const proxy = await tx.companyMembership.findFirst({
+          where: { userId: proxyUserId, companyId: invite.companyId, user: { isProxy: true } },
+          select: { id: true },
+        });
+        if (!proxy) throw new Error("invite_not_found");
         await tx.companyMembership.updateMany({
           where: { userId: proxyUserId, companyId: invite.companyId },
           data: { userId },
@@ -107,6 +113,7 @@ export async function redeemInvite(token: string, userId: string) {
           data: { staffUserId: userId },
         });
         await tx.promoRedemption.updateMany({ where: { staffUserId: proxyUserId }, data: { staffUserId: userId } });
+        await tx.privateFile.updateMany({ where: { subjectUserId: proxyUserId }, data: { subjectUserId: userId } });
         await tx.user.delete({ where: { id: proxyUserId } });
       } else {
         const role = invite.targetRole ?? "STAFF";

@@ -28,6 +28,8 @@ import {
 import { getWorkReportDetail } from "@/lib/domain/workReports";
 import { listClients } from "@/lib/domain/relationships";
 import { prisma } from "@/lib/prisma";
+import { attachPrivateFile } from "@/lib/domain/privateFiles";
+import { assertTeamsOwnedByCompany, assertUserInCompany } from "@/lib/domain/ownership";
 import {
   inviteStaff,
   inviteTeamManager,
@@ -91,6 +93,10 @@ export async function inviteStaffAction(
 ) {
   const { userId, membership } = await requireCompanyAdminOrEditor();
   if (!canManage(membership, teamId)) throw new Error("forbidden");
+  await assertTeamsOwnedByCompany(membership.companyId, [teamId]);
+  if (contractTemplateId) {
+    await prisma.contractTemplate.findFirstOrThrow({ where: { id: contractTemplateId, companyId: membership.companyId } });
+  }
 
   const invite = await inviteStaff({
     companyId: membership.companyId,
@@ -127,6 +133,7 @@ export async function inviteAgencyTaggedStaffAction(viaAgencyRelationshipId: str
 export async function createProxyStaffAction(name: string, teamId?: string) {
   const { userId, membership } = await requireCompanyAdminOrEditor();
   if (!canManage(membership, teamId)) throw new Error("forbidden");
+  await assertTeamsOwnedByCompany(membership.companyId, [teamId]);
 
   await createProxyStaff({
     companyId: membership.companyId,
@@ -271,6 +278,7 @@ export async function createTeamAction(
 ) {
   const { userId, membership } = await requireCompanyAdminOrEditor();
   if (!canManageCompanySettings(membership)) throw new Error("forbidden");
+  if (assignment) await assertUserInCompany(membership.companyId, assignment.userId);
 
   await createTeam({ companyId: membership.companyId, name, assignment, createdByUserId: userId });
   revalidatePath("/company/settings");
@@ -344,6 +352,8 @@ export async function promoteExistingStaffToTeamRoleAction(
 export async function setStaffTeamsAction(staffUserId: string, teamIds: string[]) {
   const { membership } = await requireCompanyAdminOrEditor();
   if (!canManageCompanySettings(membership)) throw new Error("forbidden");
+  await assertUserInCompany(membership.companyId, staffUserId);
+  await assertTeamsOwnedByCompany(membership.companyId, teamIds);
 
   await setStaffPlainTeamMemberships({ companyId: membership.companyId, staffUserId, teamIds });
   revalidatePath("/company/roster");
@@ -355,6 +365,7 @@ export async function setClientTeamsAction(companyRelationshipId: string, teamId
   const { membership } = await requireCompanyAdminOrEditor();
   if (!canManageCompanySettings(membership)) throw new Error("forbidden");
   await assertRelationshipAgencySide(companyRelationshipId, membership.companyId);
+  await assertTeamsOwnedByCompany(membership.companyId, teamIds);
 
   await setClientTeams({ companyId: membership.companyId, companyRelationshipId, teamIds });
   revalidatePath("/company/roster");
@@ -634,6 +645,7 @@ async function assertCanManageTeamRoles(
 ) {
   if (!canManageTeamRoles(membership, teamId)) throw new Error("forbidden");
   await assertTeamOwnedByCompany(teamId, membership.companyId);
+  await assertUserInCompany(membership.companyId, targetUserId);
   if (canManageCompanySettings(membership)) return;
   if (targetUserId === actorUserId) throw new Error("forbidden");
   const targetInTeam = await prisma.teamMembership.findFirst({ where: { teamId, userId: targetUserId } });
@@ -705,9 +717,10 @@ export async function updateStaffAddressPhoneAction(
 }
 
 export async function updateStaffIdDocumentAction(membershipId: string, side: "front" | "back", url: string) {
-  const { membership } = await requireCompanyAdminOrEditor();
+  const { userId, membership } = await requireCompanyAdminOrEditor();
   if (!canManageCompanySettings(membership)) throw new Error("forbidden");
-  await assertMembershipOwnedByCompany(membershipId, membership.companyId);
+  const target = await assertMembershipOwnedByCompany(membershipId, membership.companyId);
+  await attachPrivateFile({ url, userId, companyId: membership.companyId, subjectUserId: target.userId });
   await updateMembershipIdDocument({ membershipId, side, url });
   revalidatePath("/company/roster");
 }
