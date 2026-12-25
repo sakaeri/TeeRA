@@ -2025,7 +2025,7 @@ function OrderEditModal({
         <Modal title="この募集を削除しますか？" onClose={() => setConfirmingDelete(false)}>
           <p className="mb-4 text-sm text-muted">
             {recruitment.filled > 0
-              ? `${recruitment.filled}名エントリーしています。削除するとエントリーもすべて取り消しになります。派遣会社のスタッフが入っている場合は、派遣会社に通知されます。`
+              ? `${recruitment.filled}名エントリーしています。削除するとエントリーもすべて取り消しになります。スタッフ（派遣会社のスタッフは派遣会社）に通知されます。`
               : "この操作は元に戻せません。"}
           </p>
           {error ? <p className="mb-2 text-xs text-red-600">{error}</p> : null}
@@ -2726,11 +2726,12 @@ function MultiAssignModal({
   );
 }
 
-type ShiftConflict = { id: string; startTime: string | null; endTime: string | null; replaced: boolean };
+type ShiftConflict = { id: string; startTime: string | null; endTime: string | null; replaced: boolean; otherDate?: string };
 
 // 確認して続けても他社のシフトは消えないので、消えるものと見分けられるようにする
 function conflictLabel(c: ShiftConflict) {
   const time = c.startTime ? timeRangeLabel(c.startTime, c.endTime) : "終日/未定";
+  if (c.otherDate) return `${Number(c.otherDate.slice(5, 7))}/${Number(c.otherDate.slice(8, 10))} ${time}（そのまま残ります）`;
   return c.replaced ? time : `${time}（他社のシフトのため、そのまま残ります）`;
 }
 

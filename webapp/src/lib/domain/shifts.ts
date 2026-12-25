@@ -51,22 +51,31 @@ export function isPastDate(date: Date) {
   return date.getTime() < today.getTime();
 }
 
+type TimeRange = { startTime: string | null; endTime: string | null; isAllDay: boolean; isUndecided: boolean };
+
+// 終わりが始まりより前の時刻なら、翌日まで続く勤務（22:00〜5:00）
+function isOvernight(t: TimeRange) {
+  return !t.isAllDay && !t.isUndecided && Boolean(t.startTime && t.endTime) && timeToMinutes(t.endTime!) < timeToMinutes(t.startTime!);
+}
+
+const DAY_MINUTES = 24 * 60;
+
+// その日の0時から数えた分。日をまたぐ勤務の終わりは24時間を足す。時刻が決まっていなければ null
+function rangeMinutes(t: TimeRange) {
+  if (t.isAllDay || t.isUndecided || !t.startTime || !t.endTime) return null;
+  return { start: timeToMinutes(t.startTime), end: timeToMinutes(t.endTime) + (isOvernight(t) ? DAY_MINUTES : 0) };
+}
+
 // Two shifts overlap only when their time ranges actually intersect — a shift
 // ending at 03:00 followed by one starting at 03:00 is adjacent, not
 // overlapping (explicitly confirmed in design chat17). All-day/undecided
 // shifts are treated as spanning the whole day for conflict purposes.
-export function timeRangesOverlap(
-  a: { startTime: string | null; endTime: string | null; isAllDay: boolean; isUndecided: boolean },
-  b: { startTime: string | null; endTime: string | null; isAllDay: boolean; isUndecided: boolean },
-) {
-  if (a.isAllDay || a.isUndecided || b.isAllDay || b.isUndecided) return true;
-  if (!a.startTime || !a.endTime || !b.startTime || !b.endTime) return true;
-
-  const aStart = timeToMinutes(a.startTime);
-  const aEnd = timeToMinutes(a.endTime);
-  const bStart = timeToMinutes(b.startTime);
-  const bEnd = timeToMinutes(b.endTime);
-  return aStart < bEnd && bStart < aEnd;
+// 2つは同じ日の勤務。日をまたぐ勤務と隣の日の勤務は findConflictingShifts で見る
+export function timeRangesOverlap(a: TimeRange, b: TimeRange, bufferMinutes = 0) {
+  const ra = rangeMinutes(a);
+  const rb = rangeMinutes(b);
+  if (!ra || !rb) return true;
+  return ra.start - bufferMinutes < rb.end && rb.start < ra.end + bufferMinutes;
 }
 
 // findConflictingShiftsの重複警告用 — 現場移動時間を見込み、確定シフトの
@@ -75,19 +84,14 @@ export function timeRangesOverlap(
 // 変えない）。
 const CONFLICT_WARNING_BUFFER_MINUTES = 60;
 
-function timeRangesOverlapWithBuffer(
-  a: { startTime: string | null; endTime: string | null; isAllDay: boolean; isUndecided: boolean },
-  b: { startTime: string | null; endTime: string | null; isAllDay: boolean; isUndecided: boolean },
-  bufferMinutes: number,
-) {
-  if (a.isAllDay || a.isUndecided || b.isAllDay || b.isUndecided) return true;
-  if (!a.startTime || !a.endTime || !b.startTime || !b.endTime) return true;
-
-  const aStart = timeToMinutes(a.startTime) - bufferMinutes;
-  const aEnd = timeToMinutes(a.endTime) + bufferMinutes;
-  const bStart = timeToMinutes(b.startTime);
-  const bEnd = timeToMinutes(b.endTime);
-  return aStart < bEnd && bStart < aEnd;
+// 隣の日の勤務（dayOffset：-1＝前の日、1＝次の日）と重なるか。どちらかが日をまたぐ時だけ見る
+function overlapsNeighborDay(a: TimeRange, b: TimeRange, dayOffset: number, bufferMinutes: number) {
+  if (!isOvernight(dayOffset < 0 ? b : a)) return false;
+  const ra = rangeMinutes(a);
+  const rb = rangeMinutes(b);
+  if (!ra || !rb) return false;
+  const shift = dayOffset * DAY_MINUTES;
+  return ra.start - bufferMinutes < rb.end + shift && rb.start + shift < ra.end + bufferMinutes;
 }
 
 // 依頼主の取り消しで「調整中」になっているシフトは、同じ日に別のシフトへ
@@ -101,6 +105,8 @@ export type ConflictView = {
   id: string;
   startTime: string | null;
   endTime: string | null;
+  // 隣の日の夜勤などと重なった時だけ（"YYYY-MM-DD"）
+  otherDate?: string;
   // 確認して続けると、新しいシフトに入れ替わって消えるか（他社のシフトは消えずに残る）
   replaced: boolean;
 };
@@ -108,14 +114,20 @@ export type ConflictView = {
 // 重なったシフトのうち、画面に渡してよい項目だけにする。掛け持ちの人では他社の
 // シフトも含まれるため、備考・業務内容などの中身は渡さない。
 export function toConflictView(
-  shift: { id: string; companyId: string; companyRelationshipId: string | null; startTime: string | null; endTime: string | null },
+  shift: { id: string; companyId: string; companyRelationshipId: string | null; startTime: string | null; endTime: string | null; date: Date },
   scope: { companyId: string; companyRelationshipId?: string },
+  // これから作るシフトの日
+  date: Date,
 ): ConflictView {
+  const sameDay = shift.date.getTime() === date.getTime();
   return {
     id: shift.id,
     startTime: shift.startTime,
     endTime: shift.endTime,
+    ...(sameDay ? {} : { otherDate: shift.date.toISOString().slice(0, 10) }),
+    // 隣の日のシフトは入れ替えずに残す
     replaced:
+      sameDay &&
       shift.companyId === scope.companyId &&
       (!scope.companyRelationshipId || shift.companyRelationshipId === scope.companyRelationshipId),
   };
@@ -162,12 +174,17 @@ export async function findConflictingShifts(
     isAllDay: boolean;
     isUndecided: boolean;
     excludeShiftId?: string;
+    // 前後の余白（無ければ警告用の1時間）
+    bufferMinutes?: number;
   },
 ) {
-  const sameDayShifts = await client.shift.findMany({
+  const buffer = params.bufferMinutes ?? CONFLICT_WARNING_BUFFER_MINUTES;
+  const dayMs = 24 * 3600e3;
+  const nearbyShifts = await client.shift.findMany({
     where: {
       staffUserId: params.staffUserId,
-      date: params.date,
+      // 日をまたぐ勤務は、隣の日の勤務とも重なる
+      date: { gte: new Date(params.date.getTime() - dayMs), lte: new Date(params.date.getTime() + dayMs) },
       status: "CONFIRMED",
       id: params.excludeShiftId ? { not: params.excludeShiftId } : undefined,
     },
@@ -176,7 +193,12 @@ export async function findConflictingShifts(
   // 警告であって強制ブロックではない（管理者は確認のうえ続行できる）ため、
   // 現場移動時間を見込んで前後1時間の余白を持たせて判定する — ぴったり
   // 隣接するシフトも「確認してください」の対象にする。
-  return sameDayShifts.filter((s) => timeRangesOverlapWithBuffer(params, s, CONFLICT_WARNING_BUFFER_MINUTES));
+  return nearbyShifts.filter((s) => {
+    const dayOffset = Math.round((s.date.getTime() - params.date.getTime()) / dayMs);
+    return dayOffset === 0
+      ? timeRangesOverlap(params, s, buffer)
+      : overlapsNeighborDay(params, s, dayOffset, buffer);
+  });
 }
 
 // 休み希望を出している日にアサインしようとした時、会社側に一度確認を

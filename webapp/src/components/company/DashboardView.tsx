@@ -1182,12 +1182,26 @@ function UnconfirmedShiftPopup({
   const [acknowledged, setAcknowledged] = useState<Set<string>>(new Set());
   const [, startTransition] = useTransition();
   // まとめたカードの申請すべてに対して行う
-  function acknowledge(entry: UnconfirmedShiftEntry, dismiss = false) {
+  // シフトが入っていて、まだ確定していないカード（外して確定するかを聞く）
+  const [withShift, setWithShift] = useState<Record<string, { dates: string[]; error?: string }>>({});
+  function acknowledge(entry: UnconfirmedShiftEntry, dismiss = false, releaseShifts = false) {
     setAcknowledged((prev) => new Set(prev).add(entry.id));
     startTransition(async () => {
+      const dates: string[] = [];
+      let error: string | undefined;
       for (const id of entry.requestIds) {
-        if (dismiss) await dismissOffRequestAction(id);
-        else await acknowledgeOffRequestAction(id);
+        if (dismiss) {
+          await dismissOffRequestAction(id);
+          continue;
+        }
+        const result = await acknowledgeOffRequestAction(id, { releaseShifts });
+        if (result.status === "has_shift") dates.push(...result.dates);
+        else if (result.status === "error") error = result.reason;
+      }
+      if (dates.length > 0 || error) {
+        // 確定できなかったので、カードを戻して聞く
+        setWithShift((prev) => ({ ...prev, [entry.id]: { dates: dates.length > 0 ? [...new Set(dates)].sort() : (prev[entry.id]?.dates ?? []), error } }));
+        setAcknowledged((prev) => new Set([...prev].filter((id) => id !== entry.id)));
       }
       onAcknowledged();
     });
@@ -1234,6 +1248,12 @@ function UnconfirmedShiftPopup({
               備考：{r.notes.join("／")}
             </p>
           ) : null}
+          {withShift[r.id] ? (
+            <p className="rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-950" data-testid="off-request-has-shift">
+              {withShift[r.id].error ??
+                `${withShift[r.id].dates.map((d) => `${Number(d.slice(5, 7))}/${Number(d.slice(8, 10))}`).join("・")}はシフトが入っています`}
+            </p>
+          ) : null}
           {/* 確認と作成を下に横並び。作成（その申請の日が全部選ばれた状態で開く）が主な操作なので塗りつぶし */}
           <div className="grid grid-cols-2 gap-2">
             <Link
@@ -1254,11 +1274,11 @@ function UnconfirmedShiftPopup({
               // 休み希望は「休みで確定」か「見送る」で一覧から消える（スタッフ側の表示も変わる）
               <button
                 type="button"
-                onClick={() => acknowledge(r)}
+                onClick={() => acknowledge(r, false, Boolean(withShift[r.id]))}
                 className="rounded-lg bg-primary px-3 py-2 text-center text-xs font-semibold text-primary-foreground"
                 data-testid="acknowledge-off-request"
               >
-                {r.usePaidLeave ? "有給休暇で確定" : "休みで確定"}
+                {withShift[r.id] ? "シフトを外して確定" : r.usePaidLeave ? "有給休暇で確定" : "休みで確定"}
               </button>
             )}
           </div>
