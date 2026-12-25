@@ -193,7 +193,8 @@ try {
   log("24時間たつと新しいパスワードで入れる", page.url() === "http://localhost:3000/company");
 
   // --- アカウント設定画面: プロフィールメニュー内の鉛筆アイコンから到達できる ---
-  await page.getByTestId("welcome-later").click();
+  await page.waitForTimeout(1000);
+  await page.getByText("よく使う操作").first().click(); // ここで「ようこそ」のポップアップが閉じる
   await page.click('button[aria-label="プロフィールメニュー"]');
   await page.click('a[aria-label="アカウント設定"]');
   await page.waitForURL("http://localhost:3000/account");
