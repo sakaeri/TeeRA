@@ -19,7 +19,10 @@ const family = page.locator('input[name="familyName"]');
 const given = page.locator('input[name="givenName"]');
 
 try {
-  await page.goto("http://localhost:3000/register");
+  await page.goto("http://localhost:3000/register?as=company");
+  await page.fill("#companyName", "氏名確認株式会社");
+  await page.fill("#phoneNumber", "03-1234-5678");
+  await page.fill("#jobTitle", "代表");
   await family.fill("山田");
   await page.fill("#email", email);
   await page.click("button[type=submit]");
@@ -34,7 +37,6 @@ try {
   log("入れた名字は消えない", (await family.inputValue()) === "山田");
 
   await given.fill("太郎");
-  await page.fill("#email", email); // 送信し直すとメールの欄は空に戻る
   await page.click("button[type=submit]");
   await page.getByText("確認メールを送信しました").waitFor({ timeout: 10000 });
   log("日本の名前はつなげて保存される", nameOf() === "山田太郎");

@@ -53,6 +53,22 @@ export async function lookupInvite(token: string) {
   return { status: "valid" as const, invite };
 }
 
+// 招待URLから登録・ログインしたのに「参加する」を押さずに閉じた人の、まだ使える招待。
+// どこの会社にも入っていない人を、その招待の画面へ戻すために使う
+export async function findUnansweredInvite(userId: string) {
+  const logins = await prisma.accountActionToken.findMany({
+    where: { userId, usedAt: { not: null }, OR: [{ inviteToken: { not: null } }, { redirectTo: { startsWith: "/invite/" } }] },
+    orderBy: { createdAt: "desc" },
+    take: 5,
+    select: { inviteToken: true, redirectTo: true },
+  });
+  for (const login of logins) {
+    const token = login.inviteToken ?? login.redirectTo?.match(/^\/invite\/([A-Za-z0-9_-]+)$/)?.[1];
+    if (token && (await lookupInvite(token)).status === "valid") return token;
+  }
+  return null;
+}
+
 // Fixes the prototype's known gap (開発指示書 §4): opening a staff/team invite
 // link now auto-joins the inviting company/team instead of always routing to
 // "本部を作成する". Company-relationship invites (CLIENT_UPGRADE/AGENCY_UPGRADE)

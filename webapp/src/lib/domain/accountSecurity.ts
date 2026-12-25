@@ -6,6 +6,7 @@ import { prisma } from "@/lib/prisma";
 import {
   sendPasswordResetEmail,
   sendEmailChangeConfirmation,
+  sendCompanyApplicationEmail,
   sendRegistrationConfirmEmail,
   sendLoginMagicLinkEmail,
   sendLoginNotificationEmail,
@@ -315,7 +316,15 @@ export async function registerPendingUser(params: { name: string; email: string 
 }
 
 export async function sendRegistrationMagicLink(userId: string, inviteToken?: string) {
-  if (await wasRecentlySent(userId, "MAGIC_LINK")) return;
+  if (await wasRecentlySent(userId, "MAGIC_LINK")) {
+    // 送ったばかりのメールをそのまま使う。普通に登録した直後に招待URLから登録し直した人が、
+    // 招待の無いリンクで会社を作る画面へ行かないように、行き先だけ新しい方に合わせる
+    await prisma.accountActionToken.updateMany({
+      where: { userId, kind: "MAGIC_LINK", usedAt: null, codeHash: null, redirectTo: null },
+      data: { inviteToken: inviteToken || null },
+    });
+    return;
+  }
 
   const user = await prisma.user.findUniqueOrThrow({ where: { id: userId } });
   const token = generateToken();
@@ -330,6 +339,22 @@ export async function sendRegistrationMagicLink(userId: string, inviteToken?: st
   });
 
   await sendRegistrationConfirmEmail(user.email, user.name, absoluteUrl(`/magic-link/${token}`));
+}
+
+// アカウントがある人が会社として申し込んだ時の、登録用URL。開くとログインして、会社を作る画面へ進む
+export async function sendCompanyApplicationMagicLink(userId: string, redirectTo: string) {
+  const user = await prisma.user.findUniqueOrThrow({ where: { id: userId } });
+  const token = generateToken();
+  await prisma.accountActionToken.create({
+    data: {
+      tokenHash: hashToken(token),
+      kind: "MAGIC_LINK",
+      userId,
+      redirectTo,
+      expiresAt: new Date(Date.now() + MAGIC_LINK_TTL_MS),
+    },
+  });
+  await sendCompanyApplicationEmail(user.email, user.name, absoluteUrl(`/magic-link/${token}`));
 }
 
 // ログイン用マジックリンクの申請。メールアドレスの存在有無を外部に漏らさない

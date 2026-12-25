@@ -158,6 +158,20 @@ export async function sendRegistrationConfirmEmail(to: string, name: string, con
   );
 }
 
+export async function sendCompanyApplicationEmail(to: string, name: string, url: string) {
+  await sendMail(
+    to,
+    "【TeeRA】会社の登録用URL",
+    emailLayout(
+      "会社の登録用URL",
+      `${greeting(name)}
+       <p style="margin:0;font-size:14px;line-height:1.6;">お申し込みありがとうございます。以下のボタンから会社の登録を完了してください（24時間有効）。</p>
+       ${button(url, "会社を登録する")}
+       ${note("スタッフの方は、会社から届く招待URLを開くと参加できます。")}`,
+    ),
+  );
+}
+
 export async function sendLoginMagicLinkEmail(to: string, name: string, loginUrl: string, code: string) {
   await sendMail(
     to,

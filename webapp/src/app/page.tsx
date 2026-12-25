@@ -90,11 +90,20 @@ const FAQ = [
   },
 ];
 
-function StartLink({ children }: { children: ReactNode }) {
+function StartLink({ children, note }: { children: ReactNode; note?: string }) {
   return (
-    <Link href="/register" className="inline-block rounded-lg bg-accent px-8 py-3.5 text-base font-bold text-primary">
-      {children}
-    </Link>
+    <>
+      <Link href="/register?as=company" className="inline-block rounded-lg bg-accent px-8 py-3.5 text-base font-bold text-primary">
+        {children}
+      </Link>
+      {note ? <p className="mt-3 text-balance text-sm text-primary-foreground/80">{note}</p> : null}
+      {/* スタッフがここから会社として登録しないように、別の行き先を並べておく */}
+      <p className="mt-4 text-sm text-primary-foreground/85">
+        <Link href="/register" className="underline">
+          スタッフの方はこちら
+        </Link>
+      </p>
+    </>
   );
 }
 
@@ -193,8 +202,7 @@ export default async function LandingPage() {
               スタッフの勤務を承認すると、給料と取引先への請求の両方に入るシフト管理アプリです。
             </p>
             <div className="mt-8">
-              <StartLink>無料で始める</StartLink>
-              <p className="mt-3 text-balance text-sm text-primary-foreground/80">カード登録なしで使えます。</p>
+              <StartLink note="カード登録なしで使えます。">無料で導入する</StartLink>
             </div>
           </div>
           <OneShiftFigure />
@@ -302,7 +310,7 @@ export default async function LandingPage() {
       <section className="bg-primary px-5 py-14 text-center text-primary-foreground sm:py-16">
         <h2 className="text-balance font-serif-jp text-2xl font-bold leading-snug">まずは今月のシフトから</h2>
         <p className="mb-7 mt-3 text-sm text-primary-foreground/85">無料プランのまま、期限なく使えます。</p>
-        <StartLink>無料で始める</StartLink>
+        <StartLink>無料で導入する</StartLink>
       </section>
 
       <footer className="bg-primary px-5 pb-[calc(2rem+env(safe-area-inset-bottom))] text-center text-xs text-primary-foreground/75">

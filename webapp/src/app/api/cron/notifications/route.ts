@@ -47,14 +47,18 @@ export async function GET(request: Request) {
       // 業務報告のまとめメール（会社が選んだ時刻に1日1回）
       await runWorkReportDigests(now);
       break;
-    case "shift-request-digest":
+    case "shift-request-digest": {
+      const startedAt = Date.now();
       await runShiftRequestDigest();
       // 公開で置いていた頃の身分証などが残っていれば、暗号化したものに置き換える（1日1回のついで）
       await protectLegacyFiles().catch((err) => console.error("[private-files] failed", err));
+      // どこにも使われずに残っているファイルの片付け（残り時間で。消し切れない分は翌日）
+      await cleanUpOrphanFiles(true, 45_000 - (Date.now() - startedAt)).catch((err) => console.error("[orphan-files] failed", err));
       break;
+    }
     case "protect-legacy-files":
       return Response.json({ ok: true, job, ...(await protectLegacyFiles()) });
-    // どこにも保存されていない昔の公開ファイル。まず数え、確かめてから消す
+    // どこにも使われていないファイル。count は数えるだけ
     case "count-orphan-files":
       return Response.json({ ok: true, job, ...(await cleanUpOrphanFiles(false)) });
     case "delete-orphan-files":

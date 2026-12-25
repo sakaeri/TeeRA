@@ -18,8 +18,11 @@ try {
   console.log("landing:", page.url());
   await shot("landing");
 
-  await page.click("text=無料で始める");
-  await page.waitForURL("http://localhost:3000/register");
+  await page.click("text=無料で導入する");
+  await page.waitForURL("http://localhost:3000/register?as=company");
+  await page.fill("#companyName", "申し込み確認会社");
+  await page.fill("#phoneNumber", "03-1234-5678");
+  await page.fill("#jobTitle", "代表");
   await fillPersonName(page, "スモークテスト太郎");
   await page.fill("#email", email);
   await page.click("button[type=submit]");
