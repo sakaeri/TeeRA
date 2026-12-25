@@ -8,7 +8,7 @@ import {
   runWorkReportDigests,
 } from "@/lib/domain/emailNotifications";
 import { protectLegacyFiles } from "@/lib/domain/privateFiles";
-import { countOddReports } from "@/lib/domain/reportAudit";
+import { countOddReports, listOddReports } from "@/lib/domain/reportAudit";
 import { cleanUpOrphanFiles } from "@/lib/domain/orphanFiles";
 
 // 以前のファイルの置き換え（protectLegacyFiles）は40秒で区切る
@@ -67,6 +67,8 @@ export async function GET(request: Request) {
     // 勤務時間がおかしい業務報告を数えるだけ
     case "count-odd-reports":
       return Response.json({ ok: true, job, ...(await countOddReports()) });
+    case "list-odd-reports":
+      return Response.json({ ok: true, job, ...(await listOddReports()) });
     case "weekly-digest":
       await runUnsubmittedWorkReportReminders();
       await runContractConsentReminders();

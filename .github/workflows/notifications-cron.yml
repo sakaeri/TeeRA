@@ -32,6 +32,7 @@ on:
           - count-orphan-files
           - delete-orphan-files
           - count-odd-reports
+          - list-odd-reports
 
 jobs:
   call-notifications-endpoint:
