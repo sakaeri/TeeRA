@@ -1,5 +1,6 @@
 "use server";
 
+import { cancelFutureShiftsOf, listFutureShifts } from "@/lib/domain/futureShifts";
 import { normalizeRounding } from "@/lib/timeRounding";
 
 import { normalizeAllowedRequestDesire } from "@/lib/requestDesire";
@@ -414,13 +415,25 @@ export async function updateProxyNameAction(companyRelationshipId: string, proxy
 // 単価設定・チーム紐付けは引き続き派遣会社側限定（assertRelationshipAgencySide）
 // のまま。関係の削除は引き続きオーナー（deleteCompanyRelationship側の
 // ownerCompanyIdチェック）限定のまま。
-export async function unplaceStaffAction(companyRelationshipId: string, staffUserId: string) {
-  const { membership } = await requireCompanyAdminOrEditor();
+export async function unplaceStaffAction(companyRelationshipId: string, staffUserId: string, cancelFutureShifts = false) {
+  const { userId, membership } = await requireCompanyAdminOrEditor();
   if (!canManageCompanySettings(membership)) throw new Error("forbidden");
   await assertRelationshipParty(companyRelationshipId, membership.companyId);
 
   await unplaceStaff({ companyRelationshipId, staffUserId });
+  if (cancelFutureShifts) {
+    await cancelFutureShiftsOf({ membership, actorUserId: userId, staffUserId, companyRelationshipId });
+    revalidatePath("/company/calendar");
+  }
   revalidatePath("/company/roster");
+}
+
+// 契約の終了・配属解除の確認画面用：このスタッフの、この先の予定
+export async function listFutureShiftsAction(params: { staffUserId: string; companyRelationshipId?: string; endingContractId?: string }) {
+  const { membership } = await requireCompanyAdminOrEditor();
+  if (params.companyRelationshipId) await assertRelationshipParty(params.companyRelationshipId, membership.companyId);
+  const { own, others } = await listFutureShifts({ membership, ...params });
+  return { dates: own.map((s) => s.date.toISOString().slice(0, 10)), othersCount: others };
 }
 
 // 取引先/派遣会社との連携を終了・再開する — 削除と違い、稼働実績があって

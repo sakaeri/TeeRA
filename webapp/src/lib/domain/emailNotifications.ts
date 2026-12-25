@@ -710,6 +710,18 @@ export async function notifyStaffShiftReleased(params: { staffUserId: string; co
   });
 }
 
+// まとめて取り消した時（契約の終了・配属解除）は、1通にまとめて知らせる
+export async function notifyStaffShiftsReleased(params: { staffUserId: string; companyId: string; dates: Date[] }) {
+  if (params.dates.length === 0) return;
+  const labels = params.dates.slice(0, 5).map(shiftDateLabel).join("・");
+  await noticeStaffAboutShift({
+    staffUserId: params.staffUserId,
+    companyId: params.companyId,
+    title: "シフトがなくなりました",
+    message: `${labels}${params.dates.length > 5 ? `など${params.dates.length}件` : ""}のシフトはなくなりました（休み）。`,
+  });
+}
+
 // 勤務先を振り替えた（元の勤務先がキャンセルになった等）ことをスタッフ本人に知らせる
 export async function notifyStaffWorkplaceChanged(params: {
   staffUserId: string;

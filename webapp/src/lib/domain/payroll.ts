@@ -169,8 +169,8 @@ async function contractsWithWageVersions(companyId: string, staffUserId: string)
 type ContractWithWageVersions = Awaited<ReturnType<typeof contractsWithWageVersions>>[number];
 
 // 給与明細PDFのタイトルを「給与明細書」→「支払明細書」に切り替えるかの
-// 判定用 — 対象月の末日時点で有効だった契約の雇用形態を返す（該当する契約が
-// 無ければnull）。支払日・件名と違い、雇用形態は契約の属性のまま扱う
+// 判定用 — 対象月の契約（pickContractForPeriod。月の途中で終わった時はその契約）の
+// 雇用形態を返す（該当する契約が無ければnull）。支払日・件名と違い、雇用形態は契約の属性のまま扱う
 // （手入力に切り離した支払日・備考とは別物）。
 export async function getEmploymentType(
   companyId: string,
@@ -178,10 +178,8 @@ export async function getEmploymentType(
   targetMonth: string,
 ): Promise<EmploymentType | null> {
   const contracts = await contractsWithWageVersions(companyId, staffUserId);
-  const { end } = await payrollPeriod(companyId, targetMonth);
-  const lastDayOfMonth = new Date(end.getTime() - 24 * 60 * 60 * 1000);
-  const contract = pickContractForDate(contracts, lastDayOfMonth);
-  return contract?.template.employmentType ?? null;
+  const picked = pickContractForPeriod(contracts, await payrollPeriod(companyId, targetMonth));
+  return picked?.contract.template.employmentType ?? null;
 }
 
 // SHIFT行のdescriptionはregenerateShiftLinesが常にこの形式で自動生成する
@@ -366,6 +364,22 @@ function pickContractForDate(contracts: ContractWithWageVersions[], date: Date):
     if (contractEnd && contractEnd < date) continue;
     const bestStart = best ? (best.contractStartDate ?? best.template.contractStartDate) : null;
     if (!best || contractStart > bestStart!) best = c;
+  }
+  return best;
+}
+
+// 対象月の契約：締めの日に有効な契約。その日までに終わっていれば（月の途中で退職した時など）、その月にかかっていた契約のうち最後のもの。
+// date＝その契約で賃金を決める日、endedAt＝月の途中で終わった時の終了日
+function pickContractForPeriod(contracts: ContractWithWageVersions[], period: { start: Date; end: Date }) {
+  const lastDay = new Date(period.end.getTime() - 24 * 3600e3);
+  const current = pickContractForDate(contracts, lastDay);
+  if (current) return { contract: current, date: lastDay, endedAt: null };
+  let best: { contract: ContractWithWageVersions; date: Date; endedAt: Date } | null = null;
+  for (const c of contracts) {
+    const end = c.contractEndDate ?? c.template.contractEndDate;
+    if (!end || end < period.start || end > lastDay) continue;
+    if ((c.contractStartDate ?? c.template.contractStartDate) > end) continue;
+    if (!best || end > best.date) best = { contract: c, date: end, endedAt: end };
   }
   return best;
 }
@@ -717,11 +731,14 @@ export async function computeApprovedWorkLines(params: {
 }
 
 // 給料明細に勤務が入らない理由（雇用契約まわり）。理由がわからないまま0円にならないよう、明細の上に案内を出す。
-// none＝雇用契約書がない／pending＝同意待ちの契約しかない／before_start＝契約の開始日より前の勤務がある
+// none＝雇用契約書がない／pending＝同意待ちの契約しかない／before_start＝契約の開始日より前の勤務がある／
+// after_end＝契約が終わった後の勤務がある／monthly_ended＝月の途中で終わった月給の契約（満額で入れているので日割りを確かめてもらう）
 export type SalaryContractNotice =
   | { kind: "none" }
   | { kind: "pending" }
-  | { kind: "before_start"; contractId: string; contractStart: string; firstDate: string; lastDate: string; count: number };
+  | { kind: "before_start"; contractId: string; contractStart: string; firstDate: string; lastDate: string; count: number }
+  | { kind: "after_end"; contractId: string; contractEnd: string; firstDate: string; lastDate: string; count: number }
+  | { kind: "monthly_ended"; contractEnd: string };
 
 export async function salaryContractNotice(params: { companyId: string; staffUserId: string; targetMonth: string }): Promise<SalaryContractNotice | null> {
   const { start, end } = await payrollPeriod(params.companyId, params.targetMonth);
@@ -733,10 +750,15 @@ export async function salaryContractNotice(params: { companyId: string; staffUse
       computedMinutes: { gt: 0 },
       shift: { companyId: params.companyId, date: { gte: start, lt: end } },
     },
-    select: { shift: { select: { date: true } } },
+    select: { shiftId: true, shift: { select: { date: true } } },
   });
-  if (reports.length === 0) return null;
   const usable = await contractsWithWageVersions(params.companyId, params.staffUserId);
+  const ymd = (d: Date) => d.toISOString().slice(0, 10);
+  // 月の途中で終わった月給の契約
+  const picked = pickContractForPeriod(usable, { start, end });
+  const monthlyEnded: SalaryContractNotice | null =
+    picked?.endedAt && picked.contract.template.wageType === "MONTHLY" ? { kind: "monthly_ended", contractEnd: ymd(picked.endedAt) } : null;
+  if (reports.length === 0) return monthlyEnded;
   if (usable.length === 0) {
     const any = await prisma.staffContract.count({ where: { staffUserId: params.staffUserId, template: { companyId: params.companyId } } });
     return any > 0 ? { kind: "pending" } : { kind: "none" };
@@ -746,9 +768,8 @@ export async function salaryContractNotice(params: { companyId: string; staffUse
   const earliest = usable.reduce((a, b) => (startOf(b) < startOf(a) ? b : a));
   const earliestStart = startOf(earliest);
   const before = reports.map((r) => r.shift.date).filter((d) => d < earliestStart && !pickContractForDate(usable, d));
-  if (before.length === 0) return null;
+  if (before.length === 0) return (await workAfterContractEnd(params, usable, reports)) ?? monthlyEnded;
   before.sort((a, b) => a.getTime() - b.getTime());
-  const ymd = (d: Date) => d.toISOString().slice(0, 10);
   return {
     kind: "before_start",
     contractId: earliest.id,
@@ -759,17 +780,69 @@ export async function salaryContractNotice(params: { companyId: string; staffUse
   };
 }
 
+// 契約が終わった後（次の契約が始まる前も含む）の勤務のうち、給料に入っていないもの。業務内容の単価で計算できている勤務は数えない
+async function workAfterContractEnd(
+  params: { companyId: string; staffUserId: string; targetMonth: string },
+  usable: ContractWithWageVersions[],
+  reports: { shiftId: string; shift: { date: Date } }[],
+): Promise<SalaryContractNotice | null> {
+  const endOf = (c: ContractWithWageVersions) => c.contractEndDate ?? c.template.contractEndDate;
+  const uncovered = reports.filter((r) => !pickContractForDate(usable, r.shift.date));
+  if (uncovered.length === 0) return null;
+  const { lines } = await computeApprovedWorkLines(params);
+  const paid = new Set(lines.filter(isShiftWorkLine).map((l) => l.shiftId));
+  // 勤務ごとに、その直前に終わった契約を探す
+  const missing = uncovered
+    .filter((r) => !paid.has(r.shiftId))
+    .map((r) => {
+      let contract: ContractWithWageVersions | null = null;
+      for (const c of usable) {
+        const end = endOf(c);
+        if (end && end < r.shift.date && (!contract || end > endOf(contract)!)) contract = c;
+      }
+      return { date: r.shift.date, contract };
+    })
+    .filter((m): m is { date: Date; contract: ContractWithWageVersions } => m.contract !== null)
+    .sort((a, b) => a.date.getTime() - b.date.getTime());
+  if (missing.length === 0) return null;
+  const { contract } = missing[0];
+  const dates = missing.filter((m) => m.contract.id === contract.id).map((m) => m.date.toISOString().slice(0, 10));
+  return {
+    kind: "after_end",
+    contractId: contract.id,
+    contractEnd: endOf(contract)!.toISOString().slice(0, 10),
+    firstDate: dates[0],
+    lastDate: dates[dates.length - 1],
+    count: dates.length,
+  };
+}
+
+// 雇用契約の終了日を後ろにずらす（実際に最後に働いた日に合わせる）。次の契約が始まっている期間までは伸ばさない
+export async function moveContractEndLater(contractId: string, newEnd: Date) {
+  const contract = await prisma.staffContract.findUniqueOrThrow({ where: { id: contractId }, include: { template: true } });
+  const currentEnd = contract.contractEndDate ?? contract.template.contractEndDate;
+  if (!currentEnd || newEnd <= currentEnd) throw new Error("not_later");
+  const others = await contractsWithWageVersions(contract.template.companyId, contract.staffUserId);
+  const overlaps = others.some((c) => {
+    const start = c.contractStartDate ?? c.template.contractStartDate;
+    return c.id !== contract.id && start > currentEnd && start <= newEnd;
+  });
+  if (overlaps) throw new Error("overlaps_next_contract");
+  await prisma.staffContract.update({ where: { id: contract.id }, data: { contractEndDate: newEnd } });
+}
+
 // 雇用契約の開始日を前にずらす（実際に働き始めた日に合わせる）。最初の基本給の開始日も一緒にずらす
 // （基本給の開始日が契約の開始日のままだと、ずらした期間の基本給が決まらないため）
 export async function moveContractStartEarlier(contractId: string, newStart: Date) {
   const contract = await prisma.staffContract.findUniqueOrThrow({ where: { id: contractId }, include: { template: true, wageVersions: true } });
   const currentStart = contract.contractStartDate ?? contract.template.contractStartDate;
   if (newStart >= currentStart) throw new Error("not_earlier");
-  const firstWage = contract.wageVersions.reduce<(typeof contract.wageVersions)[number] | null>((a, v) => (!a || v.effectiveFrom < a.effectiveFrom ? v : a), null);
+  const firstWageFrom = contract.wageVersions.reduce<Date | null>((a, v) => (!a || v.effectiveFrom < a ? v.effectiveFrom : a), null);
   await prisma.$transaction(async (tx) => {
     await tx.staffContract.update({ where: { id: contract.id }, data: { contractStartDate: newStart } });
-    if (firstWage && firstWage.effectiveFrom > newStart) {
-      await tx.staffContractWageVersion.update({ where: { id: firstWage.id }, data: { effectiveFrom: newStart } });
+    // 同じ開始日で金額を入れ直したものもあるので、その日のものは全部ずらす
+    if (firstWageFrom && firstWageFrom > newStart) {
+      await tx.staffContractWageVersion.updateMany({ where: { staffContractId: contract.id, effectiveFrom: firstWageFrom }, data: { effectiveFrom: newStart } });
     }
   });
   await syncProvisionalHireDate(contract.template.companyId, contract.staffUserId);
@@ -827,11 +900,10 @@ export async function regenerateShiftLines(params: { companyId: string; staffUse
     await prisma.salarySlip.update({ where: { id: slip.id }, data: { deductions: nextDeductions as never } });
   }
   const period = await payrollPeriod(params.companyId, params.targetMonth);
-  // その月の終わりの時点の雇用契約が月給なら、その額
-  const lastDayOfPeriod = new Date(period.end.getTime() - 24 * 3600e3);
-  const periodContract = hasContract ? pickContractForDate(await contractsWithWageVersions(params.companyId, params.staffUserId), lastDayOfPeriod) : null;
-  const periodWage = periodContract ? resolveContractWageVersion(periodContract.wageVersions, lastDayOfPeriod) : null;
-  const monthlyWage = periodContract?.template.wageType === "MONTHLY" && periodWage && periodWage.wageAmount > 0 ? { amount: periodWage.wageAmount } : null;
+  // その月の雇用契約が月給なら、その額（月の途中で終わった時も満額で入れ、日割りは手で直してもらう）
+  const picked = hasContract ? pickContractForPeriod(await contractsWithWageVersions(params.companyId, params.staffUserId), period) : null;
+  const periodWage = picked ? resolveContractWageVersion(picked.contract.wageVersions, picked.date) : null;
+  const monthlyWage = picked?.contract.template.wageType === "MONTHLY" && periodWage && periodWage.wageAmount > 0 ? { amount: periodWage.wageAmount } : null;
   // スタッフが自分で出した請求書に入っている勤務（支払明細から作った請求書の分は、ほかの明細に入っているので数えない）
   const ownInvoiced = [...invoiced.work].filter((id) => !otherSlips.has(id));
   const invoicedCount =
@@ -1078,11 +1150,10 @@ async function carryOverCustomLines(
   });
 }
 
-// 対象月の締めの時点の雇用契約が月給か
+// 対象月の雇用契約が月給か
 async function isMonthlyContractAt(companyId: string, staffUserId: string, targetMonth: string) {
-  const { end } = await payrollPeriod(companyId, targetMonth);
-  const contract = pickContractForDate(await contractsWithWageVersions(companyId, staffUserId), new Date(end.getTime() - 24 * 3600e3));
-  return contract?.template.wageType === "MONTHLY";
+  const picked = pickContractForPeriod(await contractsWithWageVersions(companyId, staffUserId), await payrollPeriod(companyId, targetMonth));
+  return picked?.contract.template.wageType === "MONTHLY";
 }
 
 // 支払明細を開く（無ければ作る）。週払いの2枚目以降は「＋次の分を作る」で作るので、無ければ1枚目を開く

@@ -57,6 +57,7 @@ import { todayJstParts, todayJst } from "@/lib/date";
 import { lastUsableDay, twoYearsAfter } from "@/lib/paidLeaveLots";
 import { ALLOWED_REQUEST_DESIRE_OPTIONS, normalizeAllowedRequestDesire } from "@/lib/requestDesire";
 import { CopyUrlField } from "@/components/CopyUrlField";
+import { FutureShiftsNote } from "@/components/company/FutureShiftsNote";
 import { ImageDropzone } from "@/components/ImageDropzone";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
 import {
@@ -421,6 +422,7 @@ export function StaffDetailPanel({
     refresh();
   }
 
+  const [cancelFuture, setCancelFuture] = useState(false);
   const [endingContract, setEndingContract] = useState<{ id: string; title: string } | null>(null);
   const [endNoticeDate, setEndNoticeDate] = useState(todayJst());
 
@@ -428,7 +430,7 @@ export function StaffDetailPanel({
     if (!endingContract) return;
     const staffContractId = endingContract.id;
     startTransition(async () => {
-      await endStaffContractAction(staffContractId, endNoticeDate || null);
+      await endStaffContractAction(staffContractId, endNoticeDate || null, cancelFuture);
       setEndingContract(null);
       await refresh();
     });
@@ -1030,6 +1032,7 @@ export function StaffDetailPanel({
                                   disabled={pending}
                                   onClick={() => {
                                     setEndNoticeDate(todayJst());
+                                    setCancelFuture(false);
                                     setEndingContract({ id: c.id, title: c.title });
                                   }}
                                   className="text-xs text-muted hover:text-red-600 disabled:opacity-60"
@@ -1849,6 +1852,9 @@ export function StaffDetailPanel({
                 className="rounded-lg border border-border px-2 py-2 text-sm"
               />
             </label>
+            <div className="mt-3 empty:hidden">
+              <FutureShiftsNote staffUserId={userId} endingContractId={endingContract.id} checked={cancelFuture} onChange={setCancelFuture} />
+            </div>
             <div className="mt-4 flex justify-end gap-2">
               <button
                 type="button"

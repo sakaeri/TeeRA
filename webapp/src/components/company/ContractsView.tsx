@@ -176,7 +176,7 @@ function TemplatesSection({
                   t.status === "LOCKED" ? "bg-accent/20 text-accent" : "bg-primary/10 text-primary"
                 }`}
               >
-                {t.status === "LOCKED" ? "使用中（編集は複製されます）" : "編集可能"}
+                {t.status !== "LOCKED" ? "編集可能" : t.contractedStaffNames.length > 0 ? "使用中（編集は複製されます）" : "以前に使用（編集は複製されます）"}
               </span>
             </div>
             <p className="text-sm text-muted">
@@ -216,7 +216,7 @@ function TemplatesSection({
                 <button type="button" onClick={() => setEditingTemplate(t)} className="text-primary underline">
                   編集
                 </button>
-                {t.status !== "LOCKED" ? (
+                {t.contractedStaffNames.length === 0 ? (
                   <button type="button" onClick={() => setConfirmDeleteId(t.id)} className="text-red-600 underline">
                     削除
                   </button>
@@ -1686,7 +1686,7 @@ export function TemplateModal({
         ) : null}
         {editingTemplate?.status === "LOCKED" && !generateForStaff && !duplicateAsNew && !readOnly ? (
           <p className="mt-2 text-xs text-muted">
-            このテンプレートは契約中のスタッフがいるため、更新すると複製として新しく保存されます（元のテンプレートはそのまま残ります）。
+            このテンプレートで契約したスタッフがいるため、更新すると複製として新しく保存されます（元のテンプレートはそのまま残ります）。
           </p>
         ) : null}
       </div>

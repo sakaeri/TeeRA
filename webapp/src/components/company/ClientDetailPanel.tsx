@@ -46,6 +46,7 @@ import {
 import { approveWorkReportsAction } from "@/app/company/workreports/actions";
 import { todayJstParts, todayJst } from "@/lib/date";
 import { CopyUrlField } from "@/components/CopyUrlField";
+import { FutureShiftsNote } from "@/components/company/FutureShiftsNote";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
 
 type CancelPolicy = "FREE" | "FEE_AFTER_DEADLINE" | "DENY_AFTER_DEADLINE" | "NOT_ALLOWED";
@@ -211,6 +212,7 @@ export function ClientDetailPanel({
   const [deleteError, setDeleteError] = useState<string | null>(null);
   const [showDeactivateConfirm, setShowDeactivateConfirm] = useState(false);
   const [showPlacementHistory, setShowPlacementHistory] = useState(false);
+  const [cancelFuture, setCancelFuture] = useState(false);
   const [unplaceConfirmTarget, setUnplaceConfirmTarget] = useState<Placement | null>(null);
   const [untagConfirmTarget, setUntagConfirmTarget] = useState<{ membershipId: string; name: string } | null>(null);
   const [editingWorkplaceInfo, setEditingWorkplaceInfo] = useState(false);
@@ -275,7 +277,7 @@ export function ClientDetailPanel({
     if (!target) return;
     setUnplaceConfirmTarget(null);
     startTransition(async () => {
-      await unplaceStaffAction(relationshipId, target.staffUserId);
+      await unplaceStaffAction(relationshipId, target.staffUserId, cancelFuture);
       await refresh();
     });
   }
@@ -305,6 +307,8 @@ export function ClientDetailPanel({
         setDeleteError(
           result.error === "has_activity"
             ? "稼働実績があるため削除できません。"
+            : result.error === "has_open_orders"
+              ? "募集中のオーダーがあります。先にオーダーを取り下げてください。"
             : "削除できませんでした。",
         );
         setShowDeleteConfirm(false);
@@ -796,7 +800,10 @@ export function ClientDetailPanel({
                             <button
                               type="button"
                               disabled={pending}
-                              onClick={() => setUnplaceConfirmTarget(p)}
+                              onClick={() => {
+                                setCancelFuture(false);
+                                setUnplaceConfirmTarget(p);
+                              }}
                               className="shrink-0 p-3 text-xs text-muted hover:text-red-600"
                             >
                               配属解除
@@ -1158,6 +1165,14 @@ export function ClientDetailPanel({
       {unplaceConfirmTarget ? (
         <ConfirmDialog
           message={`${unplaceConfirmTarget.staffName}さんの配属を解除します。以後オーダーへの応募はできなくなります（シフト作成やオーダーへのアサインで再配属できます）。よろしいですか？`}
+          extra={
+            <FutureShiftsNote
+              staffUserId={unplaceConfirmTarget.staffUserId}
+              companyRelationshipId={relationshipId}
+              checked={cancelFuture}
+              onChange={setCancelFuture}
+            />
+          }
           confirmLabel="配属解除する"
           pending={pending}
           onConfirm={submitUnplace}

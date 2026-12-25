@@ -48,18 +48,22 @@ export type TemplateInput = {
 };
 
 function assertPositiveAmount(amount: number) {
-  if (!Number.isFinite(amount) || amount <= 0) throw new Error("invalid_wage_amount");
+  // 金額は円の整数だけ
+  if (!Number.isInteger(amount) || amount <= 0) throw new Error("invalid_wage_amount");
 }
 
 export async function listTemplates(companyId: string) {
-  return prisma.contractTemplate.findMany({
-    where: { companyId },
+  const templates = await prisma.contractTemplate.findMany({
+    // 契約の記録を残すためにしまったもの（deleteTemplate参照）は出さない
+    where: { companyId, status: { not: "ARCHIVED" } },
     include: {
       staffContracts: { include: { staff: true } },
       companyRelationship: { include: { clientCompany: true } },
     },
     orderBy: { createdAt: "desc" },
   });
+  // 契約が終わった人だけのテンプレートも、編集は複製になる（updateOrDuplicateTemplateと同じ条件）
+  return templates.map((t) => ({ ...t, status: t.staffContracts.length > 0 ? ("LOCKED" as const) : t.status }));
 }
 
 // テンプレートの選択肢の並び：契約中（確認待ちを含む）の人数が多い順 → 最近使った順 → 新しい順
@@ -82,14 +86,14 @@ export async function createTemplate(input: TemplateInput) {
   return prisma.contractTemplate.create({ data: { ...input, extraItems: input.extraItems } });
 }
 
-async function countLiveContracts(templateId: string) {
-  return prisma.staffContract.count({
-    where: { templateId, status: { in: ["PENDING_CONSENT", "ACTIVE"] } },
-  });
+// 終了した契約も数える：過去の給料計算・契約の内容はテンプレートの賃金の種類や業務内容を見るので、
+// 契約した人が1人でもいたテンプレートは、あとから中身を書き換えたり消したりしない
+async function countContracts(templateId: string) {
+  return prisma.staffContract.count({ where: { templateId } });
 }
 
 export async function recomputeTemplateLock(templateId: string) {
-  const count = await countLiveContracts(templateId);
+  const count = await countContracts(templateId);
   const template = await prisma.contractTemplate.findUniqueOrThrow({ where: { id: templateId } });
   if (template.status === "ARCHIVED") return;
   await prisma.contractTemplate.update({
@@ -112,7 +116,7 @@ export async function updateOrDuplicateTemplate(params: {
     where: { id: params.templateId },
   });
 
-  if (template.status === "LOCKED") {
+  if (template.status === "LOCKED" || (await countContracts(template.id)) > 0) {
     const {
       id: _id,
       createdAt: _c,
@@ -140,9 +144,14 @@ export async function updateOrDuplicateTemplate(params: {
   });
 }
 
+// 契約した人がいたテンプレートは、消すと契約の記録（同意・基本給の履歴）まで消えてしまうので、一覧から外すだけにする
 export async function deleteTemplate(templateId: string) {
-  const count = await countLiveContracts(templateId);
-  if (count > 0) throw new Error("template_has_contracted_staff");
+  const live = await prisma.staffContract.count({ where: { templateId, status: { in: ["PENDING_CONSENT", "ACTIVE"] } } });
+  if (live > 0) throw new Error("template_has_contracted_staff");
+  if ((await countContracts(templateId)) > 0) {
+    await prisma.contractTemplate.update({ where: { id: templateId }, data: { status: "ARCHIVED" } });
+    return;
+  }
   await prisma.contractTemplate.delete({ where: { id: templateId } });
 }
 
@@ -231,7 +240,7 @@ export async function createUploadOnlyTemplate(input: UploadOnlyTemplateInput) {
 
 export async function listUploadOnlyTemplates(companyId: string) {
   return prisma.contractTemplate.findMany({
-    where: { companyId, isUploadOnly: true },
+    where: { companyId, isUploadOnly: true, status: { not: "ARCHIVED" } },
     orderBy: { createdAt: "desc" },
   });
 }
@@ -401,14 +410,21 @@ export async function endStaffContract(params: { staffContractId: string; notice
 // 金額を1つ選ぶ純粋関数。基本給は「単価未設定」に戻ることが無い（雇用契約に
 // は常に何らかの基本給がある）ため、resolveRateVersionと違ってnullマーカー
 // の考慮は不要 — 常に最新の該当バージョンを返す。
-export function resolveContractWageVersion<T extends { wageAmount: number; effectiveFrom: Date }>(
+// 同じ開始日のものが2つある時（金額を入れ直した時）は、後から入れた方を使う。
+export function resolveContractWageVersion<T extends { wageAmount: number; effectiveFrom: Date; createdAt: Date }>(
   versions: T[],
   asOf: Date,
 ): T | null {
   let best: T | null = null;
   for (const v of versions) {
     if (v.effectiveFrom > asOf) continue;
-    if (!best || v.effectiveFrom > best.effectiveFrom) best = v;
+    if (
+      !best ||
+      v.effectiveFrom > best.effectiveFrom ||
+      (v.effectiveFrom.getTime() === best.effectiveFrom.getTime() && v.createdAt > best.createdAt)
+    ) {
+      best = v;
+    }
   }
   return best;
 }
