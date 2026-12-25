@@ -1331,6 +1331,7 @@ export async function updatePaidLeave(
       await recordPaidLeaveUsageDelta(tx, {
         membershipId: membership.id,
         deltaDays: changes.paidLeaveDaysUsed - slip.paidLeaveDaysUsed,
+        usedFrom: (await payrollPeriod(slip.companyId, slip.targetMonth)).start,
         createdByUserId,
         note: `${slip.targetMonth}分の使用日数を${slip.paidLeaveDaysUsed}日→${changes.paidLeaveDaysUsed}日に変更`,
       });
@@ -1616,14 +1617,14 @@ export async function salarySlipPartLabels(slips: { id: string; companyId: strin
 // 明細を消す・前の内容に戻す時に、使用日数の差を有給の残日数にも反映する（退職などで所属が無ければ何もしない）
 async function returnPaidLeaveDays(
   tx: Prisma.TransactionClient,
-  slip: { companyId: string; staffUserId: string; paidLeaveDaysUsed: number },
+  slip: { companyId: string; staffUserId: string; targetMonth: string; paidLeaveDaysUsed: number },
   params: { daysAfter: number; userId: string; note: string },
 ) {
   const deltaDays = params.daysAfter - slip.paidLeaveDaysUsed;
   if (deltaDays === 0) return;
   const membership = await tx.companyMembership.findFirst({ where: { companyId: slip.companyId, userId: slip.staffUserId }, select: { id: true } });
   if (!membership) return;
-  await recordPaidLeaveUsageDelta(tx, { membershipId: membership.id, deltaDays, createdByUserId: params.userId, note: params.note });
+  await recordPaidLeaveUsageDelta(tx, { membershipId: membership.id, deltaDays, usedFrom: (await payrollPeriod(slip.companyId, slip.targetMonth)).start, createdByUserId: params.userId, note: params.note });
 }
 
 export async function deleteDraftSalarySlip(salarySlipId: string, userId: string) {

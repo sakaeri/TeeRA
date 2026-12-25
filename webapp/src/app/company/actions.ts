@@ -802,11 +802,13 @@ export async function grantStaffPaidLeaveAction(
   revalidatePath("/company");
 }
 
-export async function adjustStaffPaidLeaveBalanceAction(membershipId: string, delta: number, note?: string) {
+export async function adjustStaffPaidLeaveBalanceAction(membershipId: string, delta: number, note?: string, lastDay?: string) {
   const { userId, membership } = await requireCompanyAdminOrEditor();
   if (!canManageCompanySettings(membership)) throw new Error("forbidden");
   await assertMembershipOwnedByCompany(membershipId, membership.companyId);
-  await adjustPaidLeaveBalance({ membershipId, delta, createdByUserId: userId, note });
+  // lastDay は最後に使える日。保存するのは「使えなくなる日」＝その翌日
+  const expiresOn = lastDay ? new Date(new Date(`${lastDay}T00:00:00.000Z`).getTime() + 86400_000) : null;
+  await adjustPaidLeaveBalance({ membershipId, delta, createdByUserId: userId, note, expiresOn });
   revalidatePath("/company/roster");
 }
 

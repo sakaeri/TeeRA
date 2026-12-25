@@ -12,6 +12,8 @@ import {
 import { listClients, listStaffVisibleRelationshipNotes } from "@/lib/domain/relationships";
 import { todayJst } from "@/lib/date";
 import { prisma } from "@/lib/prisma";
+import { allowedDesires } from "@/lib/requestDesire";
+import { paidLeaveAvailableForRequest } from "@/lib/domain/paidLeaveRequests";
 import { StaffContractsView } from "@/components/staff/StaffContractsView";
 import { buildTemplateDetail, contractDisplayTitle } from "@/lib/domain/staffContractConsent";
 
@@ -107,6 +109,8 @@ export default async function StaffCompanyContractsPage({ params }: PageProps<"/
       }
     : null;
 
+  const paidLeaveRequest = await paidLeaveAvailableForRequest(companyId, userId);
+
   return (
     <main className="mx-auto w-full max-w-3xl px-6 py-10">
       <Link href="/staff/contracts" className="mb-4 inline-flex items-center gap-1 text-sm text-muted hover:text-primary">
@@ -157,7 +161,12 @@ export default async function StaffCompanyContractsPage({ params }: PageProps<"/
         paidLeave={
           // 有給休暇が付与されたことがある人だけ、残日数と次の付与予定日を出す
           (await prisma.paidLeaveEvent.count({ where: { membershipId: myMembership.id, type: "GRANT" } })) > 0
-            ? { balance: myMembership.paidLeaveBalance, nextGrantDate: myMembership.nextPaidLeaveGrantDate?.toISOString().slice(0, 10) ?? null }
+            ? {
+                balance: myMembership.paidLeaveBalance,
+                nextGrantDate: myMembership.nextPaidLeaveGrantDate?.toISOString().slice(0, 10) ?? null,
+                canRequest: paidLeaveRequest.available > 0 && allowedDesires(myMembership.allowedRequestDesire).includes("OFF"),
+                expiring: paidLeaveRequest.expiring,
+              }
             : null
         }
         taskRates={taskRates.map((r) => {

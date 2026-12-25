@@ -3,6 +3,7 @@ import { prisma } from "@/lib/prisma";
 import type { Prisma } from "@/generated/prisma/client";
 import { todayJst } from "@/lib/date";
 import { upcomingGrantFromHire } from "@/lib/domain/paidLeaveStatutory";
+import { computePaidLeaveLots, expiringSoon, twoYearsAfter } from "@/lib/paidLeaveLots";
 
 type Tx = Prisma.TransactionClient;
 
@@ -58,6 +59,7 @@ export async function getPaidLeaveInfo(membershipId: string) {
     hireDateProvisional: membership.hireDateProvisional,
     balance: membership.paidLeaveBalance,
     nextGrantDate: membership.nextPaidLeaveGrantDate,
+    expiring: expiringSoon(computePaidLeaveLots(events, todayDate()).live, todayDate()),
     events,
   };
 }
@@ -158,6 +160,67 @@ export async function fillMissingHireDates() {
   }
 }
 
+const lockMembership = (tx: Tx, membershipId: string) =>
+  tx.$queryRaw`SELECT id FROM "CompanyMembership" WHERE id = ${membershipId} FOR UPDATE`;
+
+// 期限を数え始める日。予定日どおり・少し遅れての付与は予定日から。予定日が1年より前・まだ先・無い時は今日
+// （昔の日付のまま付与して、付与した途端に期限切れになるのを防ぐ）
+function grantBaseDate(m: { nextPaidLeaveGrantDate: Date | null; hireDate: Date | null }) {
+  const today = todayDate();
+  const scheduled = m.nextPaidLeaveGrantDate ?? (m.hireDate && nextGrantFrom(m.hireDate));
+  if (!scheduled) return today;
+  const diffDays = (scheduled.getTime() - today.getTime()) / 86400_000;
+  return diffDays < -365 || diffDays > 60 ? today : scheduled;
+}
+
+// 期限が切れた分を残日数から引く。履歴から計算し直した「切れているはずの日数」と、もう引いた日数の差だけを記録するので、
+// 何度呼んでも同じ結果になる。期限の前の使用が後から入った時は、消した分を戻す
+async function settleExpiredPaidLeave(tx: Tx, membershipId: string) {
+  const events = await tx.paidLeaveEvent.findMany({ where: { membershipId } });
+  const { expiredDays } = computePaidLeaveLots(events, todayDate());
+  const already = -events.filter((e) => e.type === "EXPIRE").reduce((sum, e) => sum + e.days, 0);
+  const delta = already - expiredDays;
+  if (delta === 0) return;
+  const { paidLeaveBalance: balanceAfter } = await tx.companyMembership.update({
+    where: { id: membershipId },
+    data: { paidLeaveBalance: { increment: delta } },
+  });
+  await tx.paidLeaveEvent.create({
+    data: {
+      membershipId,
+      type: "EXPIRE",
+      days: delta,
+      balanceAfter,
+      note: delta < 0 ? "付与から2年" : "期限の前に使った分が入ったため",
+    },
+  });
+}
+
+// 期限が来た人の分をまとめて引く（毎朝の処理のついで）
+export async function expirePaidLeave() {
+  const today = todayDate();
+  const twoYearsAgo = new Date(today);
+  twoYearsAgo.setUTCFullYear(twoYearsAgo.getUTCFullYear() - 2);
+  const due = await prisma.companyMembership.findMany({
+    where: {
+      paidLeaveBalance: { gt: 0 },
+      paidLeaveEvents: {
+        some: { days: { gt: 0 }, type: { in: ["GRANT", "ADJUST"] }, OR: [{ expiresOn: { lte: today } }, { expiresOn: null, createdAt: { lte: twoYearsAgo } }] },
+      },
+    },
+    select: { id: true },
+  });
+  for (const m of due) {
+    // 1人で失敗しても、ほかの人の分は続ける
+    await prisma
+      .$transaction(async (tx) => {
+        await lockMembership(tx, m.id);
+        await settleExpiredPaidLeave(tx, m.id);
+      })
+      .catch((err) => console.error("[paid-leave-expiry] failed", m.id, err));
+  }
+}
+
 // 付与: 残日数を増やし、次回付与予定日を更新する。日数・次回予定日とも
 // 管理者の入力値をそのまま使う（法定表からの自動算出はしない）。
 export async function grantPaidLeave(params: {
@@ -169,6 +232,7 @@ export async function grantPaidLeave(params: {
 }) {
   if (params.days <= 0) throw new Error("invalid_days");
   return prisma.$transaction(async (tx) => {
+    await lockMembership(tx, params.membershipId);
     const membership = await tx.companyMembership.findUniqueOrThrow({ where: { id: params.membershipId } });
     const balanceAfter = membership.paidLeaveBalance + params.days;
     await tx.companyMembership.update({
@@ -181,6 +245,7 @@ export async function grantPaidLeave(params: {
         type: "GRANT",
         days: params.days,
         balanceAfter,
+        expiresOn: twoYearsAfter(grantBaseDate(membership)),
         note: params.note,
         createdByUserId: params.createdByUserId,
       },
@@ -223,16 +288,20 @@ export async function adjustPaidLeaveBalance(params: {
   delta: number;
   createdByUserId: string;
   note?: string;
+  // 増やす時：この日から使えない（空なら今日から2年）
+  expiresOn?: Date | null;
 }) {
   if (params.delta === 0) return null;
+  if (params.expiresOn && params.expiresOn <= todayDate()) throw new Error("invalid_expiry");
   return prisma.$transaction(async (tx) => {
+    await lockMembership(tx, params.membershipId);
     const membership = await tx.companyMembership.findUniqueOrThrow({ where: { id: params.membershipId } });
     const balanceAfter = membership.paidLeaveBalance + params.delta;
     await tx.companyMembership.update({
       where: { id: params.membershipId },
       data: { paidLeaveBalance: balanceAfter },
     });
-    return tx.paidLeaveEvent.create({
+    const event = await tx.paidLeaveEvent.create({
       data: {
         membershipId: params.membershipId,
         type: "ADJUST",
@@ -240,8 +309,11 @@ export async function adjustPaidLeaveBalance(params: {
         balanceAfter,
         note: params.note,
         createdByUserId: params.createdByUserId,
+        expiresOn: params.delta > 0 ? (params.expiresOn ?? twoYearsAfter(todayDate())) : null,
       },
     });
+    await settleExpiredPaidLeave(tx, params.membershipId);
+    return event;
   });
 }
 
@@ -251,16 +323,17 @@ export async function adjustPaidLeaveBalance(params: {
 // トランザクション内で使う。
 export async function recordPaidLeaveUsageDelta(
   tx: Tx,
-  params: { membershipId: string; deltaDays: number; createdByUserId: string; note?: string },
+  params: { membershipId: string; deltaDays: number; usedFrom: Date; createdByUserId: string; note?: string },
 ) {
   if (params.deltaDays === 0) return null;
+  await lockMembership(tx, params.membershipId);
   const membership = await tx.companyMembership.findUniqueOrThrow({ where: { id: params.membershipId } });
   const balanceAfter = membership.paidLeaveBalance - params.deltaDays;
   await tx.companyMembership.update({
     where: { id: params.membershipId },
     data: { paidLeaveBalance: balanceAfter },
   });
-  return tx.paidLeaveEvent.create({
+  const event = await tx.paidLeaveEvent.create({
     data: {
       membershipId: params.membershipId,
       type: "USE",
@@ -268,8 +341,11 @@ export async function recordPaidLeaveUsageDelta(
       balanceAfter,
       note: params.note,
       createdByUserId: params.createdByUserId,
+      usedFrom: params.usedFrom,
     },
   });
+  await settleExpiredPaidLeave(tx, params.membershipId);
+  return event;
 }
 
 // 給料明細のPDFに有給の行を出すか。仮の入社日を入れただけで、まだ有給が無い人には出さない

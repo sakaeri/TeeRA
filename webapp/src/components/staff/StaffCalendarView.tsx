@@ -130,6 +130,7 @@ export function StaffCalendarView({
   reportShifts = [],
   bulkReportCount = 0,
   releasedShifts = [],
+  startPaidLeaveFor = null,
 }: {
   year: number;
   month: number;
@@ -139,8 +140,11 @@ export function StaffCalendarView({
   reportShifts?: ReportShiftRow[];
   bulkReportCount?: number;
   releasedShifts?: ReleasedShiftRow[];
+  // この会社への、有給が選ばれた休み希望の画面を最初から開く
+  startPaidLeaveFor?: string | null;
 }) {
-  const [showWizard, setShowWizard] = useState(false);
+  const [paidLeaveFor, setPaidLeaveFor] = useState(startPaidLeaveFor);
+  const [showWizard, setShowWizard] = useState(Boolean(startPaidLeaveFor));
   // 「＋」で開く、何をするか選ぶメニュー（業務報告／シフト希望）
   const [showMenu, setShowMenu] = useState(false);
   const [wizardInitialDate, setWizardInitialDate] = useState<string | null>(null);
@@ -422,10 +426,16 @@ export function StaffCalendarView({
           month={month}
           companies={companies}
           initialDate={wizardInitialDate}
+          paidLeaveFor={paidLeaveFor}
           pendingRequests={pendingRequests}
           onClose={() => {
             setShowWizard(false);
             setWizardInitialDate(null);
+            if (paidLeaveFor) {
+              setPaidLeaveFor(null);
+              // 読み込み直した時に、また開かないように
+              window.history.replaceState(null, "", "/staff");
+            }
           }}
         />
       ) : null}
@@ -665,6 +675,7 @@ function RequestWizard({
   month,
   companies,
   initialDate,
+  paidLeaveFor,
   pendingRequests,
   onClose,
 }: {
@@ -672,19 +683,21 @@ function RequestWizard({
   month: number;
   companies: Company[];
   initialDate: string | null;
+  // 有給の「使う」から開いた時の会社（会社・休み希望・有給を選んだ状態で、日付を選ぶところから始める）
+  paidLeaveFor: string | null;
   // もう出している希望（申請済みの日に薄く色を付け、選んだら注意を出す。同じ日を何度も
   // 申請してしまうのを防ぐため。早番・遅番を別々に出すこともあるので、申請自体は止めない）
   pendingRequests: PendingRequestRow[];
   onClose: () => void;
 }) {
-  const [companyId, setCompanyId] = useState(companies[0]?.id ?? "");
+  const [companyId, setCompanyId] = useState(paidLeaveFor ?? companies[0]?.id ?? "");
   // 会社がこのスタッフに出せるようにしている希望（1種類だけなら、選ぶ画面を飛ばす）
   const desiresFor = (id: string) => allowedDesires(companies.find((c) => c.id === id)?.allowedRequestDesire);
-  const [desire, setDesire] = useState<"WORK" | "OFF">(() => desiresFor(companies[0]?.id ?? "")[0]);
+  const [desire, setDesire] = useState<"WORK" | "OFF">(() => paidLeaveFor ? "OFF" : desiresFor(companies[0]?.id ?? "")[0]);
   const singleDesire = desiresFor(companyId).length === 1;
   const [dates, setDates] = useState<string[]>(initialDate ? [initialDate] : []);
   const [note, setNote] = useState("");
-  const [usePaidLeave, setUsePaidLeave] = useState(false);
+  const [usePaidLeave, setUsePaidLeave] = useState(Boolean(paidLeaveFor));
   const [pending, startTransition] = useTransition();
   const [error, setError] = useState<string | null>(null);
   // 有給で取れる日数（0なら「有給を使う」は出さない）
@@ -696,7 +709,7 @@ function RequestWizard({
   // スタッフは所属先が1つだけなので、わざわざ選ばせる意味が無い）。
   const skipCompanyStep = companies.length <= 1;
   const [step, setStep] = useState<1 | 2 | 3 | 4>(
-    skipCompanyStep ? (desiresFor(companies[0]?.id ?? "").length === 1 ? 3 : 2) : 1,
+    paidLeaveFor ? 3 : skipCompanyStep ? (desiresFor(companies[0]?.id ?? "").length === 1 ? 3 : 2) : 1,
   );
 
   // 申請する月は前後に切り替えられる（開いた時はカレンダーで見ていた月、
@@ -753,7 +766,7 @@ function RequestWizard({
             ✕
           </button>
         </div>
-        <p className="-mt-2 mb-3 text-[11px] text-muted">これからの出勤・休みの希望を出す画面です。働いた報告は「＋」の「業務報告」からです。</p>
+        {paidLeaveFor ? null : <p className="-mt-2 mb-3 text-[11px] text-muted">これからの出勤・休みの希望を出す画面です。働いた報告は「＋」の「業務報告」からです。</p>}
 
         <div className="mb-3 flex items-center gap-1.5">
           {([1, 2, 3, 4] as const).map((s) => (

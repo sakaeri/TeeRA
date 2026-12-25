@@ -9,7 +9,7 @@ import {
 } from "@/lib/domain/emailNotifications";
 import { protectLegacyFiles } from "@/lib/domain/privateFiles";
 import { countOddReports, listOddReports } from "@/lib/domain/reportAudit";
-import { fillMissingHireDates } from "@/lib/domain/paidLeave";
+import { expirePaidLeave, fillMissingHireDates } from "@/lib/domain/paidLeave";
 import { cleanUpOrphanFiles } from "@/lib/domain/orphanFiles";
 
 // 以前のファイルの置き換え（protectLegacyFiles）は40秒で区切る
@@ -54,6 +54,8 @@ export async function GET(request: Request) {
       await runShiftRequestDigest();
       // 入社日が空の人に、雇用契約書の開始日を仮で入れる
       await fillMissingHireDates().catch((err) => console.error("[hire-date] failed", err));
+      // 付与から2年たった有給を残日数から引く
+      await expirePaidLeave().catch((err) => console.error("[paid-leave-expiry] failed", err));
       // 公開で置いていた頃の身分証などが残っていれば、暗号化したものに置き換える（1日1回のついで）
       await protectLegacyFiles().catch((err) => console.error("[private-files] failed", err));
       // どこにも使われずに残っているファイルの片付け（残り時間で。消し切れない分は翌日）

@@ -83,14 +83,14 @@ try {
   };
   await open(p.更新.id);
   const text = await card.innerText();
-  log("スタッフ詳細に「入社日（仮）」と説明が出る", text.includes("入社日（仮）") && text.includes("契約書の開始日です"));
+  log("スタッフ詳細に「入社日（仮）」が出て、説明文は無い", text.includes("入社日（仮）") && !text.includes("契約書の開始日"));
   await card.scrollIntoViewIfNeeded();
   if (process.env.SHOTS) await card.screenshot({ path: `${process.env.SHOTS}/hire-provisional.png` });
   await card.getByRole("button", { name: "入社日を変更" }).click();
   const fixed = d(-33);
   await card.getByLabel("入社日", { exact: true }).fill(fixed);
   await card.getByRole("button", { name: "保存" }).click();
-  await card.getByTestId("hire-date-provisional").waitFor({ state: "detached" });
+  await card.getByText("入社日（仮）").waitFor({ state: "detached" });
   await admin.waitForTimeout(800);
   log("直すと「仮」が外れ、付与予定も次の付与日に計算し直す", row("更新") === `${fixed} false ${nextOf(-33, 42)}` && !(await card.innerText()).includes("（仮）"));
   await open(p.新人.id);
