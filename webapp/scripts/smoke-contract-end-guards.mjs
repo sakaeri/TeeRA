@@ -104,7 +104,7 @@ try {
   await admin.getByRole("button", { name: "終了する" }).first().click({ timeout: 60000 });
   const future = admin.getByTestId("future-shifts-note");
   await future.waitFor({ timeout: 20000 });
-  log("この先の予定2件を知らせる", (await future.innerText()).includes("この先の予定が2件あります"));
+  log("この先の予定2件を知らせる", (await future.innerText()).includes("この先のシフトが2件あります"));
   await admin.screenshot({ path: `${SHOT}/contractend-end.png` });
   await future.getByRole("checkbox").check();
   await admin.getByRole("button", { name: "終了する", exact: true }).last().click();
@@ -132,7 +132,7 @@ try {
   await admin.locator("div.fixed.inset-0.z-30").last().getByRole("button", { name: "スタッフ一覧" }).click({ timeout: 60000 });
   await admin.getByRole("button", { name: "配属解除", exact: true }).first().click();
   await future.waitFor({ timeout: 20000 });
-  log("その依頼主の予定1件だけを知らせる", (await future.innerText()).includes("この先の予定が1件あります"));
+  log("その依頼主の予定1件だけを知らせる", (await future.innerText()).includes("この先のシフトが1件あります"));
   await admin.screenshot({ path: `${SHOT}/contractend-unplace.png` });
   await future.getByRole("checkbox").check();
   await admin.getByRole("button", { name: "配属解除する" }).click();
