@@ -109,11 +109,12 @@ export async function listStaffWithSummary(companyId: string, restrictToTeamIds?
         staffUserId: { in: userIds },
         outcome: "WORKED",
         approvalStatus: "APPROVED",
-        shift: { date: { gte: start, lt: end } },
+        // 掛け持ちの人の、他社の稼働・契約は出さない
+        shift: { companyId, date: { gte: start, lt: end } },
       },
     }),
     prisma.staffContract.findMany({
-      where: { staffUserId: { in: userIds }, status: { in: ["ACTIVE", "PENDING_CONSENT"] } },
+      where: { staffUserId: { in: userIds }, template: { companyId }, status: { in: ["ACTIVE", "PENDING_CONSENT"] } },
       include: { template: true },
       orderBy: { createdAt: "desc" },
     }),

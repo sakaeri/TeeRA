@@ -2,10 +2,11 @@
 
 import { timeRangeLabel } from "@/lib/timeRangeLabel";
 import { revalidatePath } from "next/cache";
-import { setShiftAllowances, type ShiftAllowanceInput } from "@/lib/domain/allowances";
+import { moveShiftAllowances, setShiftAllowances, type ShiftAllowanceInput } from "@/lib/domain/allowances";
 import { requireCompanyAdminOrEditor, type ActiveMembership } from "@/lib/auth/session";
 import { canManageShifts, isCompanyScopeAdmin } from "@/lib/auth/permissions";
 import { prisma } from "@/lib/prisma";
+import { listPlacementRates } from "@/lib/domain/contracts";
 import { assertClientOfCompany, assertTeamsOwnedByCompany, assertUserInCompany } from "@/lib/domain/ownership";
 import { dismissPaidLeaveOnShiftDates } from "@/lib/domain/paidLeaveRequests";
 import {
@@ -520,14 +521,18 @@ export async function listTransferTargetsAction(shiftId: string) {
     include: { clientCompany: true },
     orderBy: { createdAt: "asc" },
   });
+  // 勤務先ごとの業務内容（単価表に登録したもの）
+  const rates = await listPlacementRates(membership.companyId);
+  const taskNamesOf = (relId: string | null) => rates.filter((r) => (r.companyRelationshipId ?? null) === relId).map((r) => r.taskName);
   return {
+    taskName: shift.taskName,
     currentRelationshipId: shift.companyRelationshipId ?? "",
     startTime: shift.startTime,
     endTime: shift.endTime,
     isUndecided: shift.isUndecided || shift.isAllDay,
     options: [
-      { id: "", name: "社内" },
-      ...clients.map((c) => ({ id: c.id, name: c.clientCompany?.name ?? c.proxyName ?? "依頼主" })),
+      { id: "", name: "社内", taskNames: taskNamesOf(null) },
+      ...clients.map((c) => ({ id: c.id, name: c.clientCompany?.name ?? c.proxyName ?? "依頼主", taskNames: taskNamesOf(c.id) })),
     ],
   };
 }
@@ -549,6 +554,7 @@ export async function transferShiftAction(
     feeAmount?: number;
     note?: string;
     companyRelationshipId: string;
+    taskName?: string;
     startTime: string | null;
     endTime: string | null;
     isUndecided: boolean;
@@ -568,7 +574,8 @@ export async function transferShiftAction(
     newRel = await prisma.companyRelationship.findUnique({ where: { id: newRelId }, include: { clientCompany: true } });
     if (!newRel || newRel.agencyCompanyId !== membership.companyId || newRel.status !== "ACTIVE") return fail("invalid_workplace");
   }
-  if (!input.isUndecided && (!input.startTime || !input.endTime)) return fail("invalid_time");
+  // 終了が開始より早い時は翌日まで（夜勤）
+  if (!input.isUndecided && (!input.startTime || !input.endTime || input.startTime === input.endTime)) return fail("invalid_time");
 
   // 先に重なりを確かめる（元のシフトは解除するので除く）。重なりがあれば何も変えない
   const conflicts = (
@@ -607,11 +614,13 @@ export async function transferShiftAction(
     isAllDay: false,
     isUndecided: input.isUndecided,
     companyRelationshipId: newRelId ?? undefined,
+    taskName: (typeof input.taskName === "string" && input.taskName.trim()) || undefined,
     confirmedByUserId: userId,
     createdByCompanyId: membership.companyId,
     confirmedDespiteOffRequest: true,
   });
   if (created.status !== "created") return fail("conflict");
+  await prisma.$transaction((tx) => moveShiftAllowances(tx, { fromShiftId: shift.id, toShiftId: created.shift.id, companyRelationshipId: newRelId }));
 
   const nameOf = (rel: { clientCompany?: { name: string } | null; proxyName?: string | null } | null) =>
     rel ? (rel.clientCompany?.name ?? rel.proxyName ?? "依頼主") : "社内";

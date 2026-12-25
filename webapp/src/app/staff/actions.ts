@@ -245,11 +245,11 @@ export async function submitWorkReportAction(input: {
 async function submitOwnWorkReport(input: Parameters<typeof submitWorkReportAction>[0]) {
   const { userId } = await requireCompanyStaffRole();
   await assertOwnShift(input.shiftId, userId);
-  // 提出済み（承認待ち）のものを本人が直して出し直したときは、会社への通知を重ねて送らない
-  const alreadySubmitted = Boolean(
-    (await prisma.workReport.findUnique({ where: { shiftId: input.shiftId }, select: { submittedAt: true } }))
-      ?.submittedAt,
-  );
+  // 提出済み（承認待ち）のものを本人が直して出し直したときは、会社への通知を重ねて送らない。
+  // 差し戻されたものを直して出した時は、会社が待っているので知らせる
+  const before = await prisma.workReport.findUnique({ where: { shiftId: input.shiftId }, select: { submittedAt: true, approvalStatus: true } });
+  const resubmitted = Boolean(before?.submittedAt && before.approvalStatus === "REJECTED");
+  const alreadySubmitted = Boolean(before?.submittedAt) && !resubmitted;
   // 勤務先を変えた（当日に別の現場へ回った等）：新しい勤務先にシフトを移してから報告する
   let shiftId = input.shiftId;
   let workplaceChangedFrom: string | undefined;
@@ -289,7 +289,7 @@ async function submitOwnWorkReport(input: Parameters<typeof submitWorkReportActi
   // 利用者に見えてしまわないよう、ここだけ独立してcatchする。
   // 勤務先を変えた時は、新しい勤務先（承認する側）に知らせる
   if (!alreadySubmitted || workplaceChangedFrom) {
-    await notifyCompanyOfWorkReportSubmission(report.id).catch((err) =>
+    await notifyCompanyOfWorkReportSubmission(report.id, resubmitted ? "RESUBMITTED" : "SUBMITTED").catch((err) =>
       console.error("[email] work report submitted notify failed", err),
     );
   }
@@ -337,6 +337,9 @@ export async function confirmCorrectedWorkReportAction(workReportId: string) {
 export async function disputeCorrectedWorkReportAction(workReportId: string) {
   const { userId } = await requireCompanyStaffRole();
   await disputeCorrectedWorkReport({ workReportId, staffUserId: userId });
+  await notifyCompanyOfWorkReportSubmission(workReportId, "DISPUTED").catch((err) =>
+    console.error("[notify] work report disputed failed", err),
+  );
   revalidatePath("/staff/timecard");
   revalidatePath("/staff");
 }

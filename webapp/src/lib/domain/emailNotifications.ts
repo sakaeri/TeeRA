@@ -133,27 +133,32 @@ function combineJstDateTime(date: Date, hhmm: string): Date {
 
 // ①業務報告が届いたら、チームのマネージャー・リーダー（チームの無いシフトは本部）へ
 // すぐプッシュ通知する。メールは1日1回のまとめ（runWorkReportDigests）で送る。
-export async function notifyCompanyOfWorkReportSubmission(workReportId: string) {
-  console.log(`[email-notif] notifyCompanyOfWorkReportSubmission called workReportId=${workReportId}`);
+// 知らせる相手は承認する会社（依頼主がTeeRAを使っている現場なら依頼主、それ以外は自社）。
+// kind：SUBMITTED＝届いた／RESUBMITTED＝差し戻した報告を直して出し直した／DISPUTED＝会社の修正に「内容が違う」と返した
+export async function notifyCompanyOfWorkReportSubmission(workReportId: string, kind: "SUBMITTED" | "RESUBMITTED" | "DISPUTED" = "SUBMITTED") {
   const report = await prisma.workReport.findUnique({
     where: { id: workReportId },
-    include: { staff: true, shift: { include: { company: true, team: true } } },
+    include: { staff: true, shift: { include: { team: true } } },
   });
   if (!report) {
     console.log(`[email-notif] report not found for workReportId=${workReportId}`);
     return;
   }
 
-  const company = report.shift.company;
-  const team = report.shift.team;
+  const { resolveApproverCompanyId } = await import("@/lib/domain/workReports");
+  const approverCompanyId = await resolveApproverCompanyId(report.shiftId);
+  // チームはシフトを持つ会社のもの。依頼主が承認する時は依頼主の本部へ
+  const team = approverCompanyId === report.shift.companyId ? report.shift.team : null;
+  const date = report.shift.date.toISOString().slice(0, 10);
 
   // メールは届くたびには送らず、会社が選んだ時刻に1日1回まとめて送る（runWorkReportDigests）。
   // プッシュ通知はこれまで通りすぐ届ける。
-  const pushTargetUserIds = team ? await teamManagerUserIds(team.id) : await companyAdminUserIds(company.id);
+  const pushTargetUserIds = team ? await teamManagerUserIds(team.id) : await companyAdminUserIds(approverCompanyId);
   await sendPushToUsers(pushTargetUserIds, {
-    title: "業務報告が届きました",
-    body: `${report.staff.name}さん（${report.shift.date.toISOString().slice(0, 10)}）`,
-    url: "/company/settings?tab=workreports",
+    title: { SUBMITTED: "業務報告が届きました", RESUBMITTED: "直した業務報告が届きました", DISPUTED: "業務報告の修正に「内容が違う」と返事がありました" }[kind],
+    body: `${report.staff.name}さん（${date}）`,
+    // 「内容が違う」と返された報告は、本人が出し直すまで承認待ちの一覧に無いので、その日のカレンダーを開く
+    url: kind === "DISPUTED" ? `/company/calendar?date=${date}` : "/company/settings?tab=workreports",
   });
 }
 
@@ -256,6 +261,8 @@ export async function getApproveWorkReportTokenInfo(token: string) {
     include: { workReport: { include: { staff: true, shift: { include: { company: true } } } } },
   });
   if (!record || record.kind !== "APPROVE_WORK_REPORT" || !record.workReport) return null;
+  const { resolveApproverCompanyId } = await import("@/lib/domain/workReports");
+  if ((record.companyId ?? record.workReport.shift.companyId) !== (await resolveApproverCompanyId(record.workReport.shiftId))) return null;
 
   return {
     valid: !record.usedAt && record.expiresAt >= new Date() && record.workReport.approvalStatus === "PENDING",
@@ -279,22 +286,24 @@ export async function getApproveWorkReportTokenInfo(token: string) {
 export async function consumeApproveWorkReportToken(token: string, viewerUserId?: string) {
   const record = await prisma.accountActionToken.findUnique({
     where: { tokenHash: hashToken(token) },
-    include: { workReport: true },
+    include: { workReport: { include: { shift: { select: { companyId: true } } } } },
   });
-  if (!record || record.kind !== "APPROVE_WORK_REPORT" || record.usedAt || record.expiresAt < new Date() || !record.workReportId) {
+  if (!record || record.kind !== "APPROVE_WORK_REPORT" || record.usedAt || record.expiresAt < new Date() || !record.workReport) {
     throw new Error("invalid_or_expired_token");
   }
 
   const { approveWorkReport, resolveApproverCompanyId } = await import("@/lib/domain/workReports");
+  // 承認する会社に送ったリンクだけを受け付ける（依頼主が承認する報告を、派遣会社のリンクからは承認できない）
+  const approverCompanyId = await resolveApproverCompanyId(record.workReport.shiftId);
+  if ((record.companyId ?? record.workReport.shift.companyId) !== approverCompanyId) throw new Error("invalid_or_expired_token");
   let approverUserId: string | undefined;
-  if (viewerUserId && record.workReport) {
-    const approverCompanyId = await resolveApproverCompanyId(record.workReport.shiftId);
+  if (viewerUserId) {
     const membership = await prisma.companyMembership.findFirst({
       where: { userId: viewerUserId, companyId: approverCompanyId },
     });
     if (membership) approverUserId = viewerUserId;
   }
-  await approveWorkReport({ workReportId: record.workReportId, approverUserId });
+  await approveWorkReport({ workReportId: record.workReport.id, approverUserId });
   await prisma.accountActionToken.update({ where: { id: record.id }, data: { usedAt: new Date() } });
 }
 
@@ -874,7 +883,10 @@ export async function runWorkReportDigests(now = new Date()) {
     select: { id: true, name: true, notificationEmail: true, workReportDigestSentAt: true },
   });
 
+  const { shiftsApprovedBy } = await import("@/lib/domain/workReports");
   for (const company of companies) {
+    // 自社が承認する報告だけ（依頼主が承認する分は、依頼主のまとめに入る）
+    const shift = shiftsApprovedBy(company.id);
     const since = company.workReportDigestSentAt ?? new Date(now.getTime() - 24 * 60 * 60 * 1000);
     // 先に送った印を付けて、5分おきのジョブが重なっても二重に送らないようにする
     const claimed = await prisma.company.updateMany({
@@ -888,15 +900,15 @@ export async function runWorkReportDigests(now = new Date()) {
 
     const [reports, pending] = await Promise.all([
       prisma.workReport.findMany({
-        where: { submittedAt: { gt: since, lte: now }, shift: { companyId: company.id } },
+        where: { submittedAt: { gt: since, lte: now }, shift },
         include: { staff: true, shift: { include: { team: true, companyRelationship: true } } },
         orderBy: [{ shift: { date: "asc" } }, { submittedAt: "asc" }],
       }),
       prisma.workReport.findMany({
-        where: { submittedAt: { not: null }, approvalStatus: "PENDING", shift: { companyId: company.id } },
+        where: { submittedAt: { not: null }, approvalStatus: "PENDING", shift },
         select: {
           shift: {
-            select: { date: true, team: { select: { notificationEmail: true } }, companyRelationship: { select: { reportApprovalTiming: true, clientCompanyId: true, invoiceClosingDay: true } } },
+            select: { date: true, companyId: true, team: { select: { notificationEmail: true } }, companyRelationship: { select: { reportApprovalTiming: true, clientCompanyId: true, invoiceClosingDay: true } } },
           },
         },
       }),
@@ -909,17 +921,18 @@ export async function runWorkReportDigests(now = new Date()) {
       ] as const;
     });
 
-    const destinationOf = (team: { notificationEmail: string | null } | null) =>
-      team?.notificationEmail || company.notificationEmail;
+    // チームの通知先は、自社のシフトの時だけ使う（依頼主として承認する分のチームは派遣会社のもの）
+    const destinationOf = (s: { companyId: string; team: { notificationEmail: string | null } | null }) =>
+      (s.companyId === company.id && s.team?.notificationEmail) || company.notificationEmail;
     const byDestination = new Map<string, typeof reports>();
     for (const r of reports) {
-      const dest = destinationOf(r.shift.team);
+      const dest = destinationOf(r.shift);
       if (!dest) continue;
       byDestination.set(dest, [...(byDestination.get(dest) ?? []), r]);
     }
     for (const [dest, items] of byDestination) {
       // 未承認の報告が1件も無ければ送らない（全部承認済みなら知らせることが無い）
-      const pendingCount = pending.filter((p) => destinationOf(p.shift.team) === dest).length;
+      const pendingCount = pending.filter((p) => destinationOf(p.shift) === dest).length;
       if (pendingCount === 0) continue;
       // まだ承認していない報告には、メールからそのまま承認できるリンクを付ける（7日間有効）
       const approveUrls = new Map<string, string>();
@@ -931,6 +944,7 @@ export async function runWorkReportDigests(now = new Date()) {
             tokenHash: hashToken(token),
             kind: "APPROVE_WORK_REPORT",
             workReportId: r.id,
+            companyId: company.id,
             expiresAt: new Date(Date.now() + APPROVE_TOKEN_TTL_MS),
           },
         });
