@@ -7,6 +7,7 @@ import { canManageAny } from "@/lib/auth/permissions";
 import { getStaffTeamIds } from "@/lib/domain/teams";
 import { getTotals, getEmploymentType, salarySlipRange, buildSalarySlipPdfLines, orderSalarySlipPdfLines, resolveWorkplaceNamesByShiftId } from "@/lib/domain/payroll";
 import { todayJst } from "@/lib/date";
+import { isPaidLeaveConfigured } from "@/lib/domain/paidLeave";
 import { SalarySlipDocument, type SalarySlipPdfData } from "@/lib/pdf/salarySlip";
 import { previewInvoiceFromSlip, usesStaffConfirmation } from "@/lib/domain/staffInvoices";
 import { renderStaffInvoicePdf } from "@/lib/pdf/renderStaffInvoicePdf";
@@ -106,7 +107,7 @@ export async function GET(request: Request, { params }: RouteContext<"/api/salar
     const employmentType = await getEmploymentType(slip.companyId, slip.staffUserId, slip.targetMonth);
     const membership = await prisma.companyMembership.findFirst({
       where: { companyId: slip.companyId, userId: slip.staffUserId },
-      select: { nextPaidLeaveGrantDate: true },
+      select: { nextPaidLeaveGrantDate: true, hireDateProvisional: true, paidLeaveBalance: true },
     });
     const liveWorkplaceMap = await resolveWorkplaceNamesByShiftId(
       slip.lines.map((l) => l.shiftId).filter((id): id is string => Boolean(id)),
@@ -129,7 +130,7 @@ export async function GET(request: Request, { params }: RouteContext<"/api/salar
       deductions: slip.deductions as SalarySlipPdfData["deductions"],
       paidLeaveDaysUsed: slip.paidLeaveDaysUsed,
       paidLeaveDailyRate: slip.paidLeaveDailyRate,
-      paidLeaveConfigured: membership?.nextPaidLeaveGrantDate != null,
+      paidLeaveConfigured: isPaidLeaveConfigured(membership),
       ...totals,
       watermarked: true,
     };

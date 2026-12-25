@@ -1,5 +1,6 @@
 "use server";
 
+import { firstDateWithoutPaidLeave } from "@/lib/paidLeaveLots";
 import { paidLeaveAvailableForRequest } from "@/lib/domain/paidLeaveRequests";
 import { allowedDesires } from "@/lib/requestDesire";
 import { notifyCompanyOfConfirmedOffCancelled } from "@/lib/domain/emailNotifications";
@@ -362,9 +363,11 @@ export async function submitShiftRequestAction(input: {
   // 有給は、雇用の人で付与されて残日数がある時だけ。申請中の分も含めて残日数を超えないように
   const usePaidLeave = input.desire === "OFF" && Boolean(input.usePaidLeave);
   if (usePaidLeave) {
-    const { available } = await paidLeaveAvailableForRequest(input.companyId, userId);
+    const { available, lots } = await paidLeaveAvailableForRequest(input.companyId, userId);
     if (available <= 0) return { ok: false, message: "有給休暇は使えません（付与されていないか、残りがありません）。" };
     if (new Set(input.dates).size > available) return { ok: false, message: `有給休暇の残りは${available}日です。日付を減らしてください。` };
+    const expired = firstDateWithoutPaidLeave(lots, input.dates);
+    if (expired) return { ok: false, message: `${Number(expired.slice(5, 7))}/${Number(expired.slice(8, 10))}は、有給休暇の期限が切れているため使えません。` };
   }
 
   // チーム宛の通知（シフト希望ダイジェスト）を正しく届けるため、その会社内で

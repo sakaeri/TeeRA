@@ -53,6 +53,7 @@ import {
   listPlacementTaskNamesByWorkplaceAction,
 } from "@/app/company/contracts/actions";
 import { todayJstParts, todayJst } from "@/lib/date";
+import { lastUsableDay, twoYearsAfter } from "@/lib/paidLeaveLots";
 import { ALLOWED_REQUEST_DESIRE_OPTIONS, normalizeAllowedRequestDesire } from "@/lib/requestDesire";
 import { CopyUrlField } from "@/components/CopyUrlField";
 import { ImageDropzone } from "@/components/ImageDropzone";
@@ -161,18 +162,23 @@ type StaffMonthDetail = {
   workedClientIds: string[];
   paidLeave: {
     hireDate: string | null;
+    hireDateProvisional?: boolean;
     balance: number;
     nextGrantDate: string | null;
     grantSoon?: boolean;
     suggestion?: PaidLeaveSuggestionView | null;
+    // もうすぐ期限が切れる分
+    expiring: { days: number; lastDay: string } | null;
     events: {
       id: string;
-      type: "GRANT" | "USE" | "ADJUST" | "SKIP";
+      type: "GRANT" | "USE" | "ADJUST" | "SKIP" | "EXPIRE";
       days: number;
       balanceAfter: number;
       note: string | null;
       createdByName: string;
       createdAt: string;
+      // 付与・増やした分を最後に使える日
+      lastDay: string | null;
     }[];
   };
   idDocumentFrontUrl: string | null;
@@ -340,6 +346,8 @@ export function StaffDetailPanel({
   // 符号は入力させずに「減らす／増やす」で選ぶ（初期値は減らす）。
   const [adjustDirection, setAdjustDirection] = useState<"minus" | "plus">("minus");
   const [adjustNoteInput, setAdjustNoteInput] = useState("");
+  // 増やす分を最後に使える日（最初は今日から2年）
+  const [adjustLastDay, setAdjustLastDay] = useState("");
   const [deleteNoteConfirmTarget, setDeleteNoteConfirmTarget] = useState<StaffNote | null>(null);
   const [editingAddressPhone, setEditingAddressPhone] = useState(false);
   const [addressDraft, setAddressDraft] = useState("");
@@ -603,7 +611,7 @@ export function StaffDetailPanel({
     if (!days) return;
     const delta = adjustDirection === "minus" ? -days : days;
     startTransition(async () => {
-      await adjustStaffPaidLeaveBalanceAction(membershipId, delta, adjustNoteInput || undefined);
+      await adjustStaffPaidLeaveBalanceAction(membershipId, delta, adjustNoteInput || undefined, delta > 0 ? adjustLastDay || undefined : undefined);
       setAdjustDeltaInput("");
       setAdjustNoteInput("");
       setAdjustDirection("minus");
@@ -612,7 +620,7 @@ export function StaffDetailPanel({
     });
   }
 
-  const PAID_LEAVE_EVENT_LABEL: Record<string, string> = { GRANT: "付与", USE: "使用", ADJUST: "訂正", SKIP: "見送り" };
+  const PAID_LEAVE_EVENT_LABEL: Record<string, string> = { GRANT: "付与", USE: "使用", ADJUST: "訂正", SKIP: "見送り", EXPIRE: "期限切れ" };
 
   function shiftMonth(delta: number) {
     const d = new Date(Date.UTC(year, month - 1 + delta, 1));
@@ -1109,7 +1117,7 @@ export function StaffDetailPanel({
                         <>
                   {data.paidLeave.hireDate && !editingHireDate ? (
                     <div className="mt-3 flex items-center gap-2 text-sm">
-                      <span className="text-xs text-muted">入社日</span>
+                      <span className="text-xs text-muted">{data.paidLeave.hireDateProvisional ? "入社日（仮）" : "入社日"}</span>
                       <span data-testid="hire-date-display">{data.paidLeave.hireDate}</span>
                       <button
                         type="button"
@@ -1161,6 +1169,11 @@ export function StaffDetailPanel({
                   <div className="mt-3 flex items-center justify-between gap-3">
                     <div className="min-w-0">
                       <p className="text-sm">残日数: {data.paidLeave.balance}日</p>
+                      {data.paidLeave.expiring ? (
+                        <p className="text-xs text-amber-800" data-testid="paid-leave-expiring">
+                          {data.paidLeave.expiring.days}日は{data.paidLeave.expiring.lastDay}まで
+                        </p>
+                      ) : null}
                       <p className="text-xs text-muted" data-testid="paid-leave-next-date">
                         次回付与予定日: {data.paidLeave.nextGrantDate ?? data.paidLeave.suggestion?.grantDate ?? "未設定"}
                       </p>
@@ -1177,7 +1190,10 @@ export function StaffDetailPanel({
                   <div className="mt-2 flex justify-end">
                     <button
                       type="button"
-                      onClick={() => setShowAdjustForm(true)}
+                      onClick={() => {
+                        setAdjustLastDay(lastUsableDay(twoYearsAfter(new Date(`${todayJst()}T00:00:00.000Z`))));
+                        setShowAdjustForm(true);
+                      }}
                       className="text-xs text-muted hover:text-primary"
                     >
                       残日数を訂正する
@@ -1199,12 +1215,13 @@ export function StaffDetailPanel({
                             <li key={e.id} className="rounded-lg border border-border/60 bg-background/40 p-3 text-xs">
                               <div className="flex items-center justify-between">
                                 <span className="font-semibold">
-                                  {PAID_LEAVE_EVENT_LABEL[e.type]} {e.days > 0 ? `+${e.days}` : e.days}日
+                                  {e.type === "EXPIRE" && e.days > 0 ? "期限切れの取り消し" : PAID_LEAVE_EVENT_LABEL[e.type]} {e.days > 0 ? `+${e.days}` : e.days}日
                                 </span>
                                 <span className="text-muted">残 {e.balanceAfter}日</span>
                               </div>
                               <div className="mt-1 text-muted">
                                 {e.createdAt} {e.createdByName}
+                                {e.lastDay ? `／${e.lastDay}まで` : ""}
                                 {e.note ? `／${e.note}` : ""}
                               </div>
                             </li>
@@ -1642,6 +1659,19 @@ export function StaffDetailPanel({
                   残 {data.paidLeave.balance}日 → {data.paidLeave.balance + (adjustDirection === "minus" ? -1 : 1) * Math.abs(Number(adjustDeltaInput))}日
                 </p>
               ) : null}
+              {adjustDirection === "plus" ? (
+                <label className="flex flex-col gap-1 text-xs">
+                  使える期限
+                  <input
+                    type="date"
+                    value={adjustLastDay}
+                    min={todayJst()}
+                    onChange={(e) => setAdjustLastDay(e.target.value)}
+                    data-testid="adjust-last-day"
+                    className="rounded-lg border border-border px-3 py-2 text-sm"
+                  />
+                </label>
+              ) : null}
               <label className="flex flex-col gap-1 text-xs">
                 メモ（任意）
                 <input
@@ -1655,7 +1685,7 @@ export function StaffDetailPanel({
             </div>
             <button
               type="button"
-              disabled={pending || !(Math.abs(Number(adjustDeltaInput)) > 0)}
+              disabled={pending || !(Math.abs(Number(adjustDeltaInput)) > 0) || (adjustDirection === "plus" && adjustLastDay !== "" && adjustLastDay < todayJst())}
               onClick={() => submitAdjust(data.membershipId)}
               className="mt-3 w-full rounded-lg bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground disabled:opacity-60"
             >

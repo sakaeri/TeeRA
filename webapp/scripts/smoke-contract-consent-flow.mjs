@@ -153,12 +153,21 @@ try {
   await wizardA.locator('label:has-text("氏名") input').fill("同意花子");
   await wizardA.locator('label:has-text("住所") input').fill("東京都千代田区1-1-1");
   await wizardA.locator('label:has-text("電話番号") input').fill("090-1111-2222");
+  // 前の契約（同じ会社・昨日まで）を1枚足しておく：続いている契約なので、入社日は前の契約の開始日になる
+  psql(
+    `insert into "StaffContract" (id, "templateId", "staffUserId", "wageAmountSnapshot", "contractStartDate", "contractEndDate", status, "consentedAt", "updatedAt") ` +
+      `select gen_random_uuid()::text, "templateId", "staffUserId", "wageAmountSnapshot", "contractStartDate" - 100, "contractStartDate" - 1, 'ENDED', now(), now() from "StaffContract" where "staffUserId"='${staffAUserId}';`,
+  );
+  const hireBefore = psql(`select coalesce("hireDate"::text,'なし') from "CompanyMembership" where "userId"='${staffAUserId}';`);
   await consentButtonA.click();
   await wizardA.waitFor({ state: "detached", timeout: 30000 });
 
   const statusAfterConsent = psql(
     `select status || '|' || ("consentedAt" is not null)::text || '|' || "partyName" || '|' || "partyAddress" || '|' || "partyPhoneNumber" from "StaffContract" where "staffUserId"='${staffAUserId}';`,
   );
+  const hireAfter = psql(`select "hireDate"::text||'|'||"hireDateProvisional" from "CompanyMembership" where "userId"='${staffAUserId}';`);
+  const expectedHire = psql(`select ('${contractStartDate}'::date - 100)::text;`);
+  log("同意すると、続いている最初の契約の開始日が仮の入社日に入る（同意前は空）", hireBefore === "なし" && hireAfter === `${expectedHire}|true`);
   log(
     "同意ボタンでACTIVEになり、同意日時・入力した氏名住所電話番号が記録される",
     statusAfterConsent === "ACTIVE|true|同意花子|東京都千代田区1-1-1|090-1111-2222",

@@ -333,6 +333,8 @@ model CompanyMembership {
   // にする — 従来はSalarySlipごとの独立フィールドで、月が変わるとリセット
   // されていた。
   hireDate               DateTime? @db.Date
+  // 雇用契約書の開始日から仮に入れた入社日（会社が保存し直すと false になる）
+  hireDateProvisional    Boolean   @default(false)
   paidLeaveBalance       Int       @default(0)
   nextPaidLeaveGrantDate DateTime? @db.Date
 
@@ -399,6 +401,7 @@ enum PaidLeaveEventType {
   USE // 給料明細での使用日数入力による消化（残日数が減る）
   ADJUST // 手動の残日数訂正（入力ミスの是正など、増減どちらもあり得る）
   SKIP // 付与予定日が来たが今回は見送り（残日数は変わらず、次回予定日だけ1年後に更新）
+  EXPIRE // 期限切れ（付与から2年。自動）。期限の前の使用が後から記録されて戻す時は正
 }
 
 // 有給休暇の付与・消化履歴。CompanyMembership.paidLeaveBalanceは常にこの
@@ -410,11 +413,16 @@ model PaidLeaveEvent {
   days            Int // GRANT/ADJUST(+)は正、USE/ADJUST(-)は負
   balanceAfter    Int
   note            String?
-  createdByUserId String
+  // EXPIRE（期限切れ）は自動なので空
+  createdByUserId String?
+  // 付与・増やす訂正：この日から使えない（付与から2年）。空なら記録した日の2年後とみなす
+  expiresOn       DateTime?          @db.Date
+  // 使用：給料明細の対象期間の初日（どの付与から引くかを決める）
+  usedFrom        DateTime?          @db.Date
   createdAt       DateTime           @default(now())
 
   membership CompanyMembership @relation(fields: [membershipId], references: [id], onDelete: Cascade)
-  createdBy  User              @relation(fields: [createdByUserId], references: [id])
+  createdBy  User?             @relation(fields: [createdByUserId], references: [id], onDelete: Restrict)
 
   @@index([membershipId, createdAt])
 }

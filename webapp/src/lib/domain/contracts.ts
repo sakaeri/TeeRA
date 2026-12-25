@@ -1,6 +1,7 @@
 import "server-only";
 import { missingRequiredDocuments } from "@/lib/requiredDocuments";
 import { prisma } from "@/lib/prisma";
+import { syncProvisionalHireDate } from "@/lib/domain/paidLeave";
 import { todayJst } from "@/lib/date";
 import { buildContractDocument, hashContractConsent } from "@/lib/contractDocument";
 import { workplaceTaskKey } from "@/lib/workplaceTaskNames";
@@ -272,6 +273,8 @@ export async function startStaffContractFromUpload(params: {
   });
 
   await recomputeTemplateLock(contract.templateId);
+  const { companyId } = await prisma.contractTemplate.findUniqueOrThrow({ where: { id: contract.templateId }, select: { companyId: true } });
+  await syncProvisionalHireDate(companyId, params.staffUserId);
   return contract;
 }
 
@@ -343,7 +346,7 @@ export async function consentStaffContract(params: {
     contractStartDate: (contract.contractStartDate ?? contract.template.contractStartDate).toISOString().slice(0, 10),
     contractEndDate: (contract.contractEndDate ?? contract.template.contractEndDate)?.toISOString().slice(0, 10) ?? null,
   });
-  return prisma.staffContract.update({
+  const consented = await prisma.staffContract.update({
     where: { id: contract.id },
     data: {
       status: "ACTIVE",
@@ -359,6 +362,8 @@ export async function consentStaffContract(params: {
       consentEmailVerified: contract.staff.emailVerified,
     },
   });
+  await syncProvisionalHireDate(contract.template.companyId, params.staffUserId);
+  return consented;
 }
 
 // ダッシュボードの「契約書を生成」: an admin duplicates a template (pre-filled

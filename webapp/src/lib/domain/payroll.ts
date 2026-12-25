@@ -8,7 +8,7 @@ import { prisma } from "@/lib/prisma";
 import { postLedgerEntry } from "@/lib/domain/wallet";
 import { resolveRateVersion, resolveContractWageVersion, pickStaffTaskRate, isRateEndedAt, firstPricedEffectiveFrom } from "@/lib/domain/contracts";
 import { isWeekendOrHoliday } from "@/lib/holidays";
-import { recordPaidLeaveUsageDelta } from "@/lib/domain/paidLeave";
+import { isPaidLeaveConfigured, recordPaidLeaveUsageDelta, syncProvisionalHireDate } from "@/lib/domain/paidLeave";
 import { hasRemainingPdfQuota } from "@/lib/domain/plans";
 import type { EmploymentType } from "@/generated/prisma/enums";
 import type { Prisma } from "@/generated/prisma/client";
@@ -771,6 +771,7 @@ export async function moveContractStartEarlier(contractId: string, newStart: Dat
       await tx.staffContractWageVersion.update({ where: { id: firstWage.id }, data: { effectiveFrom: newStart } });
     }
   });
+  await syncProvisionalHireDate(contract.template.companyId, contract.staffUserId);
   return contract;
 }
 
@@ -1330,6 +1331,7 @@ export async function updatePaidLeave(
       await recordPaidLeaveUsageDelta(tx, {
         membershipId: membership.id,
         deltaDays: changes.paidLeaveDaysUsed - slip.paidLeaveDaysUsed,
+        usedFrom: (await payrollPeriod(slip.companyId, slip.targetMonth)).start,
         createdByUserId,
         note: `${slip.targetMonth}分の使用日数を${slip.paidLeaveDaysUsed}日→${changes.paidLeaveDaysUsed}日に変更`,
       });
@@ -1375,9 +1377,9 @@ export async function issueSalarySlip(params: { salarySlipId: string; issuedByUs
   // 使う — 発行時点の状態をスナップショットに固定する。
   const membership = await prisma.companyMembership.findFirst({
     where: { companyId: slip.companyId, userId: slip.staffUserId },
-    select: { nextPaidLeaveGrantDate: true, bankName: true, branchName: true, accountType: true, accountNumber: true, accountHolderName: true },
+    select: { nextPaidLeaveGrantDate: true, hireDateProvisional: true, paidLeaveBalance: true, bankName: true, branchName: true, accountType: true, accountNumber: true, accountHolderName: true },
   });
-  const paidLeaveConfigured = membership?.nextPaidLeaveGrantDate != null;
+  const paidLeaveConfigured = isPaidLeaveConfigured(membership);
   const period = await salarySlipRange(slip);
 
   return prisma.$transaction(async (tx) => {
@@ -1615,14 +1617,14 @@ export async function salarySlipPartLabels(slips: { id: string; companyId: strin
 // 明細を消す・前の内容に戻す時に、使用日数の差を有給の残日数にも反映する（退職などで所属が無ければ何もしない）
 async function returnPaidLeaveDays(
   tx: Prisma.TransactionClient,
-  slip: { companyId: string; staffUserId: string; paidLeaveDaysUsed: number },
+  slip: { companyId: string; staffUserId: string; targetMonth: string; paidLeaveDaysUsed: number },
   params: { daysAfter: number; userId: string; note: string },
 ) {
   const deltaDays = params.daysAfter - slip.paidLeaveDaysUsed;
   if (deltaDays === 0) return;
   const membership = await tx.companyMembership.findFirst({ where: { companyId: slip.companyId, userId: slip.staffUserId }, select: { id: true } });
   if (!membership) return;
-  await recordPaidLeaveUsageDelta(tx, { membershipId: membership.id, deltaDays, createdByUserId: params.userId, note: params.note });
+  await recordPaidLeaveUsageDelta(tx, { membershipId: membership.id, deltaDays, usedFrom: (await payrollPeriod(slip.companyId, slip.targetMonth)).start, createdByUserId: params.userId, note: params.note });
 }
 
 export async function deleteDraftSalarySlip(salarySlipId: string, userId: string) {

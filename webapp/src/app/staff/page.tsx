@@ -1,5 +1,6 @@
 import { requireCompanyStaffRole, listMyMemberships } from "@/lib/auth/session";
 import { paidLeaveAvailableForRequest } from "@/lib/domain/paidLeaveRequests";
+import { allowedDesires } from "@/lib/requestDesire";
 import { listStaffShiftsForMonth, listOwnPendingShiftRequests, listStaffReleasedShiftsForMonth } from "@/lib/domain/shifts";
 import { listOwnShiftsNeedingReport } from "@/lib/domain/workReports";
 import { listTaskNamesByWorkplace, listStaffWorkplacesByCompany } from "@/lib/domain/contracts";
@@ -38,6 +39,14 @@ export default async function StaffHomePage({
   const companyIds = myMemberships.map((m) => m.companyId);
   // 休み希望を有給で取れる日数（雇用の人で付与されて残りがある会社だけ1以上）
   const paidLeaveByCompany = new Map(await Promise.all(myMemberships.map(async (m) => [m.companyId, await paidLeaveAvailableForRequest(m.companyId, userId)] as const)));
+
+  // 契約の画面の「使う」から：有給が選ばれた休み希望の画面を最初から開く
+  const paidLeaveFor =
+    sp.request === "paid-leave"
+      ? (myMemberships.find(
+          (m) => m.companyId === sp.company && allowedDesires(m.allowedRequestDesire).includes("OFF") && (paidLeaveByCompany.get(m.companyId)?.available ?? 0) > 0,
+        )?.companyId ?? null)
+      : null;
 
   const [shifts, pendingRequests, notices, shiftsNeedingReport, taskNamesByWorkplace, missingDocuments, workplacesByCompany, releasedShifts] = await Promise.all([
     listStaffShiftsForMonth({ staffUserId: userId, companyIds, year, month }),
@@ -120,13 +129,15 @@ export default async function StaffHomePage({
     <main className="mx-auto flex w-full max-w-4xl flex-1 flex-col bg-white px-1 pb-24 pt-2 sm:block sm:bg-transparent sm:px-6 sm:py-10">
       <RequiredDocumentsBanner items={missingDocuments} />
       <StaffNoticesSection notices={notices} />
-      <TodayShiftPopup
+      {/* 有給の「使う」から来た時は、申請の画面だけを出す */}
+      {paidLeaveFor ? null : <TodayShiftPopup
         shifts={[...todayShifts, ...pastUnsubmitted.slice(0, PAST_IN_POPUP)]}
         moreUnsubmittedCount={Math.max(pastUnsubmitted.length - PAST_IN_POPUP, 0)}
         taskNamesByWorkplace={taskNamesByWorkplace}
         workplacesByCompany={workplacesByCompany}
-      />
+      />}
       <StaffCalendarView
+        startPaidLeaveFor={paidLeaveFor}
         year={year}
         month={month}
         companies={myMemberships.map((m) => ({

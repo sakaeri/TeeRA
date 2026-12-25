@@ -13,6 +13,7 @@ import { resolveRateVersion, resolveContractWageVersion, excludeBaselineVersion,
 import { suggestClientTaskName } from "@/lib/domain/taskNameMerge";
 import { getTotals } from "@/lib/domain/payroll";
 import { getPaidLeaveInfo } from "@/lib/domain/paidLeave";
+import { lastUsableDay, lotExpiry } from "@/lib/paidLeaveLots";
 import type { TeamRole } from "@/generated/prisma/enums";
 
 // role=STAFFの人に加え、兼務でcanWorkShifts=trueの管理者/編集者も含む —
@@ -451,19 +452,23 @@ export async function getStaffMonthDetail(params: {
     workedClientIds,
     paidLeave: {
       hireDate: paidLeave.hireDate?.toISOString().slice(0, 10) ?? null,
+      hireDateProvisional: paidLeave.hireDateProvisional,
       balance: paidLeave.balance,
       nextGrantDate: paidLeave.nextGrantDate?.toISOString().slice(0, 10) ?? null,
       // 次の付与日が30日以内（過ぎている時も）。スタッフ詳細の有給休暇の欄を開いておく
       grantSoon: paidLeave.nextGrantDate ? paidLeave.nextGrantDate.getTime() - today.getTime() < 30 * 86400_000 : false,
       // 法定の目安（入社日から計算した付与日・付与日数）。入社日が無ければ null
       suggestion: paidLeaveHint,
+      expiring: paidLeave.expiring,
       events: paidLeave.events.map((e) => ({
         id: e.id,
         type: e.type,
         days: e.days,
         balanceAfter: e.balanceAfter,
         note: e.note,
-        createdByName: e.createdBy.name,
+        // 期限切れは自動なので名前なし
+        createdByName: e.createdBy?.name ?? "自動",
+        lastDay: e.type === "GRANT" || (e.type === "ADJUST" && e.days > 0) ? lastUsableDay(lotExpiry(e)) : null,
         createdAt: e.createdAt.toISOString().slice(0, 10),
       })),
     },

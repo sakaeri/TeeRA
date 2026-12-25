@@ -3,6 +3,7 @@
 import { NoteAttachmentList, NoteAttachmentPicker } from "@/components/NoteAttachments";
 import type { NoteAttachmentInput, NoteAttachmentView } from "@/lib/noteAttachments";
 import { useState, useTransition } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { ContractConsentWizard, type ContractConsentData } from "@/components/staff/ContractConsentWizard";
 import { loadContractConsentAction } from "@/app/staff/contracts/actions";
@@ -133,7 +134,7 @@ export function StaffContractsView({
   bankInfo: BankInfo;
   baseWage: BaseWage | null;
   // 有給休暇（付与されたことがある人だけ）
-  paidLeave?: { balance: number; nextGrantDate: string | null } | null;
+  paidLeave?: { balance: number; nextGrantDate: string | null; canRequest: boolean; expiring: { days: number; lastDay: string } | null } | null;
   taskRates: TaskRate[];
   workplaces: Workplace[];
 }) {
@@ -512,18 +513,31 @@ export function StaffContractsView({
 
       {paidLeave ? (
         <section className="rounded-2xl border border-border bg-white/60 p-5" data-testid="staff-paid-leave">
-          <div className="flex items-baseline justify-between gap-3">
-            <h2 className="font-serif-jp text-lg font-bold text-primary">有給休暇</h2>
+          <div className="flex items-center gap-3">
+            <h2 className="flex-1 font-serif-jp text-lg font-bold text-primary">有給休暇</h2>
             <p className="text-sm">
               残り <span className="text-lg font-bold tabular-nums text-primary">{paidLeave.balance}</span>日
             </p>
+            {paidLeave.canRequest ? (
+              <Link
+                href={`/staff?request=paid-leave&company=${companyId}`}
+                data-testid="use-paid-leave"
+                className="rounded-lg bg-primary px-5 py-2 text-sm font-semibold text-primary-foreground"
+              >
+                使う
+              </Link>
+            ) : null}
           </div>
+          {paidLeave.expiring ? (
+            <p className="mt-1 text-xs text-amber-800" data-testid="staff-paid-leave-expiring">
+              {paidLeave.expiring.days}日は{Number(paidLeave.expiring.lastDay.slice(0, 4))}年{Number(paidLeave.expiring.lastDay.slice(5, 7))}月{Number(paidLeave.expiring.lastDay.slice(8, 10))}日まで
+            </p>
+          ) : null}
           {paidLeave.nextGrantDate ? (
-            <p className="mt-1 text-right text-xs text-muted">
+            <p className="mt-1 text-xs text-muted">
               次の付与予定日：{Number(paidLeave.nextGrantDate.slice(0, 4))}年{Number(paidLeave.nextGrantDate.slice(5, 7))}月{Number(paidLeave.nextGrantDate.slice(8, 10))}日
             </p>
           ) : null}
-          <p className="mt-2 text-xs text-muted">有給休暇を使う時は、シフト希望の「休み希望」で「有給休暇を使う」を選んでください。</p>
         </section>
       ) : null}
 
