@@ -706,14 +706,14 @@ export function StaffDetailPanel({
                   <CopyUrlField url={upgradeUrl} size="sm" />
                 ) : (
                   <div className="flex items-center justify-between gap-2">
-                    <span>仮アカウントです。本人に招待URLを送って本アカウントと連携できます。</span>
+                    <span>名前だけの登録です。招待URLを送ると、本人もTeeRAを使えます。</span>
                     <button
                       type="button"
                       disabled={pending}
                       onClick={handleUpgrade}
                       className="shrink-0 rounded-lg bg-primary px-3 py-1.5 text-xs font-semibold text-primary-foreground disabled:opacity-60"
                     >
-                      本アカウントと連携する
+                      招待URLを発行する
                     </button>
                   </div>
                 )}

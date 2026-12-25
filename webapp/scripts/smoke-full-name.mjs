@@ -59,7 +59,7 @@ try {
 
   await page.goto("http://localhost:3000/company/roster");
   await page.click("text=＋スタッフを追加");
-  await page.click("text=仮アカウントを作成");
+  await page.click("text=名前だけ登録する");
   await family.fill("仮名");
   const create = page.getByRole("button", { name: "作成", exact: true }).last();
   log("会社が仮アカウントを作る時も、片方だけでは作れない", await create.isDisabled());

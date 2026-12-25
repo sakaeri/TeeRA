@@ -103,7 +103,7 @@ try {
 
   await tap("依頼主を追加");
   let text = await page.locator("main").innerText();
-  log("「依頼主を追加」で名簿の依頼主の追加メニューが開く", text.includes("依頼主名簿") && text.includes("本アカウントを招待"));
+  log("「依頼主を追加」で名簿の依頼主の追加メニューが開く", text.includes("依頼主名簿") && text.includes("招待URLを送る"));
 
   await tap("お知らせを作成");
   await page.waitForTimeout(500);

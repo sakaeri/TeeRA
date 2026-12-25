@@ -7,7 +7,7 @@ import { fillPersonName } from "./_lib/personName.mjs";
 // ①CLIENT_UPGRADE/AGENCY_UPGRADE（既存の仮依頼主/仮派遣会社を本アカウント
 //   と連携する招待）のURLを開いても、対象の仮会社名が一切表示されず、単に
 //   「依頼主」「派遣会社」としか出なかった
-// ②仮スタッフを本アカウントと連携すると、CompanyMembership/TeamMembership
+// ②仮スタッフを招待URLを発行すると、CompanyMembership/TeamMembership
 //   以外のstaffUserId参照（シフト・業務報告等）が実アカウントへ付け替え
 //   られず、仮User削除時にカスケード削除されて消えてしまっていた
 
@@ -52,7 +52,7 @@ try {
   await agency.goto("http://localhost:3000/company/roster");
   await agency.getByRole("button", { name: "依頼主一覧" }).click();
   await agency.getByRole("button", { name: "＋依頼主を追加" }).click();
-  await agency.getByRole("button", { name: "仮アカウントを作成" }).click();
+  await agency.getByRole("button", { name: "名前だけ登録する" }).click();
   await agency.getByPlaceholder("名称を入力").fill("仮依頼主本アカ連携テスト社");
   await agency.getByRole("button", { name: "作成" }).click();
   await agency.waitForTimeout(500);
@@ -60,7 +60,7 @@ try {
   await agency.click("text=仮依頼主本アカ連携テスト社");
   await agency.waitForTimeout(400);
   const panel = agency.locator("div.fixed.inset-0.z-30, div.fixed.inset-0.z-20").last();
-  await panel.getByRole("button", { name: "本アカウントと連携する" }).click();
+  await panel.getByRole("button", { name: "招待URLを発行する" }).click();
   await agency.waitForSelector('input[readonly]');
   const clientUpgradeUrl = await panel.locator('input[readonly]').inputValue();
 
@@ -109,7 +109,7 @@ try {
 
   await staff.goto("http://localhost:3000/company/roster");
   await staff.getByRole("button", { name: "＋スタッフを追加" }).click();
-  await staff.getByRole("button", { name: "仮アカウントを作成" }).click();
+  await staff.getByRole("button", { name: "名前だけ登録する" }).click();
   await fillPersonName(staff, "仮スタッフ本アカ連携テスト");
   await staff.getByRole("button", { name: "作成" }).click();
   await staff.waitForTimeout(500);
@@ -135,7 +135,7 @@ try {
   await staff.click("text=仮スタッフ本アカ連携テスト");
   await staff.waitForTimeout(400);
   const staffPanel = staff.locator("div.fixed.inset-0.z-30, div.fixed.inset-0.z-20").last();
-  await staffPanel.getByRole("button", { name: "本アカウントと連携する" }).click();
+  await staffPanel.getByRole("button", { name: "招待URLを発行する" }).click();
   await staff.waitForSelector('input[readonly]');
   const staffUpgradeUrl = await staffPanel.locator('input[readonly]').inputValue();
 

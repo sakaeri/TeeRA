@@ -58,7 +58,7 @@ try {
   // --- ① proxy (仮) staff: generate from StaffDetailPanel
   await admin.goto("http://localhost:3000/company/roster");
   await admin.click("text=＋スタッフを追加");
-  await admin.click("text=仮アカウントを作成");
+  await admin.click("text=名前だけ登録する");
   await fillPersonName(admin, "契約管理仮太郎");
   await admin.getByRole("button", { name: "作成" }).click();
   await admin.waitForTimeout(1500);
@@ -89,7 +89,7 @@ try {
   // --- ② real staff: generate + end + re-generate (re-hire after gap)
   await admin.goto("http://localhost:3000/company/roster");
   await admin.click("text=＋スタッフを追加");
-  await admin.click("text=本アカウントを招待");
+  await admin.click("text=招待URLを送る");
   await admin.getByRole("button", { name: "招待URLを発行する" }).click();
   await admin.waitForSelector("input[readonly]");
   const inviteUrl = await admin.locator("input[readonly]").inputValue();

@@ -3,7 +3,7 @@
 import { timeRangeLabel } from "@/lib/timeRangeLabel";
 import { revalidatePath } from "next/cache";
 import { setShiftAllowances, type ShiftAllowanceInput } from "@/lib/domain/allowances";
-import { requireCompanyAdminOrEditor } from "@/lib/auth/session";
+import { requireCompanyAdminOrEditor, type ActiveMembership } from "@/lib/auth/session";
 import { canManageShifts, isCompanyScopeAdmin } from "@/lib/auth/permissions";
 import { prisma } from "@/lib/prisma";
 import { assertClientOfCompany, assertTeamsOwnedByCompany, assertUserInCompany } from "@/lib/domain/ownership";
@@ -30,6 +30,7 @@ import {
   addRecruitmentAnnouncement,
   deleteRecruitmentAnnouncement,
 } from "@/lib/domain/recruitment";
+import { getStaffTeamIds } from "@/lib/domain/teams";
 import { previewShiftCancellation } from "@/lib/domain/cancellation";
 import { deleteShiftCompletely, issuedDocumentsForShift, ShiftDeleteBlockedError } from "@/lib/domain/workReports";
 import { todayJst } from "@/lib/date";
@@ -446,6 +447,7 @@ const CANCEL_SHIFT_ERROR_LABEL: Record<string, string> = {
   forbidden: "権限がありません。",
   shift_not_active: "このシフトは既に解除されています。",
   shift_in_past: "日付が過ぎたシフトは解除できません。",
+  report_submitted: "業務報告が出ているので解除できません。先に業務報告を「内容を直す」で勤務先キャンセルにしてください。",
   not_client_shift: "依頼主の現場のシフトではありません。",
 };
 
@@ -783,6 +785,7 @@ export async function deleteRecruitmentAnnouncementAction(announcementId: string
 // シフト作成の日付選択で「シフト作成済み」の日を薄い緑にするため、そのスタッフのこれからのシフトの日付
 export async function getStaffUpcomingShiftDatesAction(staffUserId: string) {
   const { membership } = await requireCompanyAdminOrEditor();
+  if (!(await canHandleStaffRequests(membership, staffUserId))) return [];
   const today = new Date(`${new Date(Date.now() + 9 * 3600 * 1000).toISOString().slice(0, 10)}T00:00:00.000Z`);
   const shifts = await prisma.shift.findMany({
     where: {
@@ -796,12 +799,19 @@ export async function getStaffUpcomingShiftDatesAction(staffUserId: string) {
   return [...new Set(shifts.map((sh) => sh.date.toISOString().slice(0, 10)))];
 }
 
+// 希望を出したスタッフが、自分の見ているチームの人か（本部は全員）
+async function canHandleStaffRequests(membership: ActiveMembership, staffUserId: string) {
+  if (isCompanyScopeAdmin(membership)) return true;
+  return (await getStaffTeamIds(staffUserId)).some((teamId) => canManageShifts(membership, teamId));
+}
+
 // 休み希望を「休みで確定」（ダッシュボードの未確定シフトから消す。休み希望自体は有効なまま、
 // カレンダーやシフト作成の日付選択には引き続き出る）
 export async function acknowledgeOffRequestAction(requestId: string) {
   const { membership } = await requireCompanyAdminOrEditor();
   const request = await prisma.shiftRequest.findUnique({ where: { id: requestId } });
   if (!request || request.companyId !== membership.companyId || request.desire !== "OFF") throw new Error("forbidden");
+  if (!(await canHandleStaffRequests(membership, request.staffUserId))) throw new Error("forbidden");
   await prisma.shiftRequest.update({ where: { id: requestId }, data: { acknowledgedAt: new Date() } });
   // ここでは画面を読み直さない（未確定シフトの一覧を開いたまま続けて確認できるように）。
   // 件数は一覧を閉じた時に読み直す（DashboardViewのclosePopup）
@@ -812,11 +822,14 @@ export async function dismissOffRequestAction(requestId: string) {
   const { membership } = await requireCompanyAdminOrEditor();
   const request = await prisma.shiftRequest.findUnique({ where: { id: requestId } });
   if (!request || request.companyId !== membership.companyId || request.desire !== "OFF") throw new Error("forbidden");
+  if (!(await canHandleStaffRequests(membership, request.staffUserId))) throw new Error("forbidden");
   await prisma.shiftRequest.update({ where: { id: requestId }, data: { status: "DISMISSED" } });
 }
 
 export async function dismissShiftRequestAction(requestId: string, date: string) {
   const { membership } = await requireCompanyAdminOrEditor();
+  const request = await prisma.shiftRequest.findUnique({ where: { id: requestId }, select: { staffUserId: true } });
+  if (request && !(await canHandleStaffRequests(membership, request.staffUserId))) throw new Error("forbidden");
   await dismissShiftRequest({
     requestId,
     companyId: membership.companyId,

@@ -46,7 +46,7 @@ try {
   // スタッフを1名招待（給与明細発行のテスト用）
   await admin.click("text=スタッフ名簿");
   await admin.click("text=＋スタッフを追加");
-  await admin.click("text=本アカウントを招待");
+  await admin.click("text=招待URLを送る");
   await admin.getByRole("button", { name: "招待URLを発行する" }).click();
   await admin.waitForSelector('input[readonly]');
   const inviteUrl = await admin.locator('input[readonly]').inputValue();
@@ -68,7 +68,7 @@ try {
   await admin.waitForTimeout(200);
   await admin.click("text=＋依頼主を追加");
   await admin.waitForTimeout(200);
-  await admin.click("text=仮アカウントを作成");
+  await admin.click("text=名前だけ登録する");
   await admin.fill('input[placeholder="名称を入力"]', "上位プラン確認取引先");
   await admin.getByRole("button", { name: "作成", exact: true }).click();
   await admin.waitForTimeout(600);

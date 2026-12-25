@@ -64,7 +64,7 @@ try {
 
   await agency.goto("http://localhost:3000/company/roster");
   await agency.click("text=＋スタッフを追加");
-  await agency.click("text=本アカウントを招待");
+  await agency.click("text=招待URLを送る");
   await agency.getByRole("button", { name: "招待URLを発行する" }).click();
   await agency.waitForSelector('input[readonly]');
   const inviteUrl = await agency.locator('input[readonly]').inputValue();

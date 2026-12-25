@@ -64,7 +64,7 @@ try {
   // proxy staff who already signed a paper contract before TeeRA existed
   await admin.goto("http://localhost:3000/company/roster");
   await admin.click("text=＋スタッフを追加");
-  await admin.click("text=仮アカウントを作成");
+  await admin.click("text=名前だけ登録する");
   await fillPersonName(admin, "アップロード太郎");
   await admin.getByRole("button", { name: "作成" }).click();
   await admin.waitForTimeout(1200);

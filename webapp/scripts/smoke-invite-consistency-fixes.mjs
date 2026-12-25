@@ -49,7 +49,7 @@ try {
   // --- 既存スタッフ（④のヒント文言テスト用）を先に用意しておく ---
   await admin.goto("http://localhost:3000/company/roster");
   await admin.click("text=＋スタッフを追加");
-  await admin.click("text=本アカウントを招待");
+  await admin.click("text=招待URLを送る");
   await admin.getByRole("button", { name: "招待URLを発行する" }).click();
   await admin.waitForSelector('input[readonly]');
   const staffInviteUrl = await admin.locator('input[readonly]').inputValue();
@@ -70,7 +70,7 @@ try {
   await admin.waitForTimeout(200);
   await admin.click("text=＋依頼主を追加");
   await admin.waitForTimeout(200);
-  await admin.click("text=仮アカウントを作成");
+  await admin.click("text=名前だけ登録する");
   await admin.fill('input[placeholder="名称を入力"]', "再発行確認取引先");
   await admin.getByRole("button", { name: "作成", exact: true }).click();
   await admin.waitForTimeout(600);
@@ -84,7 +84,7 @@ try {
   await admin.click("text=再発行確認取引先");
   await admin.waitForTimeout(300);
   let panel = admin.locator("div.fixed.inset-0.z-30").last();
-  await panel.getByRole("button", { name: "本アカウントと連携する" }).click();
+  await panel.getByRole("button", { name: "招待URLを発行する" }).click();
   await admin.waitForTimeout(400);
   const firstToken = psql(
     `select token from "InviteToken" where "companyRelationshipId"='${proxyClientRelId}' and "usedAt" is null;`,
@@ -99,7 +99,7 @@ try {
   await admin.click("text=再発行確認取引先");
   await admin.waitForTimeout(300);
   panel = admin.locator("div.fixed.inset-0.z-30").last();
-  await panel.getByRole("button", { name: "本アカウントと連携する" }).click();
+  await panel.getByRole("button", { name: "招待URLを発行する" }).click();
   await admin.waitForTimeout(400);
   const secondToken = psql(
     `select token from "InviteToken" where "companyRelationshipId"='${proxyClientRelId}' and "usedAt" is null;`,
@@ -110,13 +110,13 @@ try {
   );
   log("重複した未使用トークンが残っていない", tokenCountForRel === 1);
 
-  // --- ② 新規「本アカウントを招待」を同じ相手が二重に受諾しても重複しない ---
+  // --- ② 新規「招待URLを送る」を同じ相手が二重に受諾しても重複しない ---
   await admin.goto("http://localhost:3000/company/roster");
   await admin.click("text=依頼主一覧");
   await admin.waitForTimeout(200);
   await admin.click("text=＋依頼主を追加");
   await admin.waitForTimeout(200);
-  await admin.click("text=本アカウントを招待");
+  await admin.click("text=招待URLを送る");
   await admin.waitForTimeout(200);
   await admin.getByRole("button", { name: "招待URLを発行する" }).click();
   await admin.waitForSelector('input[readonly]');
@@ -141,7 +141,7 @@ try {
   await admin.waitForTimeout(200);
   await admin.click("text=＋依頼主を追加");
   await admin.waitForTimeout(200);
-  await admin.click("text=本アカウントを招待");
+  await admin.click("text=招待URLを送る");
   await admin.waitForTimeout(200);
   await admin.getByRole("button", { name: "招待URLを発行する" }).click();
   await admin.waitForSelector('input[readonly]');

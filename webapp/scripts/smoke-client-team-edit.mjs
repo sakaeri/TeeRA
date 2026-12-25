@@ -53,7 +53,7 @@ try {
   await page.waitForTimeout(200);
   await page.click("text=＋依頼主を追加");
   await page.waitForTimeout(200);
-  await page.click("text=仮アカウントを作成");
+  await page.click("text=名前だけ登録する");
   await page.fill('input[placeholder="名称を入力"]', "編集確認取引先");
   await page.getByRole("button", { name: "作成", exact: true }).click();
   await page.waitForTimeout(600);

@@ -71,7 +71,7 @@ try {
   await admin.waitForTimeout(200);
   await admin.click("text=＋依頼主を追加");
   await admin.waitForTimeout(200);
-  await admin.click("text=仮アカウントを作成");
+  await admin.click("text=名前だけ登録する");
   await admin.fill('input[placeholder="名称を入力"]', "初期取引先名");
   await admin.getByRole("button", { name: "作成", exact: true }).click();
   await admin.waitForTimeout(600);
@@ -98,7 +98,7 @@ try {
   // --- ②スタッフ氏名・住所・電話番号の編集、①本人確認書類の履歴 ---
   await admin.goto("http://localhost:3000/company/roster");
   await admin.click("text=＋スタッフを追加");
-  await admin.click("text=仮アカウントを作成");
+  await admin.click("text=名前だけ登録する");
   await fillPersonName(admin, "田中");
   await admin.getByRole("button", { name: "作成", exact: true }).click();
   await admin.waitForTimeout(600);

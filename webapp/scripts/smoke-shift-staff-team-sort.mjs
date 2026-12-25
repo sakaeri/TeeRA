@@ -36,7 +36,7 @@ try {
   // 先にチームに属さない一般スタッフを作る（＝並び順の最後に残るはず）
   await admin.goto("http://localhost:3000/company/roster");
   await admin.click("text=＋スタッフを追加");
-  await admin.click("text=仮アカウントを作成");
+  await admin.click("text=名前だけ登録する");
   await fillPersonName(admin, "無所属スタッフ");
   await admin.getByRole("button", { name: "作成", exact: true }).click();
   await admin.waitForTimeout(800);
@@ -57,7 +57,7 @@ try {
 
   await admin.goto("http://localhost:3000/company/roster");
   await admin.click("text=＋スタッフを追加");
-  await admin.click("text=仮アカウントを作成");
+  await admin.click("text=名前だけ登録する");
   await fillPersonName(admin, "チーム所属スタッフ");
   await admin.getByRole("button", { name: "作成", exact: true }).click();
   await admin.waitForTimeout(800);

@@ -48,7 +48,7 @@ try {
   // --- スタッフを1名作成しておく（チーム作成時の担当者割り当て用） ---
   await admin.goto("http://localhost:3000/company/roster");
   await admin.click("text=＋スタッフを追加");
-  await admin.click("text=仮アカウントを作成");
+  await admin.click("text=名前だけ登録する");
   await fillPersonName(admin, "担当予定スタッフ");
   await admin.getByRole("button", { name: "作成", exact: true }).click();
   // サーバーアクションの完了（DBコミット）を待つ — 固定sleepだと開発サーバー

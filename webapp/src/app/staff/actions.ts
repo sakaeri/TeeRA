@@ -112,13 +112,36 @@ export async function addStaffRelationshipNoteAction(
   revalidatePath(`/staff/contracts/${companyId}`);
 }
 
+// 本人に理由を見せる打刻・業務報告のエラー（開きっぱなしの古い画面から押した時など）
+const REPORT_ERROR_LABEL: Record<string, string> = {
+  shift_not_active: "このシフトは取り消されています。画面を開き直してください。",
+  future_date: "これからの勤務です。当日になったら押してください。",
+  past_shift: "前の日のシフトです。画面を開き直して、時刻を入れて報告してください。",
+  already_submitted: "この業務報告は提出済みです。画面を開き直してください。",
+  already_approved: "この業務報告は承認済みです。直したい時は会社に連絡してください。",
+  clock_in_out_required: "出勤・退勤の時刻を入れてください。",
+  invalid_time_range: "出勤と退勤が同じ時刻です。時刻を見直してください。",
+  invalid_break: "休憩が勤務時間より長くなっています。",
+};
+type ReportActionResult = { status: "ok" } | { status: "error"; reason: string };
+function reportErrorResult(error: unknown): ReportActionResult {
+  const reason = error instanceof Error ? REPORT_ERROR_LABEL[error.message] : undefined;
+  if (!reason) throw error;
+  return { status: "error", reason };
+}
+
 // via：打刻用QRから開いた画面で押した時は "QR"（会社側の業務報告に「QR」の印を出す）
-export async function clockInAction(shiftId: string, via?: "APP" | "QR") {
+export async function clockInAction(shiftId: string, via?: "APP" | "QR"): Promise<ReportActionResult> {
   const { userId } = await requireCompanyStaffRole();
   await assertOwnShift(shiftId, userId);
-  await clockIn({ shiftId, staffUserId: userId, via: normalizeClockVia(via) });
+  try {
+    await clockIn({ shiftId, staffUserId: userId, via: normalizeClockVia(via) });
+  } catch (error) {
+    return reportErrorResult(error);
+  }
   revalidatePath("/staff/timecard");
   revalidatePath("/staff");
+  return { status: "ok" };
 }
 
 // 打刻用QRで働ける会社か（スタッフ、または本部メンバーでシフトに入れる人）
@@ -209,7 +232,16 @@ export async function submitWorkReportAction(input: {
   companyRelationshipId?: string | null;
   // 手当（帯同手当・チップなど）。undefinedなら変えない
   allowances?: ShiftAllowanceInput[];
-}) {
+}): Promise<ReportActionResult> {
+  try {
+    await submitOwnWorkReport(input);
+    return { status: "ok" };
+  } catch (error) {
+    return reportErrorResult(error);
+  }
+}
+
+async function submitOwnWorkReport(input: Parameters<typeof submitWorkReportAction>[0]) {
   const { userId } = await requireCompanyStaffRole();
   await assertOwnShift(input.shiftId, userId);
   // 提出済み（承認待ち）のものを本人が直して出し直したときは、会社への通知を重ねて送らない
@@ -273,11 +305,16 @@ export async function clockOutAndSubmitAction(input: {
   clockInTime?: string;
   allowances?: ShiftAllowanceInput[];
   via?: "APP" | "QR";
-}) {
+}): Promise<ReportActionResult> {
   const { userId } = await requireCompanyStaffRole();
   await assertOwnShift(input.shiftId, userId);
   const { allowances, via, ...rest } = input;
-  const report = await clockOutAndSubmit({ ...rest, staffUserId: userId, via: normalizeClockVia(via) });
+  let report: Awaited<ReturnType<typeof clockOutAndSubmit>>;
+  try {
+    report = await clockOutAndSubmit({ ...rest, staffUserId: userId, via: normalizeClockVia(via) });
+  } catch (error) {
+    return reportErrorResult(error);
+  }
   if (Array.isArray(allowances)) {
     await setShiftAllowances({ shiftId: input.shiftId, items: allowances, actorUserId: userId, byStaff: true });
   }
@@ -286,6 +323,7 @@ export async function clockOutAndSubmitAction(input: {
   );
   revalidatePath("/staff/timecard");
   revalidatePath("/staff");
+  return { status: "ok" };
 }
 
 export async function confirmCorrectedWorkReportAction(workReportId: string) {

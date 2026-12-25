@@ -91,8 +91,8 @@ try {
   await owner.click("text=＋依頼主を追加");
   await owner.waitForTimeout(200);
   bodyText = await owner.textContent("body");
-  log("add-menu shows 本アカウントを招待 option", bodyText.includes("本アカウントを招待"));
-  await owner.click("text=本アカウントを招待");
+  log("add-menu shows 招待URLを送る option", bodyText.includes("招待URLを送る"));
+  await owner.click("text=招待URLを送る");
   await owner.waitForTimeout(200);
   bodyText = await owner.textContent("body");
   log("invite is a popup modal (not inline banner)", bodyText.includes("依頼主を招待する"));
@@ -164,7 +164,7 @@ try {
   await owner.waitForTimeout(200);
   await owner.click("text=＋派遣会社を追加");
   await owner.waitForTimeout(200);
-  await owner.click("text=本アカウントを招待");
+  await owner.click("text=招待URLを送る");
   await owner.waitForTimeout(200);
   await owner.getByRole("button", { name: "招待URLを発行する" }).click();
   await owner.waitForSelector('input[readonly]');
@@ -174,7 +174,7 @@ try {
   // register a fresh personal account, join owner's own company as STAFF via a staff invite, then try to redeem the agency-relationship invite
   await owner.goto("http://localhost:3000/company/roster");
   await owner.click("text=＋スタッフを追加");
-  await owner.click("text=本アカウントを招待");
+  await owner.click("text=招待URLを送る");
   await owner.getByRole("button", { name: "招待URLを発行する" }).click();
   await owner.waitForSelector('input[readonly]');
   const staffInviteUrl = await owner.locator('input[readonly]').inputValue();
@@ -216,7 +216,7 @@ try {
   await owner.waitForTimeout(200);
   await owner.click("text=＋派遣会社を追加");
   await owner.waitForTimeout(200);
-  await owner.click("text=仮アカウントを作成");
+  await owner.click("text=名前だけ登録する");
   await owner.fill('input[placeholder="名称を入力"]', "仮派遣会社サンプル");
   await owner.getByRole("button", { name: "作成", exact: true }).click();
   await owner.waitForTimeout(600);

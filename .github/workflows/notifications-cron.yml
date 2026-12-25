@@ -31,6 +31,7 @@ on:
           - protect-legacy-files
           - count-orphan-files
           - delete-orphan-files
+          - count-odd-reports
 
 jobs:
   call-notifications-endpoint:

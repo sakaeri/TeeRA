@@ -13,6 +13,7 @@ import {
 import { isDone, type ShiftRow } from "@/lib/staffShiftStatus";
 import { AllowancePicker, missingAmounts, selectionFromAllowances, selectionToItems, type AllowanceSelection } from "@/components/AllowancePicker";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
+import { resolveClockIn, resolveClockOut } from "@/lib/reportTimes";
 import { todayJst } from "@/lib/date";
 import { WorkReportThread } from "@/components/WorkReportThread";
 import { UnscheduledReportButton, type UnscheduledCompanyOption } from "@/components/staff/UnscheduledReportForm";
@@ -242,8 +243,13 @@ export function ShiftCard({
   // 打刻時刻は自動記録だが、押し忘れ・押し間違いを本人が直せるよう提出前
   // に限り手修正を許す（承認/差し戻しという既存のチェックが最終的な歯止め
   // になるため）。
-  const [clockInEdit, setClockInEdit] = useState(shift.clockInTime ?? "");
-  const [clockOutEdit, setClockOutEdit] = useState(shift.clockOutTime ?? "");
+  // 過去の日の報告は、シフトの予定時刻を最初から入れておく（違う時だけ直す）
+  const plannedTimes =
+    shift.date < todayJst() && !shift.submittedAt && shift.startTime && shift.endTime && shift.startTime !== shift.endTime
+      ? { start: shift.startTime, end: shift.endTime }
+      : null;
+  const [clockInEdit, setClockInEdit] = useState(shift.clockInTime ?? plannedTimes?.start ?? "");
+  const [clockOutEdit, setClockOutEdit] = useState(shift.clockOutTime ?? plannedTimes?.end ?? "");
   // このカードは出勤→退勤の間もshift.id単位で同じコンポーネントインスタンス
   // のまま再利用されるため、useStateの初期値だけでは打刻直後の新しい
   // clockInTime/clockOutTimeを拾えない（初期化はマウント時の1回きり）。
@@ -269,39 +275,13 @@ export function ShiftCard({
   // 打刻が一度も無い状態からの提出はシフトの予定日を基準にするよう対応済み
   // — workReports.ts参照）。
   const isPastShift = shift.date < todayJst();
-  // 休憩を確定させる前の実働時間プレビュー — 手修正した打刻時刻(HH:MM)を
-  // 使って計算する。サーバー側（withJstTime）は出勤・退勤それぞれ元の暦日
-  // （shift.clockIn/clockOutの実際の日付）はそのまま保ち、時刻だけを置き
-  // 換える。ここでもHH:MM同士を日付を無視して比較すると、深夜またぎシフト
-  // （出勤23:55→退勤07:55など）を「退勤が出勤より前」と誤判定してしまう
-  // ため、同じくreferenceの暦日を保つ計算にして、プレビューと実際の送信
-  // 結果が食い違わないようにする。
-  const JST_OFFSET_MS = 9 * 60 * 60 * 1000;
-  function withJstTime(reference: Date, hhmm: string): Date {
-    const [h, m] = hhmm.split(":").map(Number);
-    const jst = new Date(reference.getTime() + JST_OFFSET_MS);
-    return new Date(Date.UTC(jst.getUTCFullYear(), jst.getUTCMonth(), jst.getUTCDate(), h, m) - JST_OFFSET_MS);
-  }
-  // 打刻が一度も無い過去シフトの手入力では、shift.clockIn/clockOutが両方
-  // nullなので、上と同じくどこかの暦日を基準に据える必要がある（プレビュー
-  // なので日付自体はどこでもよく、出勤・退勤で同じ基準日を使えれば足りる）。
-  // サーバー側（submitWorkReport）の判定と合わせ、退勤時刻の文字列が出勤
-  // 時刻より前なら深夜またぎとみなして退勤側だけ+1日する。
-  const clockInRef = shift.clockIn ? new Date(shift.clockIn) : new Date();
-  const clockOutRef = shift.clockOut
-    ? new Date(shift.clockOut)
-    : clockInEdit && clockOutEdit && clockOutEdit < clockInEdit
-      ? new Date(clockInRef.getTime() + 24 * 60 * 60 * 1000)
-      : clockInRef;
-  const liveRawMinutes =
-    clockInEdit && clockOutEdit
-      ? Math.round(
-          (withJstTime(clockOutRef, clockOutEdit).getTime() - withJstTime(clockInRef, clockInEdit).getTime()) /
-            60000,
-        ) - (Number(breakMinutes) || 0)
-      : 0;
-  const liveComputedMinutes = Math.max(liveRawMinutes, 0);
-  const hasInvalidTimeRange = Boolean(clockInEdit && clockOutEdit && liveRawMinutes <= 0);
+  // 休憩を確定させる前の実働時間プレビュー。日をまたぐ勤務の数え方はサーバー側と同じ計算を使う
+  const previewIn = clockInEdit ? resolveClockIn(shift.date, clockInEdit, shift.clockIn ? new Date(shift.clockIn) : null) : null;
+  const previewOut =
+    previewIn && clockOutEdit ? resolveClockOut(previewIn, clockOutEdit, shift.clockOut ? new Date(shift.clockOut) : null) : null;
+  const spanMinutes = previewIn && previewOut ? Math.round((previewOut.getTime() - previewIn.getTime()) / 60000) : null;
+  const liveComputedMinutes = Math.max((spanMinutes ?? 0) - (Number(breakMinutes) || 0), 0);
+  const hasInvalidTimeRange = spanMinutes !== null && liveComputedMinutes <= 0;
   // 提出済み（差し戻し以外）は編集フォームを出さず、読み取り専用の
   // 報告内容にする。承認済みかどうかは上のバッジで分かるので、ここでは
   // 「何を報告したか」だけ分かれば十分（差し戻し=REJECTEDだけは修正して
@@ -634,14 +614,27 @@ export function ShiftCard({
         <>
           {!(shift.clockIn && shift.clockOut) && !isPastShift ? (
             !shift.clockIn ? (
+              <>
               <button
                 type="button"
                 disabled={pending}
-                onClick={() => startTransition(() => clockInAction(shift.id, clockVia))}
+                onClick={() =>
+                  startTransition(async () => {
+                    setError(null);
+                    try {
+                      const result = await clockInAction(shift.id, clockVia);
+                      if (result.status === "error") setError(result.reason);
+                    } catch {
+                      setError("記録できませんでした。電波の良いところでもう一度お試しください。");
+                    }
+                  })
+                }
                 className="w-full rounded-lg bg-primary px-4 py-2.5 text-sm font-bold text-primary-foreground disabled:opacity-60"
               >
                 {pending ? "記録中…" : "勤務開始"}
               </button>
+              {error ? <p className="mt-1 text-xs text-red-600">{error}</p> : null}
+              </>
             ) : (
               // 勤務中：休憩などは働いている間にいつでも入れておける。「勤務終了」で提出まで済む
               <div className="flex flex-col gap-3">
@@ -671,7 +664,7 @@ export function ShiftCard({
                     startTransition(async () => {
                       setError(null);
                       try {
-                        await clockOutAndSubmitAction({
+                        const result = await clockOutAndSubmitAction({
                           shiftId: shift.id,
                           breakMinutes: Number(breakMinutes) || 0,
                           taskName: taskName.trim() || null,
@@ -681,6 +674,7 @@ export function ShiftCard({
                           clockInTime: clockInEdit && clockInEdit !== shift.clockInTime ? clockInEdit : undefined,
                           via: clockVia,
                         });
+                        if (result.status === "error") return setError(result.reason);
                         showToast("勤務終了・業務報告を提出しました ✓");
                       } catch {
                         setError("提出できませんでした。電波の良いところでもう一度「勤務終了」を押してください。");
@@ -717,13 +711,15 @@ export function ShiftCard({
               </div>
               <p className="text-xs text-muted">
                 {isPastShift
-                  ? "実際に勤務した時刻を入力してください。"
+                  ? plannedTimes && !(shift.clockInTime && shift.clockOutTime)
+                    ? "予定の時刻が入っています。違う時は直してください。"
+                    : "実際に勤務した時刻を入力してください。"
                   : "押し忘れ・押し間違いがあれば時刻を修正できます。"}
               </p>
               {breakInput}
               <p className="text-sm font-semibold text-foreground">実働 {(liveComputedMinutes / 60).toFixed(1)} 時間</p>
               {hasInvalidTimeRange ? (
-                <p className="text-xs text-red-600">退勤時刻が出勤時刻より前になっています。時刻を見直してください。</p>
+                <p className="text-xs text-red-600">{spanMinutes !== null && spanMinutes <= 0 ? "出勤と退勤が同じ時刻です。時刻を見直してください。" : "休憩が勤務時間より長くなっています。"}</p>
               ) : null}
               {workplaceInput}
               {taskNameInput}
@@ -737,7 +733,8 @@ export function ShiftCard({
                 onClick={() =>
                   startTransition(async () => {
                     try {
-                      await submitWorkReportAction({
+                      setError(null);
+                      const result = await submitWorkReportAction({
                         shiftId: shift.id,
                         outcome: "WORKED",
                         comment: comment || undefined,
@@ -748,6 +745,7 @@ export function ShiftCard({
                         allowances: allowanceItems,
                         ...(workplaceChanged ? { companyRelationshipId: workplaceId || null } : {}),
                       });
+                      if (result.status === "error") return setError(result.reason);
                       showToast(editing ? "業務報告を修正しました ✓" : "業務報告を提出しました ✓");
                       setEditing(false);
                     } catch {
@@ -801,7 +799,10 @@ export function ShiftCard({
               onConfirm={() => {
                 const outcome = confirmOutcome;
                 setConfirmOutcome(null);
-                startTransition(() => submitWorkReportAction({ shiftId: shift.id, outcome }));
+                startTransition(async () => {
+                  const result = await submitWorkReportAction({ shiftId: shift.id, outcome });
+                  if (result.status === "error") setError(result.reason);
+                });
               }}
               onCancel={() => setConfirmOutcome(null)}
             />
@@ -835,7 +836,7 @@ function BulkReportModal({ shifts, onClose }: { shifts: ShiftRow[]; onClose: () 
   const [allIn, setAllIn] = useState("");
   const [allOut, setAllOut] = useState("");
   const [allBreak, setAllBreak] = useState("0");
-  const allInvalid = !allIn || !allOut || allOut <= allIn;
+  const allInvalid = !allIn || !allOut || allOut === allIn;
   function applyToAll() {
     setRows((prev) =>
       prev.map((r) => (r.kind === "WORKED" ? { ...r, clockIn: allIn, clockOut: allOut, breakMinutes: allBreak } : r)),
@@ -844,7 +845,7 @@ function BulkReportModal({ shifts, onClose }: { shifts: ShiftRow[]; onClose: () 
   const byId = new Map(shifts.map((s) => [s.id, s]));
   const update = (i: number, patch: Partial<Row>) => setRows((prev) => prev.map((r, j) => (j === i ? { ...r, ...patch } : r)));
   const included = rows.filter((r) => r.kind !== "LATER");
-  const invalid = included.some((r) => r.kind === "WORKED" && (!r.clockIn || !r.clockOut || r.clockOut <= r.clockIn));
+  const invalid = included.some((r) => r.kind === "WORKED" && (!r.clockIn || !r.clockOut || r.clockOut === r.clockIn));
   const countOf = (k: Kind) => rows.filter((r) => r.kind === k).length;
   const submitLabel = [
     countOf("WORKED") ? `出勤${countOf("WORKED")}件` : "",
@@ -860,17 +861,20 @@ function BulkReportModal({ shifts, onClose }: { shifts: ShiftRow[]; onClose: () 
       let ok = 0;
       for (const r of included) {
         try {
-          if (r.kind === "WORKED") {
-            await submitWorkReportAction({
+          const result = r.kind === "WORKED"
+            ? await submitWorkReportAction({
               shiftId: r.shiftId,
               outcome: "WORKED",
               taskName: byId.get(r.shiftId)?.taskName ?? undefined,
               breakMinutes: Number(r.breakMinutes) || 0,
               clockInTime: r.clockIn,
               clockOutTime: r.clockOut,
-            });
-          } else {
-            await submitWorkReportAction({ shiftId: r.shiftId, outcome: r.kind as "ABSENT" | "CANCELLED_BY_EMPLOYER" });
+            })
+            : await submitWorkReportAction({ shiftId: r.shiftId, outcome: r.kind as "ABSENT" | "CANCELLED_BY_EMPLOYER" });
+          if (result.status === "error") {
+            const [, m, d] = (byId.get(r.shiftId)?.date ?? "").split("-").map(Number);
+            setError(`${ok}件提出しました。${m}/${d}の分は提出できませんでした（${result.reason}）。`);
+            return;
           }
           ok += 1;
         } catch {
@@ -1011,8 +1015,8 @@ function BulkReportModal({ shifts, onClose }: { shifts: ShiftRow[]; onClose: () 
                   </label>
                 </div>
                     {!r.clockIn || !r.clockOut ? <p className="mt-1 text-red-600">出勤・退勤の時刻を入れてください。</p> : null}
-                    {r.clockIn && r.clockOut && r.clockOut <= r.clockIn ? (
-                      <p className="mt-1 text-red-600">退勤時刻が出勤時刻より前になっています。</p>
+                    {r.clockIn && r.clockOut && r.clockOut === r.clockIn ? (
+                      <p className="mt-1 text-red-600">出勤と退勤が同じ時刻です。</p>
                     ) : null}
                   </>
                 ) : null}

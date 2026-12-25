@@ -2,6 +2,7 @@ import { renderToBuffer } from "@react-pdf/renderer";
 import { pdfTitle, pdfDispositionHeaders } from "@/lib/pdfTitle";
 import { isMonthHiddenByFreePlan, freePlanHiddenResponse } from "@/lib/domain/plans";
 import { requireCompanyAdminOrEditor } from "@/lib/auth/session";
+import { isCompanyScopeAdmin, myManagedOrLedTeamIds } from "@/lib/auth/permissions";
 import { listShiftsForMonth } from "@/lib/domain/shifts";
 import { prisma } from "@/lib/prisma";
 import { todayJst, todayJstParts } from "@/lib/date";
@@ -17,7 +18,10 @@ export async function GET(request: Request) {
   const year = Number(url.searchParams.get("y")) || today.year;
   const month = Number(url.searchParams.get("m")) || today.month;
   if (await isMonthHiddenByFreePlan(membership.companyId, `${year}-${String(month).padStart(2, "0")}`)) return freePlanHiddenResponse();
-  const teamId = url.searchParams.get("team") || undefined;
+  // マネージャー・リーダーは、カレンダーの画面と同じく自分のチームのシフトだけ
+  const restrictToTeamIds = isCompanyScopeAdmin(membership) ? undefined : myManagedOrLedTeamIds(membership);
+  const requestedTeamId = url.searchParams.get("team") || undefined;
+  const teamId = requestedTeamId && (!restrictToTeamIds || restrictToTeamIds.includes(requestedTeamId)) ? requestedTeamId : undefined;
   const companyRelationshipId = url.searchParams.get("rel") || undefined;
   // スタッフで絞り込み中（その会社のスタッフだけ受け付ける）
   const requestedStaffId = url.searchParams.get("staff") || undefined;
@@ -32,7 +36,7 @@ export async function GET(request: Request) {
   const kind = url.searchParams.get("kind") === "actual" ? "actual" : "schedule";
 
   const [shifts, company, team, relationship] = await Promise.all([
-    listShiftsForMonth({ companyId: membership.companyId, year, month, teamId, companyRelationshipId }),
+    listShiftsForMonth({ companyId: membership.companyId, year, month, teamId, restrictToTeamIds, companyRelationshipId }),
     prisma.company.findUniqueOrThrow({ where: { id: membership.companyId } }),
     teamId ? prisma.team.findFirst({ where: { id: teamId, companyId: membership.companyId } }) : null,
     companyRelationshipId
@@ -104,7 +108,7 @@ export async function GET(request: Request) {
         companyId: membership.companyId,
         date: { gte: monthStart, lt: monthEnd },
         status: { not: "SUPERSEDED" },
-        ...(teamId ? { teamId } : {}),
+        ...(teamId ? { teamId } : restrictToTeamIds ? { teamId: { in: restrictToTeamIds } } : {}),
         ...(companyRelationshipId ? { companyRelationshipId } : {}),
         ...(staffUserId ? { staffUserId } : {}),
       },

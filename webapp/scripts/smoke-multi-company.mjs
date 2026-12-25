@@ -71,7 +71,7 @@ try {
   // --- staff invite from company A: brand-new account, redeems normally ---
   await adminA.goto("http://localhost:3000/company/roster");
   await adminA.click("text=＋スタッフを追加");
-  await adminA.click("text=本アカウントを招待");
+  await adminA.click("text=招待URLを送る");
   await adminA.getByRole("button", { name: "招待URLを発行する" }).click();
   await adminA.waitForSelector('input[readonly]');
   const inviteAUrl = await adminA.locator('input[readonly]').inputValue();
@@ -94,7 +94,7 @@ try {
   // already a member of THIS SAME company. ---
   await adminB.goto("http://localhost:3000/company/roster");
   await adminB.click("text=＋スタッフを追加");
-  await adminB.click("text=本アカウントを招待");
+  await adminB.click("text=招待URLを送る");
   await adminB.getByRole("button", { name: "招待URLを発行する" }).click();
   await adminB.waitForSelector('input[readonly]');
   const inviteBUrl = await adminB.locator('input[readonly]').inputValue();

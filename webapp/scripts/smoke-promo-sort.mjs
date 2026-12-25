@@ -46,7 +46,7 @@ try {
   // B社のスタッフ（A社には所属していない）
   await ownerB.goto("http://localhost:3000/company/roster");
   await ownerB.getByText("＋スタッフを追加").first().click();
-  await ownerB.click("text=本アカウントを招待");
+  await ownerB.click("text=招待URLを送る");
   await ownerB.getByRole("button", { name: "招待URLを発行する" }).click();
   await ownerB.waitForSelector("input[readonly]");
   const inviteUrl = await ownerB.locator("input[readonly]").inputValue();

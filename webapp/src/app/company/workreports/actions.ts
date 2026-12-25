@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 import { requireCompanyAdminOrEditor } from "@/lib/auth/session";
 import { canManage } from "@/lib/auth/permissions";
 import { prisma } from "@/lib/prisma";
+import { resolveClockIn, resolveClockOut } from "@/lib/reportTimes";
 import {
   approveWorkReport,
   rejectWorkReport,
@@ -34,6 +35,8 @@ const WORKREPORT_ERROR_LABEL: Record<string, string> = {
   not_pending_confirmation: "この業務報告は確認待ちの状態ではありません",
   not_pending: "この業務報告は既に処理されています。画面を更新してください。",
   not_approved: "この業務報告は承認済みではありません。画面を更新してください。",
+  invalid_time_range: "出勤と退勤が同じ時刻です。時刻を見直してください",
+  invalid_break: "休憩が勤務時間より長くなっています",
   workplace_locked: "このシフトは勤務先を変えられません（依頼主のオーダーから入ったシフトなど）",
 };
 
@@ -142,20 +145,29 @@ export async function correctWorkReportAction(input: {
     }
 
     // 打刻時刻はJSTの壁時計として入力される（このアプリの日付/時刻はすべて
-    // JST前提）。+09:00オフセットを明示してUTCのDateインスタンスに変換する。
+    // JST前提）。
     const day = report.shift.date.toISOString().slice(0, 10);
     const outcome =
       input.outcome === "ABSENT" || input.outcome === "CANCELLED_BY_EMPLOYER" || input.outcome === "WORKED" ? input.outcome : undefined;
     const nonWorked = outcome === "ABSENT" || outcome === "CANCELLED_BY_EMPLOYER";
     // 出勤に直す時は時刻が要る（欠勤・キャンセルなら時刻は使わない）
     if (!nonWorked && (!/^\d{2}:\d{2}$/.test(input.clockIn) || !/^\d{2}:\d{2}$/.test(input.clockOut))) throw new Error("clock_in_out_required");
+    // 退勤が出勤より前の時刻なら、日をまたぐ勤務（夜勤）とみなす
+    const clockIn = resolveClockIn(day, nonWorked ? "00:00" : input.clockIn, report.clockIn);
+    const clockOut = resolveClockOut(clockIn, nonWorked ? "00:00" : input.clockOut);
+    const breakMinutes = Math.max(0, Math.round(Number(input.breakMinutes) || 0));
+    if (!nonWorked) {
+      const rawMinutes = Math.round((clockOut.getTime() - clockIn.getTime()) / 60000);
+      if (rawMinutes <= 0) throw new Error("invalid_time_range");
+      if (breakMinutes >= rawMinutes) throw new Error("invalid_break");
+    }
     await correctAndReturnWorkReport({
       outcome,
       workReportId: input.workReportId,
       correctedByUserId: userId,
-      clockIn: new Date(`${day}T${nonWorked ? "00:00" : input.clockIn}:00.000+09:00`),
-      clockOut: new Date(`${day}T${nonWorked ? "00:00" : input.clockOut}:00.000+09:00`),
-      breakMinutes: input.breakMinutes,
+      clockIn,
+      clockOut,
+      breakMinutes,
       workplaceChange,
       taskName: input.taskName === undefined ? undefined : input.taskName.trim() || null,
     });
@@ -194,6 +206,7 @@ export async function approveWorkReportsAction(workReportIds: string[]) {
 export async function listCorrectionTaskNamesAction(workReportId: string): Promise<Record<string, string[]>> {
   const { membership } = await requireCompanyAdminOrEditor();
   const report = await assertCanApprove(workReportId, membership.companyId, null);
+  if (!canManage(membership, report.shift.teamId)) throw new Error("forbidden");
   const rates = await prisma.companyPlacementRate.findMany({
     where: { companyId: report.shift.companyId },
     select: { companyRelationshipId: true, taskName: true },

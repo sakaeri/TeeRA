@@ -85,7 +85,7 @@ try {
   // スタッフ（本アカウント）を招待
   await page.goto("http://localhost:3000/company/roster");
   await page.getByText("＋スタッフを追加").first().click();
-  await page.click("text=本アカウントを招待");
+  await page.click("text=招待URLを送る");
   await page.getByRole("button", { name: "招待URLを発行する" }).click();
   await page.waitForSelector("input[readonly]");
   const inviteUrl = await page.locator("input[readonly]").inputValue();

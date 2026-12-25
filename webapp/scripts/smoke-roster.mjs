@@ -32,7 +32,7 @@ try {
 
   // invite real staff
   await page.click("text=＋スタッフを追加");
-  await page.click("text=本アカウントを招待");
+  await page.click("text=招待URLを送る");
   await page.getByRole("button", { name: "招待URLを発行する" }).click();
   await page.waitForSelector('input[readonly]');
   const inviteUrlValue = await page.locator('input[readonly]').inputValue();
@@ -42,29 +42,29 @@ try {
 
   // create proxy staff
   await page.click("text=＋スタッフを追加");
-  await page.click("text=仮アカウントを作成");
+  await page.click("text=名前だけ登録する");
   await fillPersonName(page, "仮スタッフ花子");
   await page.getByRole("button", { name: "作成", exact: true }).click();
   await page.waitForTimeout(800);
   bodyText = await page.textContent("body");
   log("proxy staff appears in list with 仮 badge", bodyText.includes("仮スタッフ花子") && bodyText.includes("仮"));
-  log("upgrade link NOT shown inline in the list row", !bodyText.includes("本アカウントと連携する"));
+  log("upgrade link NOT shown inline in the list row", !bodyText.includes("招待URLを発行する"));
 
   // the upgrade action now lives inside the detail panel instead
   await page.click("text=仮スタッフ花子");
   await page.waitForTimeout(400);
   bodyText = await page.textContent("body");
-  log("upgrade action available inside staff detail panel", bodyText.includes("本アカウントと連携する"));
+  log("upgrade action available inside staff detail panel", bodyText.includes("招待URLを発行する"));
   await page.click("text=閉じる");
   await page.waitForTimeout(300);
 
-  // 依頼主一覧タブ -> ＋依頼主を追加 -> 仮アカウントを作成
+  // 依頼主一覧タブ -> ＋依頼主を追加 -> 名前だけ登録する
   await page.click("text=依頼主一覧");
   await page.waitForTimeout(200);
   log("依頼主一覧 tab visible without any 依頼主 yet", bodyText.includes("依頼主一覧"));
   await page.click("text=＋依頼主を追加");
   await page.waitForTimeout(200);
-  await page.click("text=仮アカウントを作成");
+  await page.click("text=名前だけ登録する");
   await page.fill('input[placeholder="名称を入力"]', "仮依頼主サンプル");
   await page.getByRole("button", { name: "作成", exact: true }).click();
   await page.waitForTimeout(800);
@@ -74,7 +74,7 @@ try {
   // add a SECOND 依頼主 to confirm the list supports more than one entry
   await page.click("text=＋依頼主を追加");
   await page.waitForTimeout(200);
-  await page.click("text=仮アカウントを作成");
+  await page.click("text=名前だけ登録する");
   await page.fill('input[placeholder="名称を入力"]', "仮依頼主サンプル2");
   await page.getByRole("button", { name: "作成", exact: true }).click();
   await page.waitForTimeout(800);

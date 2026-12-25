@@ -16,6 +16,7 @@ import { listPromoItems, listRedemptionsForCompany } from "@/lib/domain/promo";
 import { listTemplates, listUploadOnlyTemplates, sortTemplatesByUsage } from "@/lib/domain/contracts";
 import { listClients } from "@/lib/domain/relationships";
 import { prisma } from "@/lib/prisma";
+import { StartGuide } from "@/components/company/StartGuide";
 import { DashboardView } from "@/components/company/DashboardView";
 import { promoImageUrls } from "@/lib/promoImages";
 import { CompanyAnnouncementsCard } from "@/components/company/CompanyAnnouncementsCard";
@@ -31,6 +32,24 @@ const EMPLOYMENT_TYPE_LABEL: Record<string, string> = {
   DISPATCH_STAFF: "派遣社員",
 };
 const WAGE_TYPE_LABEL: Record<string, string> = { HOURLY: "時給", DAILY: "日給", MONTHLY: "月給" };
+
+// 登録から30日以内で、まだ業務報告を1件も承認していない会社にだけ「はじめの3ステップ」を出す
+// （派遣を受けるだけの会社は、自社でシフトを作らないので出さない）
+async function getStartGuide(company: { id: string; createdAt: Date }) {
+  if (isOlderThanDays(company.createdAt, 30)) return null;
+  const [staff, shift, approved, asClient] = await Promise.all([
+    prisma.companyMembership.findFirst({ where: { companyId: company.id, role: "STAFF" }, select: { id: true } }),
+    prisma.shift.findFirst({ where: { companyId: company.id }, select: { id: true } }),
+    prisma.workReport.findFirst({ where: { approvalStatus: "APPROVED", shift: { companyId: company.id } }, select: { id: true } }),
+    prisma.companyRelationship.findFirst({ where: { clientCompanyId: company.id, agencyCompanyId: { not: company.id } }, select: { id: true } }),
+  ]);
+  if (approved || (asClient && !staff)) return null;
+  return { hasStaff: Boolean(staff), hasShift: Boolean(shift) };
+}
+
+function isOlderThanDays(date: Date, days: number) {
+  return Date.now() - date.getTime() > days * 24 * 3600e3;
+}
 
 export default async function CompanyDashboardPage({ searchParams }: PageProps<"/company">) {
   const { userId, membership } = await requireCompanyAdminOrEditor();
@@ -122,11 +141,13 @@ export default async function CompanyDashboardPage({ searchParams }: PageProps<"
     }),
     canPostToAll ? listAnnouncementCandidates(membership.companyId) : Promise.resolve([]),
   ]);
+  const startGuide = isCompanyScopeAdmin(membership) ? await getStartGuide(company) : null;
   // 管理メモ：本部の管理者・編集者とマネージャーだけ
   const managerNotes = canUseManagerNotes(membership) ? await listManagerNotes(membership.companyId) : null;
 
   return (
     <main className="mx-auto w-full max-w-5xl px-4 py-6 sm:px-8 sm:py-10">
+      {startGuide ? <StartGuide {...startGuide} /> : null}
       <DashboardView
         key={`${open ?? "default"}-${reportId ?? ""}-${teamFilter ?? ""}-${groupFilter ?? ""}-${sp.announce ?? ""}`}
         kpis={kpis}

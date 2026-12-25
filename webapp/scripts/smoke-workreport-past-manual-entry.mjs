@@ -51,7 +51,7 @@ try {
 
   await admin.click("text=スタッフ名簿");
   await admin.click("text=＋スタッフを追加");
-  await admin.click("text=本アカウントを招待");
+  await admin.click("text=招待URLを送る");
   await admin.getByRole("button", { name: "招待URLを発行する" }).click();
   await admin.waitForSelector('input[readonly]');
   const inviteUrl = await admin.locator('input[readonly]').inputValue();
@@ -80,7 +80,7 @@ try {
   const body1 = await staff.locator("body").innerText();
   log("過去シフトには「勤務開始」ボタンが出ない", !body1.includes("勤務開始"));
   log("過去シフトは最初から時刻入力欄が出る", body1.includes("出勤時刻") && body1.includes("退勤時刻"));
-  log("過去シフト向けの案内文が出る", body1.includes("実際に勤務した時刻を入力してください"));
+  log("過去シフト向けの案内文が出る", body1.includes("予定の時刻が入っています"));
 
   const card = staff.locator("li", { hasText: pastDateStr }).first();
   await card.locator('input[type="time"]').first().fill("09:00");

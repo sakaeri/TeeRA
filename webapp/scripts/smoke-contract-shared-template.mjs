@@ -25,7 +25,7 @@ const adminEmail = `sharedtpl-admin-${Date.now()}@example.com`;
 async function createProxyStaff(name) {
   await admin.goto("http://localhost:3000/company/roster");
   await admin.click("text=＋スタッフを追加");
-  await admin.click("text=仮アカウントを作成");
+  await admin.click("text=名前だけ登録する");
   await fillPersonName(admin, name);
   await admin.getByRole("button", { name: "作成" }).click();
   await admin.waitForTimeout(800);

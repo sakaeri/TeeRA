@@ -74,7 +74,7 @@ try {
 
   await admin.goto("http://localhost:3000/company/roster");
   await admin.click("text=＋スタッフを追加");
-  await admin.click("text=本アカウントを招待");
+  await admin.click("text=招待URLを送る");
   const select = admin.locator(`select:has(option[value="${baseId}"])`);
   const options = (await select.locator("option").allTextContents()).filter((t) => t.startsWith("テンプレ"));
   console.log(options.join(" / "));
