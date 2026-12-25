@@ -104,7 +104,8 @@ export async function rejectWorkReportAction(workReportId: string, reason: strin
 
 // 差し戻し時に打刻・休憩時間を手修正する。企業側からは直接APPROVEDに
 // できない — NEEDS_CONFIRMATIONに置き、スタッフの確認を経て初めて
-// 確定する（workReports.ts の correctAndReturnWorkReport 参照）。
+// 確定する（ログインできない仮スタッフだけは、直したら承認済みになる。
+// workReports.ts の correctAndReturnWorkReport 参照）。
 export async function correctWorkReportAction(input: {
   workReportId: string;
   clockIn: string; // "HH:MM"
@@ -161,7 +162,7 @@ export async function correctWorkReportAction(input: {
       if (rawMinutes <= 0) throw new Error("invalid_time_range");
       if (breakMinutes >= rawMinutes) throw new Error("invalid_break");
     }
-    await correctAndReturnWorkReport({
+    const result = await correctAndReturnWorkReport({
       outcome,
       workReportId: input.workReportId,
       correctedByUserId: userId,
@@ -173,7 +174,7 @@ export async function correctWorkReportAction(input: {
     });
     revalidatePath("/company/settings");
     revalidatePath("/company");
-    return { status: "ok" as const };
+    return { status: "ok" as const, result };
   } catch (error) {
     if (error instanceof Error) {
       return { status: "error" as const, reason: WORKREPORT_ERROR_LABEL[error.message] ?? "処理に失敗しました" };

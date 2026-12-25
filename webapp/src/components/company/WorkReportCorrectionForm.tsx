@@ -18,13 +18,17 @@ export function WorkReportCorrectionForm({
   currentRelationshipId = null,
   workplaceLocked = false,
   initialOutcome = "WORKED",
+  staffIsProxy = false,
 }: {
   workReportId: string;
   initialClockIn: string | null;
   initialClockOut: string | null;
   initialBreakMinutes: number;
   initialTaskName?: string | null;
-  onDone: () => void;
+  // 直した後どうなったか（スタッフの確認待ち・依頼主の承認待ち・承認済み）
+  onDone: (result: "WAITING_STAFF" | "WAITING_CLIENT" | "APPROVED") => void;
+  // 仮スタッフは確認できないので、直したらそのまま承認済みになる
+  staffIsProxy?: boolean;
   // 勤務先も選び直せるようにする時の選択肢（社内と自社の依頼主）。依頼主のオーダーから入ったシフトなどは変えられない
   workplaceOptions?: { id: string; name: string }[];
   currentRelationshipId?: string | null;
@@ -87,14 +91,14 @@ export function WorkReportCorrectionForm({
         setError(result.reason);
         return;
       }
-      onDone();
+      onDone(result.result);
     });
   }
 
   const inputClass = "w-full rounded-lg border border-border bg-white px-2 py-2 text-sm text-foreground";
   return (
     <div className="flex flex-col gap-2.5">
-      <p className="text-xs text-muted">直した内容は、スタッフが「これで合っています」を押すと承認済みになります。</p>
+      <p className="text-xs text-muted">{staffIsProxy ? "直すと、そのまま承認済みになります。" : "直した内容は、スタッフが「これで合っています」を押すと承認済みになります。"}</p>
       {/* 結果：出勤で出された報告を、当日キャンセル・欠勤に直す時に選ぶ */}
       <div className="grid grid-cols-3 gap-1.5 text-xs" role="radiogroup" aria-label="結果" data-testid="correction-outcome">
         {(
@@ -216,7 +220,7 @@ export function WorkReportCorrectionForm({
         onClick={submit}
         className="w-full rounded-lg bg-primary px-4 py-2.5 text-sm font-semibold text-primary-foreground disabled:opacity-60"
       >
-        {pending ? "保存中…" : "保存してスタッフに確認してもらう"}
+        {pending ? "保存中…" : (staffIsProxy ? "保存して承認する" : "保存してスタッフに確認してもらう")}
       </button>
     </div>
   );

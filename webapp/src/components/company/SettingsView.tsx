@@ -89,6 +89,7 @@ type ContractClientOption = { id: string; name: string };
 type WorkReportRow = {
   id: string;
   staffName: string;
+  staffIsProxy: boolean;
   outcome: string;
   date: string;
   computedHours: string;

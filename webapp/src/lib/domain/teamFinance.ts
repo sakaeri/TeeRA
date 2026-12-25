@@ -121,7 +121,7 @@ export async function computeTeamFinance(params: {
     prisma.salarySlip.findMany({
       where: { companyId, targetMonth: { in: months } },
       include: {
-        lines: { select: { amount: true, shift: { select: { teamId: true, companyRelationshipId: true } } } },
+        lines: { select: { amount: true, shiftId: true, shift: { select: { teamId: true, companyRelationshipId: true } } } },
         staff: { select: { name: true } },
       },
     }),
@@ -213,15 +213,23 @@ export async function computeTeamFinance(params: {
     if (amount !== 0) addNamed(detailOf(key).clients, name, amount, draft);
   }
 
-  // 人件費（給料明細）。同じ月に提出・承認済みのスタッフ請求書があるスタッフは、二重に数えないよう請求書の方を使う
-  const invoicedStaffMonths = new Set(staffInvoices.map((si) => `${si.staffUserId}:${si.targetMonth}`));
+  // 人件費（給料明細）。スタッフの請求書になった分は、二重に数えないよう請求書の方を使う。
+  // 週払いは同じ月に何枚もあるので、月ごとではなく「その明細から作った請求書」「請求書に入っている勤務」で見分ける
+  const invoicedSlipIds = new Set(staffInvoices.map((si) => si.sourceSalarySlipId).filter((id): id is string => Boolean(id)));
+  const invoicedShiftIds = new Set(
+    staffInvoices.flatMap((si) => ((si.workLines as { shiftId?: string }[]) ?? []).map((l) => l.shiftId).filter((id): id is string => Boolean(id))),
+  );
+  // スタッフが自分で作った請求書がある月は、下書きの明細のうち勤務に結びつかない分（月給など）は請求書に含まれているとみなす
+  const selfInvoicedMonths = new Set(staffInvoices.filter((si) => !si.sourceSalarySlipId).map((si) => `${si.staffUserId}:${si.targetMonth}`));
   for (const slip of slips) {
-    if (invoicedStaffMonths.has(`${slip.staffUserId}:${slip.targetMonth}`)) continue;
+    if (invoicedSlipIds.has(slip.id)) continue;
+    const skipUnlinked = slip.status === "DRAFT" && selfInvoicedMonths.has(`${slip.staffUserId}:${slip.targetMonth}`);
     const byTeam = new Map<string, number>();
-    let unlinked = slip.paidLeaveDaysUsed * slip.paidLeaveDailyRate;
+    let unlinked = skipUnlinked ? 0 : slip.paidLeaveDaysUsed * slip.paidLeaveDailyRate;
     for (const l of slip.lines) {
+      if (l.shiftId && invoicedShiftIds.has(l.shiftId)) continue;
       if (l.shift) addTo(byTeam, keyOfShift(l.shift), l.amount);
-      else unlinked += l.amount;
+      else if (!skipUnlinked) unlinked += l.amount;
     }
     if (unlinked !== 0) addTo(byTeam, unlinkedKeyFor(slip.staffUserId, slip.targetMonth) ?? mainKey(byTeam), unlinked);
     const draft = slip.status === "DRAFT";

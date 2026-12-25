@@ -18,9 +18,16 @@ import { listAllowances } from "@/lib/domain/allowances";
 import { IssueHistory } from "@/components/company/IssueHistory";
 import { DraftSlipActions } from "@/components/company/DraftSlipActions";
 import { approvedStaffInvoiceStaffIds, checkStaffInvoiceRates, listReceivedStaffInvoices, listStaffInvoiceMessages, staffInvoiceOpenCost, sanitizeExpenses, salarySlipRequestCost, usesStaffConfirmation } from "@/lib/domain/staffInvoices";
+import { listUnapprovedWork } from "@/lib/domain/workReports";
 import type { ComputedWorkLine } from "@/lib/domain/payroll";
 import { SlipPeriodLine, CreateNextSlipButton } from "@/components/company/SlipPeriodLine";
 import { ReceivedStaffInvoiceList, ReceivedStaffInvoiceView, type ReceivedInvoiceDetail } from "@/components/company/ReceivedStaffInvoices";
+
+// 明細に入る勤務の期間（週払いなどで途中までの明細は、その期間だけ）
+async function slipWorkRange(slip: Parameters<typeof salarySlipRange>[0]) {
+  const { start, end } = await salarySlipRange(slip);
+  return { start, end };
+}
 
 function currentMonth() {
   const today = todayJstParts();
@@ -130,6 +137,8 @@ export default async function PayrollPage({
     proxyContractor: boolean;
     // 前の月までに明細に入っていない承認済みの勤務（入れる／❌）
     missedShifts: Awaited<ReturnType<typeof listMissedEarlierShifts>>;
+    // この明細の期間の、まだ承認されていない勤務
+    unapprovedWork: Awaited<ReturnType<typeof listUnapprovedWork>>;
     excludedLines: ReturnType<typeof excludedLineItems>;
     monthCancellations: Awaited<ReturnType<typeof listPayrollCancellations>>;
     // 業務委託の人：支払明細の内容でスタッフに確認してもらい、請求書にする（雇用の人は null）
@@ -292,6 +301,7 @@ export default async function PayrollPage({
           : [],
       // 前の月までの入れ忘れは、その月の1枚目の明細にだけ出す
       missedShifts: slip.status === "DRAFT" && slip.sequence === 1 ? await listMissedEarlierShifts(slip) : [],
+      unapprovedWork: slip.status === "DRAFT" ? await listUnapprovedWork({ companyId: slip.companyId, staffUserId: slip.staffUserId, ...(await slipWorkRange(slip)) }) : [],
       excludedLines: slip.status === "DRAFT" ? excludedLineItems(slip.excludedLineKeys) : [],
       // この月のキャンセル（まだキャンセル補償を明細に入れていないもの）
       monthCancellations:

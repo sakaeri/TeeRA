@@ -328,7 +328,7 @@ export function WorkReportDetailModal({
             {mode !== "correct" ? <WorkReportThread messages={detail.messages} viewer="COMPANY" /> : null}
 
             {/* 承認待ち：ここから承認・差し戻し・時間の修正ができる */}
-            {detail.approvalStatus === "PENDING" && detail.workReportId ? (
+            {detail.workReportId && (detail.approvalStatus === "PENDING" || (detail.staffIsProxy && (detail.approvalStatus === "NEEDS_CONFIRMATION" || detail.approvalStatus === "REJECTED"))) ? (
               <div className="flex flex-col gap-2" data-testid="report-approve-actions">
                 {actionError ? <p className="text-xs text-red-600">{actionError}</p> : null}
                 {mode === "correct" ? (
@@ -340,7 +340,16 @@ export function WorkReportDetailModal({
                       initialClockOut={detail.clockOut}
                       initialBreakMinutes={detail.breakMinutes}
                       initialTaskName={detail.taskName}
-                      onDone={() => afterChange("直した内容をスタッフに確認してもらいます。")}
+                      staffIsProxy={detail.staffIsProxy}
+                      onDone={(r) =>
+                        afterChange(
+                          r === "APPROVED"
+                            ? "直して承認しました。"
+                            : r === "WAITING_CLIENT"
+                              ? "直しました。依頼主の承認を待ちます。"
+                              : "直した内容をスタッフに確認してもらいます。",
+                        )
+                      }
                       workplaceOptions={detail.workplaceOptions}
                       currentRelationshipId={detail.companyRelationshipId}
                       workplaceLocked={detail.workplaceLocked}
@@ -389,7 +398,7 @@ export function WorkReportDetailModal({
                     >
                       承認する
                     </button>
-                    <div className="grid grid-cols-2 gap-2">
+                    <div className={`grid gap-2 ${detail.staffIsProxy ? "" : "grid-cols-2"}`}>
                         <button
                           type="button"
                           disabled={pending}
@@ -398,14 +407,16 @@ export function WorkReportDetailModal({
                         >
                           内容を直す
                         </button>
-                      <button
-                        type="button"
-                        disabled={pending}
-                        onClick={() => setMode("reject")}
-                        className="rounded-lg border border-border px-2 py-2.5 text-xs font-semibold text-foreground/70 disabled:opacity-60"
-                      >
-                        スタッフに直してもらう
-                      </button>
+                      {detail.staffIsProxy ? null : (
+                        <button
+                          type="button"
+                          disabled={pending}
+                          onClick={() => setMode("reject")}
+                          className="rounded-lg border border-border px-2 py-2.5 text-xs font-semibold text-foreground/70 disabled:opacity-60"
+                        >
+                          スタッフに直してもらう
+                        </button>
+                      )}
                     </div>
                   </>
                 )}
@@ -417,7 +428,7 @@ export function WorkReportDetailModal({
               revokeDocs ? (
                 <div className="flex flex-col gap-2 rounded-xl border border-rose-200 bg-rose-50 p-3 text-xs text-rose-900">
                   <p className="font-semibold">承認を取り消しますか？</p>
-                  <p>承認前に戻るので、「内容を直す」「スタッフに直してもらう」で直して承認し直せます。報告は消えません。</p>
+                  <p>承認前に戻るので、{detail.staffIsProxy ? "「内容を直す」" : "「内容を直す」「スタッフに直してもらう」"}で直して承認し直せます。報告は消えません。</p>
                   {revokeDocs.length > 0 ? (
                     <div data-testid="revoke-issued-docs">
                       <p className="font-semibold">この報告は次の書類に入っています。直して承認し直したあと、作り直してください。</p>

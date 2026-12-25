@@ -9,6 +9,7 @@ import {
   findPendingOffRequest,
   isPastDate,
   supersedeOverriddenShifts,
+  WORK_STARTED_REPORT,
   timeRangesOverlap,
 } from "@/lib/domain/shifts";
 import { todayJst } from "@/lib/date";
@@ -288,10 +289,11 @@ export async function deleteRecruitment(params: { recruitmentId: string; updated
     });
     const enteredShiftIds = entered.map((e) => e.resultingShiftId!);
     const worked = await tx.workReport.findFirst({
-      where: { shiftId: { in: enteredShiftIds }, shift: { status: "CONFIRMED" }, outcome: "WORKED", submittedAt: { not: null } },
-      select: { id: true },
+      where: { shiftId: { in: enteredShiftIds }, shift: { status: "CONFIRMED" }, ...WORK_STARTED_REPORT },
+      orderBy: { submittedAt: { sort: "asc", nulls: "last" } },
+      select: { submittedAt: true },
     });
-    if (worked) throw new Error("report_submitted");
+    if (worked) throw new Error(worked.submittedAt ? "report_submitted" : "already_clocked_in");
     // 自社のスタッフのシフト（なくなったことを本人に知らせる）
     const releasedOwnShifts = await tx.shift.findMany({
       where: { id: { in: enteredShiftIds }, status: "CONFIRMED", companyId: recruitment.companyId },

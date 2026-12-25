@@ -160,6 +160,7 @@ export default async function SettingsPage({ searchParams }: PageProps<"/company
           return {
             id: r.id,
             staffName: r.staff.name,
+            staffIsProxy: r.staff.isProxy,
             outcome: OUTCOME_LABEL[r.outcome] ?? r.outcome,
             date: shift?.date.toISOString().slice(0, 10) ?? "",
             computedHours: (r.computedMinutes / 60).toFixed(1),
