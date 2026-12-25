@@ -73,7 +73,7 @@ try {
   await top.goto(`${base}/register`);
   log("招待もコードも無い登録画面には登録欄が無く、招待URLの案内が出る", (await top.locator("input").count()) === 0 && (await top.getByTestId("staff-guide").count()) === 1);
   await top.goto(base);
-  await top.getByRole("link", { name: "会社の申し込み（無料）" }).first().click();
+  await top.getByRole("link", { name: "会社を無料で登録する" }).first().click();
   await top.waitForURL(`${base}/register?as=company`);
   await top.fill("#companyName", `自分で申込${s}`);
   await top.fill("#phoneNumber", "123");
@@ -179,7 +179,7 @@ try {
   log("止めたURLを開くと、使えないと分かる", (await late.getByTestId("signup-code-invalid").count()) === 1 && (await late.locator("input").count()) === 0);
 
   // --- アカウントだけある人が、会社として申し込む ---
-  await staff.getByRole("button", { name: "会社の申し込みはこちら" }).click();
+  await staff.getByRole("button", { name: "会社の登録はこちら" }).click();
   await staff.fill("#companyName", `兼業会社${s}`);
   await staff.fill("#phoneNumber", "09012345678");
   await staff.fill("#jobTitle", "代表");

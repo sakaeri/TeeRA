@@ -20,13 +20,13 @@ export function CompanyApplicationForm() {
   if (!open) {
     return (
       <button type="button" onClick={() => setOpen(true)} className="w-full text-center text-xs text-muted underline">
-        会社の申し込みはこちら
+        会社の登録はこちら
       </button>
     );
   }
   return (
     <form action={action} className="flex flex-col gap-4 rounded-2xl border border-border bg-white/60 p-6">
-      <h2 className="text-base font-semibold">会社の申し込み</h2>
+      <h2 className="text-base font-semibold">会社の登録</h2>
       <CompanyApplicationFields errors={state?.errors} />
       <button
         type="submit"
