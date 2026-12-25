@@ -1,6 +1,8 @@
 import { verifySession, getActiveMembership } from "@/lib/auth/session";
 import { pdfTitle, pdfMonthLabel, pdfDispositionHeaders } from "@/lib/pdfTitle";
 import { isMonthHiddenByFreePlan, freePlanHiddenResponse } from "@/lib/domain/plans";
+import { canManageAny } from "@/lib/auth/permissions";
+import { getClientTeamIds } from "@/lib/domain/teams";
 import { prisma } from "@/lib/prisma";
 import { invoicePeriod } from "@/lib/domain/invoicing";
 import { type InvoicePdfData } from "@/lib/pdf/invoice";
@@ -28,7 +30,8 @@ export async function GET(request: Request, { params }: RouteContext<"/api/invoi
     },
   });
   if (!invoice) return new Response("not found", { status: 404 });
-  if (membership.companyId !== invoice.issuingCompanyId || membership.role === "STAFF") {
+  // 請求書の画面と同じく、本部とその依頼主のチームのマネージャーが開ける
+  if (membership.companyId !== invoice.issuingCompanyId || !canManageAny(membership, await getClientTeamIds(invoice.companyRelationshipId))) {
     return new Response("forbidden", { status: 403 });
   }
   if (await isMonthHiddenByFreePlan(invoice.issuingCompanyId, invoice.periodLabel)) return freePlanHiddenResponse();

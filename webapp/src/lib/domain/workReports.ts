@@ -1,5 +1,6 @@
 import "server-only";
 import { reportTimeCheck } from "@/lib/reportTimeCheck";
+import { resolveClockIn, resolveClockOut } from "@/lib/reportTimes";
 import { prisma } from "@/lib/prisma";
 import { registerStaffTaskName, registerPlacementTaskName, isCoveredByBaseContract } from "@/lib/domain/contracts";
 import { todayJst } from "@/lib/date";
@@ -12,15 +13,6 @@ import { pointsForApprovedReport } from "@/lib/staffRanks";
 type Tx = Prisma.TransactionClient;
 
 const JST_OFFSET_MS = 9 * 60 * 60 * 1000;
-
-// 打刻の手動修正用 — referenceが表すJSTの暦日はそのまま保ち、時刻(HH:MM)
-// だけをhhmmで置き換える。日付をまたぐシフト（深夜〜早朝）でも、押し忘れ
-// を数十分〜数時間ずらすだけの軽微な補正である前提のため、暦日はいじらない。
-function withJstTime(reference: Date, hhmm: string): Date {
-  const [h, m] = hhmm.split(":").map(Number);
-  const jst = new Date(reference.getTime() + JST_OFFSET_MS);
-  return new Date(Date.UTC(jst.getUTCFullYear(), jst.getUTCMonth(), jst.getUTCDate(), h, m) - JST_OFFSET_MS);
-}
 
 // ---- 差し戻しのやりとり（WorkReportMessage） ----
 const OUTCOME_LABEL: Record<string, string> = { WORKED: "出勤", ABSENT: "欠勤", CANCELLED_BY_EMPLOYER: "勤務先キャンセル" };
@@ -84,40 +76,49 @@ export function normalizeClockVia(via: unknown): ClockVia {
   return via === "QR" ? "QR" : "APP";
 }
 
+// 開きっぱなしの古い画面から押されても、既に入っている出勤時刻や、提出済み・承認済みの報告は書き換えない
 export async function clockIn(params: { shiftId: string; staffUserId: string; via?: ClockVia }) {
   const now = new Date();
-  const via = normalizeClockVia(params.via);
-  return prisma.workReport.upsert({
-    where: { shiftId: params.shiftId },
-    create: {
-      shiftId: params.shiftId,
-      staffUserId: params.staffUserId,
-      outcome: "WORKED",
-      clockIn: now,
-      clockInPunchedAt: now,
-      clockInVia: via,
-    },
-    update: { clockIn: now, clockInPunchedAt: now, clockInVia: via },
+  const shift = await prisma.shift.findUniqueOrThrow({ where: { id: params.shiftId }, select: { status: true, date: true } });
+  if (shift.status !== "CONFIRMED") throw new Error("shift_not_active");
+  const today = new Date(`${todayJst()}T00:00:00.000Z`).getTime();
+  if (shift.date.getTime() > today) throw new Error("future_date");
+  // 前の日の夜勤に日付が変わってから出勤することはあるので、前日のシフトまでは受け付ける
+  if (shift.date.getTime() < today - 24 * 3600e3) throw new Error("past_shift");
+
+  const punch = { clockIn: now, clockInPunchedAt: now, clockInVia: normalizeClockVia(params.via) };
+  const created = await prisma.workReport.createMany({
+    data: { shiftId: params.shiftId, staffUserId: params.staffUserId, outcome: "WORKED", ...punch },
+    skipDuplicates: true,
   });
+  if (created.count === 0) {
+    await prisma.workReport.updateMany({ where: { shiftId: params.shiftId, clockIn: null, submittedAt: null }, data: punch });
+  }
+  const report = await prisma.workReport.findUniqueOrThrow({ where: { shiftId: params.shiftId } });
+  if (report.submittedAt) throw new Error("already_submitted");
+  return report;
 }
 
 // 休憩時間はここでは聞かない — 退勤の瞬間は正確な休憩分数をまだ把握して
 // いないことが多いため、後段の業務報告提出時にまとめて確定させる
 // （submitWorkReport側でcomputedMinutesを再計算する）。
+// 既に退勤が入っている時（電波が悪くて押し直した時など）は、最初の退勤時刻をそのまま使う。
 export async function clockOut(params: { shiftId: string; staffUserId: string; via?: ClockVia }) {
   const report = await prisma.workReport.findUniqueOrThrow({ where: { shiftId: params.shiftId } });
+  if (report.submittedAt) throw new Error("already_submitted");
   if (!report.clockIn) throw new Error("not_clocked_in");
+  if (report.clockOut) return report;
 
   const clockOutAt = new Date();
   const rawMinutes = Math.round((clockOutAt.getTime() - report.clockIn.getTime()) / 60000);
   const computedMinutes = Math.max(rawMinutes - report.breakMinutes, 0);
 
-  const updated = await prisma.workReport.update({
-    where: { shiftId: params.shiftId },
+  const result = await prisma.workReport.updateMany({
+    where: { id: report.id, clockOut: null, submittedAt: null },
     data: { clockOut: clockOutAt, computedMinutes, clockOutPunchedAt: clockOutAt, clockOutVia: normalizeClockVia(params.via) },
   });
-  await syncUnscheduledShiftTimes(params.shiftId, report.clockIn, clockOutAt);
-  return updated;
+  if (result.count > 0) await syncUnscheduledShiftTimes(params.shiftId, report.clockIn, clockOutAt);
+  return prisma.workReport.findUniqueOrThrow({ where: { id: report.id } });
 }
 
 function jstHhmm(d: Date) {
@@ -143,8 +144,9 @@ export async function saveWorkReportDraft(params: {
   comment?: string | null;
   clockInTime?: string;
 }) {
-  const report = await prisma.workReport.findUnique({ where: { shiftId: params.shiftId } });
-  if (!report || report.staffUserId !== params.staffUserId || !report.clockIn || report.submittedAt) {
+  const report = await prisma.workReport.findUnique({ where: { shiftId: params.shiftId }, include: { shift: { select: { date: true } } } });
+  if (report?.submittedAt) throw new Error("already_submitted");
+  if (!report || report.staffUserId !== params.staffUserId || !report.clockIn) {
     throw new Error("not_in_progress");
   }
   return prisma.workReport.update({
@@ -153,7 +155,7 @@ export async function saveWorkReportDraft(params: {
       ...(params.breakMinutes !== undefined ? { breakMinutes: Math.max(0, Math.round(params.breakMinutes)) } : {}),
       ...(params.taskName !== undefined ? { taskName: params.taskName || null } : {}),
       ...(params.comment !== undefined ? { comment: params.comment || null } : {}),
-      ...(params.clockInTime ? { clockIn: withJstTime(report.clockIn, params.clockInTime) } : {}),
+      ...(params.clockInTime ? { clockIn: resolveClockIn(report.shift.date.toISOString().slice(0, 10), params.clockInTime, report.clockIn) } : {}),
     },
   });
 }
@@ -208,6 +210,9 @@ export async function moveShiftForStaffReport(params: {
   const newRelId = params.companyRelationshipId || null;
   if (newRelId === (shift.companyRelationshipId ?? null)) return { shiftId: shift.id, moved: false as const };
   if (shift.status !== "CONFIRMED") throw new Error("shift_not_active");
+  // 承認済みの報告は、古い画面からでも別の勤務先に移さない
+  const report = await prisma.workReport.findUnique({ where: { shiftId: shift.id }, select: { submittedAt: true, approvalStatus: true } });
+  if (report?.submittedAt && report.approvalStatus === "APPROVED") throw new Error("already_approved");
   if (newRelId) {
     const placement = await prisma.staffPlacement.findFirst({
       where: {
@@ -294,6 +299,11 @@ export async function submitWorkReport(params: {
   const existing = await prisma.workReport.findUnique({ where: { shiftId: params.shiftId } });
   // 承認済みのものは本人からは直せない（直す場合は会社側の修正・差し戻しで）
   if (existing?.submittedAt && existing.approvalStatus === "APPROVED") throw new Error("already_approved");
+  // 開きっぱなしの古い画面から、取り消されたシフトやこれからの勤務を報告できないように
+  const target = await prisma.shift.findUniqueOrThrow({ where: { id: params.shiftId }, select: { status: true, date: true } });
+  if (target.status !== "CONFIRMED") throw new Error("shift_not_active");
+  const shiftDate = target.date.toISOString().slice(0, 10);
+  if (params.outcome === "WORKED" && shiftDate > todayJst()) throw new Error("future_date");
   // 差し戻されたものを出し直した時は、やりとりに「何を直したか」とコメントを残す
   const resubmitting = Boolean(existing?.submittedAt && existing.approvalStatus === "REJECTED");
   const noteResubmit = async (after: ReportFacts, shiftTaskName: string | null, workplace?: { from: string; to: string | null }) => {
@@ -326,23 +336,17 @@ export async function submitWorkReport(params: {
     // 未記録）ことがある。その場合の基準日は「今日」ではなくシフト自体の
     // 予定日にする（そうしないと、ボタンを押した"今日"の日付がそのまま
     // 打刻の暦日として記録されてしまい、日付を正しく直す手段が無くなる）。
-    // 出勤時刻より前の時刻表記で退勤時刻が入力された場合は、深夜またぎ
-    // シフトとみなして退勤側の暦日を+1日する。
-    const clockInBase = existing?.clockIn ?? shift.date;
-    const clockIn = params.clockInTime ? withJstTime(clockInBase, params.clockInTime) : existing?.clockIn;
-
-    let clockOutBase = existing?.clockOut ?? clockIn ?? shift.date;
-    if (!existing?.clockOut && params.clockInTime && params.clockOutTime && params.clockOutTime < params.clockInTime) {
-      clockOutBase = new Date(clockOutBase.getTime() + 24 * 60 * 60 * 1000);
-    }
-    const clockOut = params.clockOutTime ? withJstTime(clockOutBase, params.clockOutTime) : existing?.clockOut;
+    // 日をまたぐ勤務の退勤が何日になるかは reportTimes.ts で決める。
+    const clockIn = params.clockInTime ? resolveClockIn(shiftDate, params.clockInTime, existing?.clockIn) : existing?.clockIn;
+    const clockOut = params.clockOutTime && clockIn ? resolveClockOut(clockIn, params.clockOutTime, existing?.clockOut) : existing?.clockOut;
 
     if (!clockIn || !clockOut) {
       throw new Error("clock_in_out_required");
     }
-    const breakMinutes = params.breakMinutes ?? existing?.breakMinutes ?? 0;
+    const breakMinutes = Math.max(0, Math.round(params.breakMinutes ?? existing?.breakMinutes ?? 0));
     const rawMinutes = Math.round((clockOut.getTime() - clockIn.getTime()) / 60000);
     if (rawMinutes <= 0) throw new Error("invalid_time_range");
+    if (params.clockOutTime && breakMinutes >= rawMinutes) throw new Error("invalid_break");
     const computedMinutes = Math.max(rawMinutes - breakMinutes, 0);
     if (params.taskName) {
       // 業務報告で選ばれた（または新規入力された）業務内容を単価表にも登録

@@ -36,7 +36,7 @@ try {
   // no access here at all)
   await page.click("text=スタッフ名簿");
   await page.click("text=＋スタッフを追加");
-  await page.click("text=仮アカウントを作成");
+  await page.click("text=名前だけ登録する");
   await fillPersonName(page, "一般スタッフ");
   await page.getByRole("button", { name: "作成", exact: true }).click();
   await page.waitForTimeout(600);

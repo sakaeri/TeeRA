@@ -136,6 +136,9 @@ export async function loginWithCodeAction(_state: FormState, formData: FormData)
   if (result.status === "wrong") {
     return { message: `コードが正しくありません（あと${result.remaining}回間違えると、このコードは使えなくなります）。` };
   }
+  if (result.status === "locked") {
+    return { message: "コードの間違いが続いたため、しばらくコードではログインできません。届いたメールのリンクを開いてログインしてください。" };
+  }
   if (result.status === "invalid") {
     return { message: "コードが無効か、有効期限（15分）が切れています。もう一度ログイン用のメールを受け取ってください。" };
   }

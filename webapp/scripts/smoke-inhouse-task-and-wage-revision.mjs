@@ -39,7 +39,7 @@ try {
   // invite + register staff
   await admin.goto("http://localhost:3000/company/roster");
   await admin.click("text=＋スタッフを追加");
-  await admin.click("text=本アカウントを招待");
+  await admin.click("text=招待URLを送る");
   await admin.getByRole("button", { name: "招待URLを発行する" }).click();
   await admin.waitForSelector("input[readonly]");
   const inviteUrl = await admin.locator("input[readonly]").inputValue();
@@ -238,7 +238,7 @@ try {
   const staffEmail2 = `inhousetask-staff2-${Date.now()}@example.com`;
   await admin.goto("http://localhost:3000/company/roster");
   await admin.click("text=＋スタッフを追加");
-  await admin.click("text=本アカウントを招待");
+  await admin.click("text=招待URLを送る");
   await admin.getByRole("button", { name: "招待URLを発行する" }).click();
   await admin.waitForSelector("input[readonly]");
   const inviteUrl2 = await admin.locator("input[readonly]").inputValue();

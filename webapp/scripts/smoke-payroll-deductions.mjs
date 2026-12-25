@@ -53,7 +53,7 @@ try {
 
   await admin.click("text=スタッフ名簿");
   await admin.click("text=＋スタッフを追加");
-  await admin.click("text=本アカウントを招待");
+  await admin.click("text=招待URLを送る");
   await admin.getByRole("button", { name: "招待URLを発行する" }).click();
   await admin.waitForSelector('input[readonly]');
   const inviteUrl = await admin.locator('input[readonly]').inputValue();

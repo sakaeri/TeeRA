@@ -56,7 +56,7 @@ try {
   // テンプレートを付けて招待する
   await admin.goto("http://localhost:3000/company/roster");
   await admin.click("text=＋スタッフを追加");
-  await admin.click("text=本アカウントを招待");
+  await admin.click("text=招待URLを送る");
   await admin.locator(`select:has(option[value="${templateId}"])`).selectOption(templateId);
   await admin.getByRole("button", { name: "招待URLを発行する" }).click();
   await admin.waitForSelector("input[readonly]");

@@ -40,7 +40,7 @@ try {
 
   await admin.goto("http://localhost:3000/company/roster");
   await admin.getByText("＋スタッフを追加").first().click();
-  await admin.click("text=本アカウントを招待");
+  await admin.click("text=招待URLを送る");
   await admin.getByRole("button", { name: "招待URLを発行する" }).click();
   await admin.waitForSelector("input[readonly]");
   const inviteUrl = await admin.locator("input[readonly]").inputValue();

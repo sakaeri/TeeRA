@@ -41,11 +41,11 @@ try {
   await page.click("text=＋スタッフを追加");
   await page.waitForTimeout(200);
   bodyText = await page.textContent("body");
-  log("roster add-menu opens", bodyText.includes("本アカウントを招待") && bodyText.includes("仮アカウントを作成"));
+  log("roster add-menu opens", bodyText.includes("招待URLを送る") && bodyText.includes("名前だけ登録する"));
   // 画面のタイトルは無くなったので、ヘッダーの空いている所を押して「外側をクリック」する
   await page.mouse.click(400, 30);
   await page.waitForTimeout(200);
-  const menuVisibleAfterOutsideClick = await page.locator("text=仮アカウントを作成").isVisible().catch(() => false);
+  const menuVisibleAfterOutsideClick = await page.locator("text=名前だけ登録する").isVisible().catch(() => false);
   log("roster add-menu closes after clicking elsewhere", !menuVisibleAfterOutsideClick);
 
   // --- calendar FAB menu closes on outside click ---

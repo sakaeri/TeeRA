@@ -46,7 +46,7 @@ try {
   await client.waitForTimeout(200);
   await client.click("text=＋派遣会社を追加");
   await client.waitForTimeout(200);
-  await client.click("text=本アカウントを招待");
+  await client.click("text=招待URLを送る");
   await client.waitForTimeout(200);
   await client.getByRole("button", { name: "招待URLを発行する" }).click();
   await client.waitForSelector('input[readonly]');
@@ -80,7 +80,7 @@ try {
   // --- ② the agency (non-owner) can still register a new 業務内容 via シフト作成 ---
   await agency.goto("http://localhost:3000/company/roster");
   await agency.click("text=＋スタッフを追加");
-  await agency.click("text=仮アカウントを作成");
+  await agency.click("text=名前だけ登録する");
   await fillPersonName(agency, "権限確認スタッフ");
   await agency.getByRole("button", { name: "作成", exact: true }).click();
   await agency.waitForTimeout(600);

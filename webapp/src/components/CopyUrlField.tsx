@@ -1,12 +1,18 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useSyncExternalStore } from "react";
 
 // 招待URL等の「入力欄＋コピー」を各所で使い回す。コピー後は数秒だけ
 // チェックマークに切り替えて、押した操作が反映されたことを分かるようにする
 // （押しても見た目が変わらず「効いてるか分からない」という指摘への対応）。
 export function CopyUrlField({ url, size = "md" }: { url: string; size?: "sm" | "md" }) {
   const [copied, setCopied] = useState(false);
+  // スマホなど共有の画面が使える時だけ「送る」を出す（LINEやメールへそのまま送れる）
+  const canShare = useSyncExternalStore(
+    () => () => {},
+    () => typeof navigator.share === "function",
+    () => false,
+  );
 
   function handleCopy() {
     if (typeof navigator === "undefined" || !navigator.clipboard) return;
@@ -45,6 +51,15 @@ export function CopyUrlField({ url, size = "md" }: { url: string; size?: "sm" | 
           "コピー"
         )}
       </button>
+      {canShare ? (
+        <button
+          type="button"
+          onClick={() => navigator.share({ url }).catch(() => {})}
+          className={size === "sm" ? "shrink-0 rounded-lg border border-primary bg-white px-3 py-1.5 text-xs font-semibold text-primary" : "shrink-0 rounded-lg border border-primary bg-white px-4 py-2 text-sm font-semibold text-primary"}
+        >
+          送る
+        </button>
+      ) : null}
     </div>
   );
 }

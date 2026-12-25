@@ -1,7 +1,7 @@
 import { verifySession, getActiveMembership } from "@/lib/auth/session";
 import { pdfTitle, pdfMonthLabel, pdfDispositionHeaders } from "@/lib/pdfTitle";
 import { isMonthHiddenByFreePlan, freePlanHiddenResponse } from "@/lib/domain/plans";
-import { isCompanyScopeAdmin } from "@/lib/auth/permissions";
+import { isCompanyScopeAdmin, isLeaderOnly } from "@/lib/auth/permissions";
 import { listClients } from "@/lib/domain/relationships";
 import { invoicePeriod, listInvoicesForCompany } from "@/lib/domain/invoicing";
 import { prisma } from "@/lib/prisma";
@@ -13,7 +13,7 @@ import { invoiceRecipientName } from "@/lib/invoiceRecipient";
 export async function GET(request: Request) {
   const { userId } = await verifySession();
   const membership = await getActiveMembership(userId);
-  if (!membership || membership.role === "STAFF") return new Response("forbidden", { status: 403 });
+  if (!membership || isLeaderOnly(membership)) return new Response("forbidden", { status: 403 });
 
   const url = new URL(request.url);
   const month = url.searchParams.get("month");
@@ -23,7 +23,7 @@ export async function GET(request: Request) {
   const allClients = await listClients(membership.companyId);
   let clients = allClients;
   if (!isCompanyScopeAdmin(membership)) {
-    const myTeamIds = membership.teamMemberships.map((tm) => tm.teamId);
+    const myTeamIds = membership.teamMemberships.filter((tm) => tm.role === "TEAM_MANAGER").map((tm) => tm.teamId);
     const links = await prisma.teamClientRelationship.findMany({
       where: { teamId: { in: myTeamIds }, companyRelationshipId: { in: allClients.map((c) => c.id) } },
       select: { companyRelationshipId: true },

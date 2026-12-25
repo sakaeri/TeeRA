@@ -5,6 +5,7 @@ import { requireCompanyAdminOrEditor } from "@/lib/auth/session";
 import { canManageAny, canManageShifts } from "@/lib/auth/permissions";
 import { prisma } from "@/lib/prisma";
 import { todayJst } from "@/lib/date";
+import { resolveClockIn, resolveClockOut } from "@/lib/reportTimes";
 import { approveWorkReport, resolveApproverCompanyId, submitWorkReport } from "@/lib/domain/workReports";
 import { listTaskNamesByWorkplace } from "@/lib/domain/contracts";
 import { listClients } from "@/lib/domain/relationships";
@@ -31,7 +32,10 @@ const ENTRY_ERROR_LABEL: Record<string, string> = {
   future_date: "これからの勤務は入力できません（勤務した日を過ぎてから入力してください）",
   already_submitted: "スタッフが既に業務報告を出しています",
   clock_in_out_required: "出勤・退勤の時刻を入れてください",
-  invalid_time_range: "退勤の時刻が出勤より前になっています",
+  invalid_time_range: "出勤と退勤が同じ時刻です",
+  invalid_break: "休憩が勤務時間より長くなっています",
+  shift_not_active: "このシフトは取り消されています",
+  shift_exists: "同じ時間に勤務があります",
   invalid_date: "日付を入れてください",
 };
 
@@ -183,6 +187,36 @@ export async function getPastWorkOptionsAction(staffUserId: string) {
   };
 }
 
+// 同じ時間に、もう勤務（またはシフト）があるか。二重に給料・請求に入らないよう、日をまたぐ勤務も含めて前後の日まで見る。
+// 欠勤・勤務先キャンセルで報告された日は、別の勤務を入れられる
+async function hasOverlappingWork(staffUserId: string, date: string, clockInTime: string, clockOutTime: string) {
+  const start = resolveClockIn(date, clockInTime);
+  const end = resolveClockOut(start, clockOutTime);
+  const day = new Date(`${date}T00:00:00.000Z`);
+  const shifts = await prisma.shift.findMany({
+    where: {
+      staffUserId,
+      status: "CONFIRMED",
+      date: { gte: new Date(day.getTime() - 24 * 3600e3), lte: new Date(day.getTime() + 24 * 3600e3) },
+    },
+    include: { workReport: true },
+  });
+  return shifts.some((s) => {
+    const report = s.workReport;
+    if (report?.submittedAt && report.outcome !== "WORKED") return false;
+    let from = report?.clockIn ?? null;
+    let to = report?.clockOut ?? null;
+    if (!from || !to) {
+      const shiftDate = s.date.toISOString().slice(0, 10);
+      // 時刻の決まっていないシフトは、その日の勤務とみなす
+      if (s.isAllDay || s.isUndecided || !s.startTime || !s.endTime) return shiftDate === date;
+      from = resolveClockIn(shiftDate, s.startTime);
+      to = resolveClockOut(from, s.endTime);
+    }
+    return from < end && start < to;
+  });
+}
+
 // シフトが無い過去の勤務を追加する（シフトと承認済みの業務報告を一度に作る）
 export async function addPastWorkByCompanyAction(input: {
   staffUserId: string;
@@ -207,12 +241,13 @@ export async function addPastWorkByCompanyAction(input: {
     if (!staffMember) throw new Error("forbidden");
     if (input.companyRelationshipId) {
       const rel = await prisma.companyRelationship.findFirst({
-        where: { id: input.companyRelationshipId, ownerCompanyId: membership.companyId },
+        where: { id: input.companyRelationshipId, agencyCompanyId: membership.companyId },
         select: { id: true },
       });
       if (!rel) throw new Error("forbidden");
     }
     if (!TIME.test(input.clockIn) || !TIME.test(input.clockOut) || input.clockIn === input.clockOut) throw new Error("clock_in_out_required");
+    if (await hasOverlappingWork(input.staffUserId, input.date, input.clockIn, input.clockOut)) throw new Error("shift_exists");
     const shift = await prisma.shift.create({
       data: {
         companyId: membership.companyId,

@@ -39,9 +39,9 @@ const CONTRACT_STATUS_STYLE: Record<string, string> = {
 };
 
 const PROXY_PROMPT_TITLE: Record<"client" | "agency" | "staff", string> = {
-  staff: "スタッフの仮アカウントを作成",
-  client: "依頼主の仮アカウントを作成",
-  agency: "派遣会社の仮アカウントを作成",
+  staff: "スタッフを名前だけで登録",
+  client: "依頼主を名前だけで登録",
+  agency: "派遣会社を名前だけで登録",
 };
 
 const ADD_BUTTON_LABEL: Record<Tab, string> = {
@@ -356,7 +356,8 @@ export function RosterView({
                   else setShowInviteRelationshipModal(tab === "clients" ? "client" : "agency");
                 }}
               >
-                本アカウントを招待
+                招待URLを送る
+                <span className="block text-xs text-muted">{tab === "staff" ? "本人が自分で登録します" : "相手の会社もTeeRAを使えます"}</span>
               </button>
               <button
                 type="button"
@@ -366,7 +367,8 @@ export function RosterView({
                   setProxyNamePromptFor(tab === "staff" ? "staff" : tab === "clients" ? "client" : "agency");
                 }}
               >
-                仮アカウントを作成
+                名前だけ登録する
+                <span className="block text-xs text-muted">あとから招待もできます</span>
               </button>
             </div>
           ) : null}

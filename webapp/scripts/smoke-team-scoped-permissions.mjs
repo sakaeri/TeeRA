@@ -57,7 +57,7 @@ try {
   // manager account, invited into Team A, then promoted to TEAM_MANAGER
   await admin.goto("http://localhost:3000/company/roster");
   await admin.click("text=＋スタッフを追加");
-  await admin.click("text=本アカウントを招待");
+  await admin.click("text=招待URLを送る");
   await admin.getByRole("button", { name: "招待URLを発行する" }).click();
   await admin.waitForSelector('input[readonly]');
   const mgrInviteUrl = await admin.locator('input[readonly]').inputValue();
@@ -77,7 +77,7 @@ try {
   // plain staff on team A (target the manager should be able to act on)
   await admin.goto("http://localhost:3000/company/roster");
   await admin.click("text=＋スタッフを追加");
-  await admin.click("text=仮アカウントを作成");
+  await admin.click("text=名前だけ登録する");
   await fillPersonName(admin, "Aチームスタッフ");
   await admin.getByRole("button", { name: "作成", exact: true }).click();
   await admin.waitForTimeout(500);
@@ -87,7 +87,7 @@ try {
   // plain staff on team B (target the manager should be FORBIDDEN from acting on)
   await admin.goto("http://localhost:3000/company/roster");
   await admin.click("text=＋スタッフを追加");
-  await admin.click("text=仮アカウントを作成");
+  await admin.click("text=名前だけ登録する");
   await fillPersonName(admin, "Bチームスタッフ");
   await admin.getByRole("button", { name: "作成", exact: true }).click();
   await admin.waitForTimeout(500);
@@ -117,7 +117,7 @@ try {
   await admin.waitForTimeout(200);
   await admin.click("text=＋依頼主を追加");
   await admin.waitForTimeout(200);
-  await admin.click("text=仮アカウントを作成");
+  await admin.click("text=名前だけ登録する");
   await admin.fill('input[placeholder="名称を入力"]', "Bチーム取引先");
   await admin.getByRole("button", { name: "作成", exact: true }).click();
   await admin.waitForTimeout(500);

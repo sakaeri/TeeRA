@@ -521,7 +521,7 @@ export async function listPlacementTaskNamesByWorkplaceAction(): Promise<Record<
 async function assertClientAccess(companyRelationshipId: string) {
   const { membership } = await requireCompanyAdminOrEditor();
   const rel = await prisma.companyRelationship.findFirst({
-    where: { id: companyRelationshipId, ownerCompanyId: membership.companyId },
+    where: { id: companyRelationshipId, agencyCompanyId: membership.companyId },
     select: { id: true },
   });
   if (!rel) throw new Error("not_found");

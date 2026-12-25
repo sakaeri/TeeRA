@@ -37,7 +37,7 @@ const staffCEmail = `consent-staffc-${Date.now()}@example.com`;
 async function inviteAndJoin(page, name, email) {
   await admin.goto("http://localhost:3000/company/roster");
   await admin.click("text=＋スタッフを追加");
-  await admin.click("text=本アカウントを招待");
+  await admin.click("text=招待URLを送る");
   await admin.getByRole("button", { name: "招待URLを発行する" }).click();
   await admin.waitForSelector("input[readonly]");
   const inviteUrl = await admin.locator("input[readonly]").inputValue();

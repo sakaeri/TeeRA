@@ -695,6 +695,13 @@ export async function cancelShift(params: {
       throw new Error("shift_in_past");
     }
 
+    // 出勤の報告が出ているシフトを解除すると、給料とキャンセルの両方に残ってしまう
+    const worked = await tx.workReport.findFirst({
+      where: { shiftId: shift.id, outcome: "WORKED", submittedAt: { not: null } },
+      select: { id: true },
+    });
+    if (worked) throw new Error("report_submitted");
+
     // 調整中のシフト — 依頼主の取り消し時点で枠の解放やキャンセル料の記録は済んで
     // いる。依頼主都合ならキャンセル料を直して休みにする（holdなら調整中のまま）。
     // 自社都合を選んだら依頼主取消の記録を自社都合（キャンセル料なし）に変えて休みにする。

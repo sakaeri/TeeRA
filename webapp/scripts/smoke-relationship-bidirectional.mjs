@@ -41,7 +41,7 @@ try {
 
   await agency.goto("http://localhost:3000/company/roster");
   await agency.click("text=＋スタッフを追加");
-  await agency.click("text=仮アカウントを作成");
+  await agency.click("text=名前だけ登録する");
   await fillPersonName(agency, "両方向確認スタッフ");
   await agency.getByRole("button", { name: "作成", exact: true }).click();
   await agency.waitForTimeout(600);
@@ -52,7 +52,7 @@ try {
   await agency.waitForTimeout(200);
   await agency.click("text=＋依頼主を追加");
   await agency.waitForTimeout(200);
-  await agency.click("text=本アカウントを招待");
+  await agency.click("text=招待URLを送る");
   await agency.waitForTimeout(200);
   await agency.getByRole("button", { name: "招待URLを発行する" }).click();
   await agency.waitForSelector('input[readonly]');

@@ -58,7 +58,7 @@ try {
   await page.waitForTimeout(200);
   await page.click("text=＋依頼主を追加");
   await page.waitForTimeout(200);
-  await page.click("text=仮アカウントを作成");
+  await page.click("text=名前だけ登録する");
   await page.waitForTimeout(200);
   log(
     "team-selector shown for proxy client creation",
@@ -82,7 +82,7 @@ try {
   // create a SECOND proxy client WITHOUT selecting a team (default "紐付けない")
   await page.click("text=＋依頼主を追加");
   await page.waitForTimeout(200);
-  await page.click("text=仮アカウントを作成");
+  await page.click("text=名前だけ登録する");
   await page.waitForTimeout(200);
   await page.fill('input[placeholder="名称を入力"]', "紐付け先依頼主B");
   await page.getByRole("button", { name: "作成", exact: true }).click();
@@ -101,7 +101,7 @@ try {
   await page.waitForTimeout(200);
   await page.click("text=＋派遣会社を追加");
   await page.waitForTimeout(200);
-  await page.click("text=仮アカウントを作成");
+  await page.click("text=名前だけ登録する");
   await page.waitForTimeout(200);
   log(
     "team-selector shown for proxy agency creation",

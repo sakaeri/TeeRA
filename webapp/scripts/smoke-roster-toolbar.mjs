@@ -44,7 +44,7 @@ try {
   await page.goto("http://localhost:3000/company/roster?tab=clients");
   for (const name of ["動いてない依頼主", "動いてる依頼主"]) {
     await page.click("text=＋依頼主を追加");
-    await page.click("text=仮アカウントを作成");
+    await page.click("text=名前だけ登録する");
     await page.fill('input[placeholder="名称を入力"]', name);
     await page.getByRole("button", { name: "作成", exact: true }).click();
     await page.waitForTimeout(800);

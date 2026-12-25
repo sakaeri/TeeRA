@@ -39,7 +39,7 @@ try {
   await page.waitForTimeout(200);
   await page.click("text=＋依頼主を追加");
   await page.waitForTimeout(200);
-  await page.click("text=仮アカウントを作成");
+  await page.click("text=名前だけ登録する");
   await page.fill('input[placeholder="名称を入力"]', "削除確認取引先");
   await page.getByRole("button", { name: "作成", exact: true }).click();
   await page.waitForTimeout(600);
@@ -73,7 +73,7 @@ try {
   await page.waitForTimeout(200);
   await page.click("text=＋依頼主を追加");
   await page.waitForTimeout(200);
-  await page.click("text=仮アカウントを作成");
+  await page.click("text=名前だけ登録する");
   await page.fill('input[placeholder="名称を入力"]', "稼働あり取引先");
   await page.getByRole("button", { name: "作成", exact: true }).click();
   await page.waitForTimeout(600);
@@ -81,7 +81,7 @@ try {
 
   await page.goto("http://localhost:3000/company/roster");
   await page.click("text=＋スタッフを追加");
-  await page.click("text=仮アカウントを作成");
+  await page.click("text=名前だけ登録する");
   await fillPersonName(page, "稼働あり取引先担当");
   await page.getByRole("button", { name: "作成", exact: true }).click();
   await page.waitForTimeout(600);
@@ -114,7 +114,7 @@ try {
   await page.waitForTimeout(200);
   await page.click("text=＋派遣会社を追加");
   await page.waitForTimeout(200);
-  await page.click("text=仮アカウントを作成");
+  await page.click("text=名前だけ登録する");
   await page.fill('input[placeholder="名称を入力"]', "配属あり派遣会社");
   await page.getByRole("button", { name: "作成", exact: true }).click();
   await page.waitForTimeout(600);
@@ -152,7 +152,7 @@ try {
   await page.waitForTimeout(200);
   await page.click("text=＋依頼主を追加");
   await page.waitForTimeout(200);
-  await page.click("text=本アカウントを招待");
+  await page.click("text=招待URLを送る");
   await page.waitForTimeout(200);
   await page.getByRole("button", { name: "招待URLを発行する" }).click();
   await page.waitForSelector('input[readonly]');
@@ -196,7 +196,7 @@ try {
   await page.waitForTimeout(300);
   panel = page.locator("div.fixed.inset-0.z-30").last();
   const html = await panel.innerHTML();
-  const bannerIdx = html.indexOf("本アカウントと連携する");
+  const bannerIdx = html.indexOf("招待URLを発行する");
   const teamBadgeIdx = html.indexOf("紐づくチームなし");
   log("バナーがチームバッジより前に表示される（StaffDetailPanelと順序を統一）", bannerIdx !== -1 && teamBadgeIdx !== -1 && bannerIdx < teamBadgeIdx);
 

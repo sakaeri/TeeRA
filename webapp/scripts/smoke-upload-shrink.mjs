@@ -57,7 +57,7 @@ try {
 
   await page.goto("http://localhost:3000/company/roster");
   await page.click("text=＋スタッフを追加");
-  await page.click("text=仮アカウントを作成");
+  await page.click("text=名前だけ登録する");
   await fillPersonName(page, "写真花子");
   await page.getByRole("button", { name: "作成", exact: true }).click();
   await page.waitForTimeout(600);

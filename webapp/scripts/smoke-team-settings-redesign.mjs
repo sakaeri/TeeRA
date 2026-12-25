@@ -129,7 +129,7 @@ try {
   // --- ④ 一般スタッフのチーム所属をスタッフ詳細の編集パネルで変更 ---
   await admin.goto("http://localhost:3000/company/roster");
   await admin.click("text=＋スタッフを追加");
-  await admin.click("text=仮アカウントを作成");
+  await admin.click("text=名前だけ登録する");
   await fillPersonName(admin, "一般スタッフ太郎");
   await admin.getByRole("button", { name: "作成", exact: true }).click();
   await admin.waitForTimeout(500);

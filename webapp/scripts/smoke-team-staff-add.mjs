@@ -70,7 +70,7 @@ try {
   // --- マネージャーを招待し、両チームのマネージャーにする ---
   await admin.goto("http://localhost:3000/company/roster");
   await admin.click("text=＋スタッフを追加");
-  await admin.click("text=本アカウントを招待");
+  await admin.click("text=招待URLを送る");
   await admin.getByRole("button", { name: "招待URLを発行する" }).click();
   await admin.waitForSelector('input[readonly]');
   const managerInviteUrl = await admin.locator('input[readonly]').inputValue();
@@ -103,11 +103,11 @@ try {
   let managerBody = await manager.textContent("main");
   log("マネージャーには依頼主の追加ボタンが出ない（会社全体の資産のため）", !managerBody.includes("＋依頼主を追加"));
 
-  // --- マネージャーが仮アカウントを作成: チーム選択が必須で出る ---
+  // --- マネージャーが名前だけ登録する: チーム選択が必須で出る ---
   await manager.click("text=スタッフ一覧");
   await manager.waitForTimeout(200);
   await manager.click("text=＋スタッフを追加");
-  await manager.click("text=仮アカウントを作成");
+  await manager.click("text=名前だけ登録する");
   await manager.waitForTimeout(200);
   let modalText = await manager.textContent("body");
   log("2チーム管理時はチーム選択欄が出る", modalText.includes("どのチームに追加しますか"));
@@ -120,7 +120,7 @@ try {
   await createButton.click();
   await manager.waitForTimeout(600);
   const proxyStaffId = psql(`select id from "User" where name='B所属仮アカウント' order by "createdAt" desc limit 1;`);
-  log("チームマネージャーが仮アカウントを作成できた（forbiddenにならない）", Boolean(proxyStaffId));
+  log("チームマネージャーが名前だけ登録するできた（forbiddenにならない）", Boolean(proxyStaffId));
 
   const proxyTeamRow = psql(
     `select "teamId" from "TeamMembership" where "userId"='${proxyStaffId}';`,
@@ -130,7 +130,7 @@ try {
   // --- マネージャーが本アカウント招待: チーム選択→Aチームで招待→redeem ---
   await manager.goto("http://localhost:3000/company/roster");
   await manager.click("text=＋スタッフを追加");
-  await manager.click("text=本アカウントを招待");
+  await manager.click("text=招待URLを送る");
   await manager.waitForTimeout(200);
   modalText = await manager.textContent("body");
   log("招待モーダルにもチーム選択欄が出る", modalText.includes("どのチームに追加しますか"));
@@ -163,7 +163,7 @@ try {
   // --- 本部管理者は今まで通りチーム選択なしで動く（回帰確認） ---
   await admin.goto("http://localhost:3000/company/roster");
   await admin.click("text=＋スタッフを追加");
-  await admin.click("text=仮アカウントを作成");
+  await admin.click("text=名前だけ登録する");
   await admin.waitForTimeout(200);
   const adminModalText = await admin.textContent("body");
   log("本部管理者にはチーム選択欄が出ない（今まで通り）", !adminModalText.includes("どのチームに追加しますか"));
@@ -171,7 +171,7 @@ try {
   await admin.getByRole("button", { name: "作成", exact: true }).click();
   await admin.waitForTimeout(600);
   const adminProxyId = psql(`select id from "User" where name='管理者作成仮アカウント' order by "createdAt" desc limit 1;`);
-  log("本部管理者は引き続き仮アカウントを作成できる", Boolean(adminProxyId));
+  log("本部管理者は引き続き名前だけ登録するできる", Boolean(adminProxyId));
   const adminProxyTeamCount = Number(
     psql(`select count(*) from "TeamMembership" where "userId"='${adminProxyId}';`),
   );

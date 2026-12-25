@@ -2,6 +2,8 @@ import { renderToBuffer } from "@react-pdf/renderer";
 import { pdfTitle, pdfDispositionHeaders } from "@/lib/pdfTitle";
 import { isMonthHiddenByFreePlan, freePlanHiddenResponse } from "@/lib/domain/plans";
 import { requireCompanyAdminOrEditor } from "@/lib/auth/session";
+import { canManageAny } from "@/lib/auth/permissions";
+import { getClientTeamIds } from "@/lib/domain/teams";
 import { prisma } from "@/lib/prisma";
 import { listApprovedShiftsForTaggedAgencyStaff } from "@/lib/domain/relationships";
 import { todayJst, todayJstParts } from "@/lib/date";
@@ -16,6 +18,7 @@ export async function GET(request: Request, { params }: RouteContext<"/api/agenc
 
   const rel = await prisma.companyRelationship.findUnique({ where: { id } });
   if (!rel || rel.clientCompanyId !== membership.companyId) return new Response("forbidden", { status: 403 });
+  if (!canManageAny(membership, await getClientTeamIds(id))) return new Response("forbidden", { status: 403 });
 
   const url = new URL(request.url);
   const today = todayJstParts();

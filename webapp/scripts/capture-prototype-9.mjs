@@ -18,7 +18,7 @@ await page.locator("text=スタッフ名簿").first().click();
 await page.waitForTimeout(600);
 await page.locator("text=＋ 取引先名簿を追加").click();
 await page.waitForTimeout(500);
-await page.locator("text=仮アカウントを作成").first().click();
+await page.locator("text=名前だけ登録する").first().click();
 await page.waitForTimeout(600);
 await page.keyboard.press("Escape").catch(() => {});
 await page.waitForTimeout(300);

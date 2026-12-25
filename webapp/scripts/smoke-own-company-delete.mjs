@@ -72,7 +72,7 @@ try {
   // 所属先が招待URLを送る
   await owner.goto("http://localhost:3000/company/roster");
   await owner.getByText("＋スタッフを追加").first().click();
-  await owner.click("text=本アカウントを招待");
+  await owner.click("text=招待URLを送る");
   await owner.getByRole("button", { name: "招待URLを発行する" }).click();
   await owner.waitForSelector("input[readonly]");
   const inviteUrl = await owner.locator("input[readonly]").inputValue();

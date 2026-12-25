@@ -384,6 +384,7 @@ export async function sendLoginMagicLink(email: string, redirectTo?: string) {
   await sendLoginMagicLinkEmail(user.email, user.name, absoluteUrl(`/magic-link/${token}`), code);
 }
 
+const MAX_LOGIN_CODE_FAILURES_PER_DAY = 20;
 const CODE_LOGIN_HANDOFF_TTL_MS = 2 * 60 * 1000;
 
 function hashLoginCode(code: string, tokenHash: string) {
@@ -393,42 +394,53 @@ function hashLoginCode(code: string, tokenHash: string) {
 export type LoginCodeResult =
   | { status: "ok"; magicLinkToken: string }
   | { status: "wrong"; remaining: number }
+  | { status: "locked" }
   | { status: "invalid" };
 
 // メールに届いた6桁のコードを確かめる。合っていれば、メールのリンクを開いたのと
 // 同じ扱いにするため、その場限りのリンク用トークンを作って返す（呼び出し側は
 // リンクと同じ処理でログイン・パスワード入力へ進める）。間違いが5回続いたら
 // そのコードは使えなくする。メールアドレスの有無は外に漏らさない。
+// 新しいコードを送り直しながら試し続けられないよう、1人あたり24時間に間違えられる回数にも上限を置く
+// （上限に達しても、メールのリンクからはログインできる）。同時に何本も送って上限をすり抜けられない
+// よう、同じ人の確認は1件ずつ順番に行う。
 export async function verifyLoginCode(email: string, code: string): Promise<LoginCodeResult> {
-  const user = await prisma.user.findUnique({ where: { email: email.toLowerCase().trim() } });
+  const user = await prisma.user.findUnique({ where: { email: email.toLowerCase().trim() }, select: { id: true } });
   if (!user || !/^\d{6}$/.test(code)) return { status: "invalid" };
-  const record = await prisma.accountActionToken.findFirst({
-    where: {
-      userId: user.id,
-      kind: "MAGIC_LINK",
-      codeHash: { not: null },
-      usedAt: null,
-      expiresAt: { gt: new Date() },
-    },
-    orderBy: { createdAt: "desc" },
-  });
-  if (!record || !record.codeHash || record.codeAttempts >= MAX_LOGIN_CODE_ATTEMPTS) return { status: "invalid" };
-
-  const expected = Buffer.from(record.codeHash);
-  const actual = Buffer.from(hashLoginCode(code, record.tokenHash));
-  if (expected.length !== actual.length || !timingSafeEqual(expected, actual)) {
-    const updated = await prisma.accountActionToken.update({
-      where: { id: record.id },
-      data: { codeAttempts: { increment: 1 } },
+  return prisma.$transaction(async (tx) => {
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext('login-code:' || ${user.id}))`;
+    const recent = await tx.accountActionToken.aggregate({
+      where: { userId: user.id, kind: "MAGIC_LINK", createdAt: { gt: new Date(Date.now() - 24 * 60 * 60 * 1000) } },
+      _sum: { codeAttempts: true },
     });
-    const remaining = MAX_LOGIN_CODE_ATTEMPTS - updated.codeAttempts;
-    return remaining > 0 ? { status: "wrong", remaining } : { status: "invalid" };
-  }
+    if ((recent._sum.codeAttempts ?? 0) >= MAX_LOGIN_CODE_FAILURES_PER_DAY) return { status: "locked" };
 
-  const handoff = generateToken();
-  await prisma.$transaction([
-    prisma.accountActionToken.update({ where: { id: record.id }, data: { usedAt: new Date() } }),
-    prisma.accountActionToken.create({
+    const record = await tx.accountActionToken.findFirst({
+      where: {
+        userId: user.id,
+        kind: "MAGIC_LINK",
+        codeHash: { not: null },
+        usedAt: null,
+        expiresAt: { gt: new Date() },
+      },
+      orderBy: { createdAt: "desc" },
+    });
+    if (!record || !record.codeHash || record.codeAttempts >= MAX_LOGIN_CODE_ATTEMPTS) return { status: "invalid" };
+
+    const expected = Buffer.from(record.codeHash);
+    const actual = Buffer.from(hashLoginCode(code, record.tokenHash));
+    if (expected.length !== actual.length || !timingSafeEqual(expected, actual)) {
+      const updated = await tx.accountActionToken.update({
+        where: { id: record.id },
+        data: { codeAttempts: { increment: 1 } },
+      });
+      const remaining = MAX_LOGIN_CODE_ATTEMPTS - updated.codeAttempts;
+      return remaining > 0 ? { status: "wrong", remaining } : { status: "invalid" };
+    }
+
+    const handoff = generateToken();
+    await tx.accountActionToken.update({ where: { id: record.id }, data: { usedAt: new Date() } });
+    await tx.accountActionToken.create({
       data: {
         tokenHash: hashToken(handoff),
         kind: "MAGIC_LINK",
@@ -437,9 +449,9 @@ export async function verifyLoginCode(email: string, code: string): Promise<Logi
         inviteToken: record.inviteToken,
         expiresAt: new Date(Date.now() + CODE_LOGIN_HANDOFF_TTL_MS),
       },
-    }),
-  ]);
-  return { status: "ok", magicLinkToken: handoff };
+    });
+    return { status: "ok", magicLinkToken: handoff };
+  });
 }
 
 // auth.tsの"magic-link" Credentialsプロバイダからのみ呼ばれる —
@@ -519,10 +531,18 @@ export async function verifyPasswordStep(stepToken: string, password: string): P
   }
   if (!user.passwordHash) return { status: "expired" };
 
-  const valid = await bcrypt.compare(password, user.passwordHash);
+  // 同時に何本も送って回数の上限をすり抜けられないよう、確かめる前に1回分を数えておく
+  const reserved = await prisma.user.updateMany({
+    where: { id: user.id, failedPasswordAttempts: { lt: MAX_PASSWORD_ATTEMPTS } },
+    data: { failedPasswordAttempts: { increment: 1 } },
+  });
+  const valid = reserved.count > 0 && (await bcrypt.compare(password, user.passwordHash));
   if (!valid) {
-    const attempts = user.failedPasswordAttempts + 1;
-    if (attempts >= MAX_PASSWORD_ATTEMPTS) {
+    const { failedPasswordAttempts: attempts } = await prisma.user.findUniqueOrThrow({
+      where: { id: user.id },
+      select: { failedPasswordAttempts: true },
+    });
+    if (reserved.count === 0 || attempts >= MAX_PASSWORD_ATTEMPTS) {
       const until = new Date(Date.now() + PASSWORD_LOCK_MS);
       await prisma.user.update({
         where: { id: user.id },
@@ -530,7 +550,6 @@ export async function verifyPasswordStep(stepToken: string, password: string): P
       });
       return { status: "locked", until };
     }
-    await prisma.user.update({ where: { id: user.id }, data: { failedPasswordAttempts: attempts } });
     return { status: "wrong", remaining: MAX_PASSWORD_ATTEMPTS - attempts };
   }
 

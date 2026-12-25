@@ -90,7 +90,7 @@ try {
   // スタッフ（上で作成済み）に開かせて「すでに所属しています」状態を作る。
   await admin.goto("http://localhost:3000/company/roster");
   await admin.click("text=＋スタッフを追加");
-  await admin.click("text=本アカウントを招待");
+  await admin.click("text=招待URLを送る");
   await admin.getByRole("button", { name: "招待URLを発行する" }).click();
   await admin.waitForSelector('input[readonly]');
   const secondInviteUrl = await admin.locator('input[readonly]').inputValue();
