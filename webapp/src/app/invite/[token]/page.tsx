@@ -23,13 +23,13 @@ export default async function InvitePage({
   const result = await lookupInvite(token);
 
   if (result.status === "not_found") {
-    return <InviteMessage title="招待リンクが見つかりません" next="URLが途中で切れていないか確かめて、開けない時は、会社に新しい招待URLをもらってください。" />;
+    return <InviteMessage title="招待リンクが見つかりません" next="URLが途中で切れているかもしれません。開けない時は、会社の担当者に聞いてみてください。" />;
   }
   if (result.status === "used") {
-    return <InviteMessage title="この招待リンクはすでに使用されています" next="もう参加した方は、ログインすると開けます。まだの方は、会社に新しい招待URLをもらってください。" />;
+    return <InviteMessage title="この招待リンクはすでに使用されています" next="参加がお済みの方は、ログインしてください。まだの方は、会社の担当者に新しい招待URLをもらってください。" />;
   }
   if (result.status === "expired") {
-    return <InviteMessage title="この招待リンクは有効期限が切れています" next="会社に「新しい招待URLを送ってください」と伝えてください。" />;
+    return <InviteMessage title="この招待リンクは有効期限が切れています" next="お手数ですが、会社の担当者に新しい招待URLをもらってください。" />;
   }
 
   const { invite } = result;
@@ -227,8 +227,7 @@ function InviteMessage({ title, next }: { title: string; next: string }) {
       </div>
       <div className="rounded-2xl border border-border bg-white/60 p-6 text-center">
         <h1 className="mb-4 text-lg font-semibold">{title}</h1>
-        <p className="mb-2 text-sm text-foreground/80">{next}</p>
-        <p className="mb-5 text-sm text-foreground/80">トップページなどから、自分で新しく登録する必要はありません。</p>
+        <p className="mb-5 text-sm text-foreground/80">{next}</p>
         <Link
           href="/login"
           className="block rounded-lg bg-primary px-4 py-2.5 text-sm font-semibold text-primary-foreground"

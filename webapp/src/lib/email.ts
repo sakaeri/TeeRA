@@ -167,7 +167,7 @@ export async function sendCompanyApplicationEmail(to: string, name: string, url:
       `${greeting(name)}
        <p style="margin:0;font-size:14px;line-height:1.6;">お申し込みありがとうございます。以下のボタンから会社の登録を完了してください（24時間有効）。</p>
        ${button(url, "会社を登録する")}
-       ${note("スタッフとして働く方は、会社の登録はいりません。所属先の会社から届いた招待URLを開いてください。")}`,
+       ${note("スタッフの方は、会社から届く招待URLを開くと参加できます。")}`,
     ),
   );
 }

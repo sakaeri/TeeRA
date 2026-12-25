@@ -18,8 +18,11 @@ export default async function RegisterPage({ searchParams }: PageProps<"/registe
   const as = text(params.as);
 
   const staffNote = (
-    <p className="-mt-3 mb-5 rounded-lg bg-accent/10 px-3 py-2 text-xs text-foreground/80" data-testid="register-staff-note">
-      ここは、スタッフを管理する会社が使い始めるための画面です。スタッフとして働く方は、ここからは登録しません。所属先の会社から届いた招待URLを開いてください。
+    <p className="-mt-3 mb-5 text-center text-xs text-muted" data-testid="register-staff-note">
+      スタッフの方は{" "}
+      <Link href="/register" className="underline">
+        こちら
+      </Link>
     </p>
   );
 
@@ -47,22 +50,20 @@ export default async function RegisterPage({ searchParams }: PageProps<"/registe
     );
   }
   return (
-    <Shell title={requestedCode ? "この登録用URLは、今は使えません" : "招待URLから登録してください"}>
-      <p className="-mt-3 mb-4 text-sm text-foreground/80">
-        {requestedCode
-          ? "URLを渡された方に、新しいURLをもらってください。スタッフとして働く方は、次の順で登録してください。"
-          : "スタッフとして働く方は、次の順で登録してください。"}
-      </p>
-      <StaffJoinGuide hasAccount={false} />
-      <Link href="/login" className="mt-5 block rounded-lg border border-primary bg-white px-4 py-2.5 text-center text-sm font-semibold text-primary">
-        もう登録した方はログイン
+    <Shell title={requestedCode ? "このURLは、今は使えません" : "スタッフの方へ"}>
+      {requestedCode ? (
+        <p className="text-sm leading-relaxed text-foreground/80" data-testid="signup-code-invalid">
+          お手数ですが、URLをお送りした担当者に、新しいURLをもらってください。
+        </p>
+      ) : (
+        <StaffJoinGuide />
+      )}
+      <Link href="/login" className="mt-6 block rounded-lg bg-primary px-4 py-2.5 text-center text-sm font-semibold text-primary-foreground">
+        ログイン
       </Link>
-      <p className="mt-6 text-center text-xs text-muted">
-        スタッフを管理する会社の代表者・担当者の方は{" "}
-        <Link href="/register?as=company" className="underline">
-          会社の申し込み
-        </Link>
-      </p>
+      <Link href="/register?as=company" className="mt-4 block text-center text-xs text-muted underline">
+        会社の申し込みはこちら
+      </Link>
     </Shell>
   );
 }

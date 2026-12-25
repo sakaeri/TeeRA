@@ -54,9 +54,8 @@ export function RegisterForm({
       {companyApplication ? <CompanyApplicationFields errors={state?.errors} /> : null}
 
       <div className="flex flex-col gap-1">
-        {companyApplication ? <p className="text-sm font-semibold">管理者になる方の氏名</p> : null}
         <NameFields value={name} onChange={setName} autoFill />
-        <p className="text-xs text-muted">書類にも使うので、正式な氏名を入れてください。</p>
+        {companyApplication ? null : <p className="text-xs text-muted">書類にも使うので、正式な氏名を入れてください。</p>}
         {state?.errors?.name ? (
           <p className="text-xs text-red-600">{state.errors.name[0]}</p>
         ) : null}
@@ -76,7 +75,7 @@ export function RegisterForm({
           onChange={(e) => setEmail(e.target.value)}
           className="rounded-lg border border-border bg-white px-3.5 py-2.5 text-sm outline-none focus:border-primary"
         />
-        <p className="text-xs text-muted">このメールアドレス宛に確認メールを送信します。</p>
+        {companyApplication ? null : <p className="text-xs text-muted">このメールアドレス宛に確認メールを送信します。</p>}
         {state?.errors?.email ? (
           <p className="text-xs text-red-600">{state.errors.email[0]}</p>
         ) : null}

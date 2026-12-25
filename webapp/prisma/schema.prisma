@@ -129,6 +129,7 @@ model SignupCode {
   forUserId   String?
   companyName String?
   phoneNumber String?
+  jobTitle    String? // 申し込んだ人の役職
   disabledAt  DateTime?
   createdAt   DateTime  @default(now())
 

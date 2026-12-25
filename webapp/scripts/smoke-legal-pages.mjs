@@ -46,7 +46,7 @@ try {
   const email = `legal-${suffix}@example.com`;
   await page.fill("#companyName", "規約確認株式会社");
   await page.fill("#phoneNumber", "03-1234-5678");
-  await page.check('[name="isCompanyManager"]');
+  await page.fill("#jobTitle", "代表");
   await fillPersonName(page, "規約確認");
   await page.fill("#email", email);
   await page.click("button[type=submit]");

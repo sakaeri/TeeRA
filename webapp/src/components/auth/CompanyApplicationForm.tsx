@@ -13,14 +13,14 @@ export function CompanyApplicationForm() {
   if (state?.message === "sent") {
     return (
       <p className="rounded-2xl border border-border bg-white/60 p-5 text-sm text-foreground/80" data-testid="company-application-sent">
-        会社の登録用URLをメールで送りました。メールのリンクを開いて、登録を完了してください（リンクは24時間有効です）。
+        ありがとうございます。会社の登録用URLをメールで送りました。24時間以内に開いて、登録を完了してください。
       </p>
     );
   }
   if (!open) {
     return (
       <button type="button" onClick={() => setOpen(true)} className="w-full text-center text-xs text-muted underline">
-        スタッフを管理する会社の代表者・担当者の方はこちら
+        会社の申し込みはこちら
       </button>
     );
   }

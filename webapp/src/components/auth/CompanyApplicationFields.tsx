@@ -3,18 +3,19 @@
 import { useState } from "react";
 import type { FormState } from "@/app/actions/auth";
 
-// 会社としての申し込みで入れてもらう、会社名と電話番号
+// 会社としての申し込みで入れてもらう、会社名・電話番号・役職。
+// 一般のスタッフには役職が無いので、間違えて会社として申し込もうとした人がここで気づける
 export function CompanyApplicationFields({ errors }: { errors?: NonNullable<FormState>["errors"] }) {
   // 送信の後にフォームが空に戻っても、入れたものが消えないように持っておく
   const [companyName, setCompanyName] = useState("");
   const [phoneNumber, setPhoneNumber] = useState("");
-  const [isManager, setIsManager] = useState(false);
+  const [jobTitle, setJobTitle] = useState("");
   const field = "rounded-lg border border-border bg-white px-3.5 py-2.5 text-sm outline-none focus:border-primary";
   return (
     <>
       <div className="flex flex-col gap-1">
         <label htmlFor="companyName" className="text-sm text-foreground/80">
-          会社名・事業所名
+          会社名
         </label>
         <input
           id="companyName"
@@ -32,7 +33,7 @@ export function CompanyApplicationFields({ errors }: { errors?: NonNullable<Form
       </div>
       <div className="flex flex-col gap-1">
         <label htmlFor="phoneNumber" className="text-sm text-foreground/80">
-          会社の電話番号
+          電話番号
         </label>
         <input
           id="phoneNumber"
@@ -45,23 +46,26 @@ export function CompanyApplicationFields({ errors }: { errors?: NonNullable<Form
           placeholder="例：03-1234-5678"
           className={field}
         />
-        <p className="text-xs text-muted">会社の基本情報に入ります（後から変えられます）。</p>
         {errors?.phoneNumber ? <p className="text-xs text-red-600">{errors.phoneNumber[0]}</p> : null}
       </div>
-      <label className="flex items-start gap-2 rounded-lg bg-background px-3 py-2.5 text-sm">
+      <div className="flex flex-col gap-1">
+        <label htmlFor="jobTitle" className="text-sm text-foreground/80">
+          役職
+        </label>
         <input
-          type="checkbox"
-          name="isCompanyManager"
+          id="jobTitle"
+          name="jobTitle"
+          type="text"
           required
-          checked={isManager}
-          onChange={(e) => setIsManager(e.target.checked)}
-          className="mt-0.5 h-4 w-4 shrink-0"
+          maxLength={50}
+          autoComplete="organization-title"
+          placeholder="例：代表、店長、人事担当"
+          value={jobTitle}
+          onChange={(e) => setJobTitle(e.target.value)}
+          className={field}
         />
-        <span>
-          この会社の代表者か、スタッフの管理を任された者です
-          {errors?.isCompanyManager ? <span className="mt-1 block text-xs text-red-600">{errors.isCompanyManager[0]}</span> : null}
-        </span>
-      </label>
+        {errors?.jobTitle ? <p className="text-xs text-red-600">{errors.jobTitle[0]}</p> : null}
+      </div>
     </>
   );
 }

@@ -5,7 +5,7 @@ export async function fillPersonName(scope, name) {
     await scope.goto("http://localhost:3000/register?as=company");
     await scope.fill("#companyName", "申し込み確認会社");
     await scope.fill("#phoneNumber", "03-1234-5678");
-    await scope.check('[name="isCompanyManager"]');
+    await scope.fill("#jobTitle", "代表");
   }
   const latin = name.match(/^[\x00-\x7f]+/)?.[0] ?? "";
   const at = latin && latin.length < name.length ? latin.length : 1;

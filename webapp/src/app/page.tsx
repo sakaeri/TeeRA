@@ -99,9 +99,8 @@ function StartLink({ children, note }: { children: ReactNode; note?: string }) {
       {note ? <p className="mt-3 text-balance text-sm text-primary-foreground/80">{note}</p> : null}
       {/* スタッフがここから会社として登録しないように、別の行き先を並べておく */}
       <p className="mt-4 text-sm text-primary-foreground/85">
-        スタッフの方は、申し込みはいりません。
-        <Link href="/register" className="inline-block underline">
-          招待URLからの登録のしかた
+        <Link href="/register" className="underline">
+          スタッフの方はこちら
         </Link>
       </p>
     </>

@@ -103,7 +103,7 @@ function parseCompanyApplication(formData: FormData) {
   return CompanyApplicationSchema.safeParse({
     companyName: formData.get("companyName"),
     phoneNumber: formData.get("phoneNumber"),
-    isCompanyManager: formData.get("isCompanyManager"),
+    jobTitle: formData.get("jobTitle"),
   });
 }
 

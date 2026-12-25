@@ -44,9 +44,8 @@ export default async function CreateCompanyPage({
       ) : (
         <>
           <div className="mb-6 rounded-2xl border border-accent/40 bg-white p-6">
-            <h1 className="mb-3 text-lg font-semibold text-primary">まだどの会社にも参加していません</h1>
-            <p className="mb-3 text-sm text-foreground/80">スタッフとして働く方は、次の順で参加してください。</p>
-            <StaffJoinGuide hasAccount />
+            <h1 className="mb-3 text-lg font-semibold text-primary">参加する会社がまだありません</h1>
+            <StaffJoinGuide />
           </div>
           <CompanyApplicationForm />
         </>
