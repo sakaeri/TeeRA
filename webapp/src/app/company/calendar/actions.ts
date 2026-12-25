@@ -13,6 +13,7 @@ import {
   findConflictingShifts,
   findPendingOffRequest,
   toConflictView,
+  WORK_STARTED_REPORT,
   type ConflictView,
   cancelShift,
   dismissShiftRequest,
@@ -338,6 +339,7 @@ export async function closeRecruitmentsAction(recruitmentIds: string[]) {
 // かを見せるための確認用。取り消せない分・キャンセル料がかかる分を返す。
 const DELETE_RECRUITMENT_ERROR_LABEL: Record<string, string> = {
   recruitment_in_past: "日付が過ぎた募集は削除できません。",
+  already_clocked_in: "もう出勤している人がいるので削除できません。残りの枠をやめる時は「締め切る」を使ってください。",
   report_submitted: "出勤の報告が出ているので削除できません。残りの枠をやめる時は「締め切る」を使ってください。",
   forbidden: "権限がありません。",
 };
@@ -460,6 +462,7 @@ const CANCEL_SHIFT_ERROR_LABEL: Record<string, string> = {
   forbidden: "権限がありません。",
   shift_not_active: "このシフトは既に解除されています。",
   shift_in_past: "日付が過ぎたシフトは解除できません。",
+  already_clocked_in: "もう出勤しているので解除できません。勤務終了のあと、業務報告を「内容を直す」で直してください。",
   report_submitted: "業務報告が出ているので解除できません。先に業務報告を「内容を直す」で勤務先キャンセルにしてください。",
   not_client_shift: "依頼主の現場のシフトではありません。",
 };
@@ -839,8 +842,8 @@ export async function acknowledgeOffRequestAction(
       staffUserId: request.staffUserId,
       status: { in: ["CONFIRMED", "ON_HOLD"] },
       date: { in: request.dates, gte: new Date(`${todayJst()}T00:00:00.000Z`) },
-      // 出勤の報告が出ている日は、そのまま出勤として扱う
-      NOT: { workReport: { is: { outcome: "WORKED", submittedAt: { not: null } } } },
+      // もう出勤している・出勤の報告が出ている日は、そのまま出勤として扱う
+      NOT: { workReport: { is: WORK_STARTED_REPORT } },
     },
     include: { companyRelationship: { include: { clientCompany: true } } },
     orderBy: { date: "asc" },

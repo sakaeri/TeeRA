@@ -56,9 +56,60 @@ function currentRateLabel(versions: Parameters<typeof resolveRateVersion>[0]) {
   return `${unit}${current.amount.toLocaleString()}円`;
 }
 
+type StaffRateRow = { followsBaseWage: boolean; versions: Parameters<typeof resolveRateVersion>[0] };
+function staffRateLabel(rate: StaffRateRow | undefined) {
+  if (!rate || rate.followsBaseWage) return "基本給";
+  return currentRateLabel(rate.versions) ?? "基本給";
+}
+
+// 同じスタッフの2つの単価をまとめた時に残る方（mergeStaffRateInto と同じ決め方）
+function survivingStaffRate<T extends StaffRateRow>(from: T | undefined, to: T | undefined) {
+  if (!from || !to) return from ?? to;
+  return hasPricedVersion(from.versions) && !hasPricedVersion(to.versions) ? from : to;
+}
+
+// まとめると給料の単価が変わるスタッフ
+async function staffRateChangesOnMerge(companyId: string, companyRelationshipId: string, from: string, to: string) {
+  const worked = (name: string) =>
+    prisma.shift.findMany({
+      where: {
+        companyId,
+        companyRelationshipId,
+        status: { notIn: ["SUPERSEDED", "CANCELLED"] },
+        OR: [{ taskName: name, workReport: { is: null } }, { taskName: name, workReport: { taskName: null } }, { workReport: { taskName: name } }],
+      },
+      select: { staffUserId: true },
+      distinct: ["staffUserId"],
+    });
+  const [rates, fromShifts, toShifts] = await Promise.all([
+    prisma.staffTaskRate.findMany({
+      where: { companyId, companyRelationshipId, taskName: { in: [from, to] } },
+      include: { versions: true, staff: { select: { name: true } } },
+      orderBy: { createdAt: "asc" },
+    }),
+    worked(from),
+    worked(to),
+  ]);
+  const workedAs = { [from]: new Set(fromShifts.map((s) => s.staffUserId)), [to]: new Set(toShifts.map((s) => s.staffUserId)) };
+  const changes: { staffName: string; taskName: string; before: string; after: string }[] = [];
+  for (const staffUserId of new Set(rates.map((r) => r.staffUserId))) {
+    const own = rates.filter((r) => r.staffUserId === staffUserId);
+    const rateOf = (name: string) => own.find((r) => r.taskName === name);
+    const after = staffRateLabel(survivingStaffRate(rateOf(from), rateOf(to)));
+    for (const name of [from, to]) {
+      const rate = rateOf(name);
+      const before = staffRateLabel(rate);
+      // その名前で働いたことも単価もなければ、変わるものがない
+      if (before === after || !(workedAs[name].has(staffUserId) || (rate && hasPricedVersion(rate.versions)))) continue;
+      changes.push({ staffName: own[0].staff.name, taskName: name, before, after });
+    }
+  }
+  return changes;
+}
+
 // まとめる前の確認：何件変わるか・単価が違わないか
 export async function taskNameMergePreview(companyId: string, companyRelationshipId: string, from: string, to: string) {
-  const [shiftCount, reportCount, fromRate, toRate] = await Promise.all([
+  const [shiftCount, reportCount, fromRate, toRate, staffRateChanges] = await Promise.all([
     prisma.shift.count({ where: { companyId, companyRelationshipId, taskName: from } }),
     prisma.workReport.count({ where: { shift: { companyId, companyRelationshipId }, taskName: from } }),
     prisma.companyPlacementRate.findUnique({
@@ -69,6 +120,7 @@ export async function taskNameMergePreview(companyId: string, companyRelationshi
       where: { companyId_companyRelationshipId_taskName: { companyId, companyRelationshipId, taskName: to } },
       include: { versions: true },
     }),
+    staffRateChangesOnMerge(companyId, companyRelationshipId, from, to),
   ]);
   const fromRateLabel = fromRate ? currentRateLabel(fromRate.versions) : null;
   const toRateLabel = toRate ? currentRateLabel(toRate.versions) : null;
@@ -79,6 +131,7 @@ export async function taskNameMergePreview(companyId: string, companyRelationshi
     toRateLabel,
     // 両方に単価があって違う時は、残す方の単価になることを知らせる
     rateDiffers: Boolean(fromRateLabel && toRateLabel && fromRateLabel !== toRateLabel),
+    staffRateChanges,
   };
 }
 
@@ -196,8 +249,16 @@ export async function listStaffRateNameMismatches(companyId: string, companyRela
       from: r.taskName,
       to: suggestClientTaskName(r.taskName, clientNames),
       priced: hasPricedVersion(r.versions),
+      rate: r,
     }))
-    .filter((m): m is typeof m & { to: string } => m.to !== null);
+    .filter((m): m is typeof m & { to: string } => m.to !== null)
+    .map(({ rate, ...m }) => {
+      // そろえる先にも単価があって金額が違う時は、そちらの単価になる
+      const target = staffRates.find((x) => x.staffUserId === rate.staffUserId && x.taskName === m.to);
+      const before = staffRateLabel(rate);
+      const after = staffRateLabel(survivingStaffRate(rate, target));
+      return { ...m, change: m.priced && before !== after ? { before, after } : null };
+    });
 }
 
 // 取引先の業務内容のうち、似た名前（同じ仲間）が1つだけならそれ

@@ -208,6 +208,18 @@ export function TaskNameMergeModal({
                     単価が違います（{from}：{preview.fromRateLabel}／{to}：{preview.toRateLabel}）。まとめると「{to}」の単価になります。
                   </p>
                 ) : null}
+                {preview.staffRateChanges.length > 0 ? (
+                  <div className="mt-2 text-amber-800" data-testid="merge-staff-rate-changes">
+                    <p className="font-semibold">給料の単価が変わるスタッフ</p>
+                    <ul className="mt-0.5 max-h-40 overflow-y-auto">
+                      {preview.staffRateChanges.map((c, i) => (
+                        <li key={i}>
+                          {c.staffName}（{c.taskName}）：{c.before} → {c.after}
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                ) : null}
               </div>
             ) : null}
             {ready && allowances.length > 0 ? (
@@ -284,6 +296,20 @@ export function StaffRateAlignNotice({ relationshipId, onAligned }: { relationsh
             </li>
           ))}
         </ul>
+      ) : null}
+      {items.some((i) => i.change) ? (
+        <div className="mt-1 font-semibold" data-testid="align-rate-changes">
+          <p>そろえると、給料の単価が変わります</p>
+          <ul>
+            {items.map((i) =>
+              i.change ? (
+                <li key={i.staffTaskRateId}>
+                  {i.staffName}：{i.change.before} → {i.change.after}
+                </li>
+              ) : null,
+            )}
+          </ul>
+        </div>
       ) : null}
       <button
         type="button"

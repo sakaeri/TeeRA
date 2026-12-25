@@ -2465,6 +2465,7 @@ function StaffTaskRatesTab({
                       >
                         →「{r.alignTo}」にそろえる
                       </button>
+                      <AlignRateChange from={r} to={g.rates.find((x) => x.taskName === r.alignTo)} />
                     </div>
                   ) : r.companyRelationshipId && r.clientTaskNames && !r.clientTaskNames.includes(r.taskName) ? (
                     // 似た名前が無くても、取引先の業務内容から選んでそろえられるようにする（例：セルフポーター作業→作業）
@@ -2498,6 +2499,7 @@ function StaffTaskRatesTab({
                           >
                             にそろえる
                           </button>
+                          <AlignRateChange from={r} to={g.rates.find((x) => x.taskName === alignChoice[r.id])} />
                         </span>
                       ) : null}
                     </div>
@@ -3335,4 +3337,10 @@ function SendNoticeModal({
       </div>
     </div>
   );
+}
+
+// そろえる先にも単価があって金額が違う時、そちらの単価になることを知らせる
+function AlignRateChange({ from, to }: { from: { currentLabel: string }; to?: { currentLabel: string; currentWageType?: string | null } }) {
+  if (!to || !to.currentWageType || to.currentLabel === from.currentLabel) return null;
+  return <span className="font-semibold">給料の単価が {to.currentLabel} になります</span>;
 }

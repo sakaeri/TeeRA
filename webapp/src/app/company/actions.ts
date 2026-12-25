@@ -957,7 +957,7 @@ export async function getWorkReportDetailAction(shiftId: string) {
   // 未承認ならこの画面から承認・修正できるようにする（時間・勤務先を直すときの勤務先の選択肢も渡す）
   const ownShift = detail.shiftCompanyId === membership.companyId;
   const workplaceOptions =
-    detail.approvalStatus === "PENDING" && ownShift
+    ownShift && (detail.approvalStatus === "PENDING" || (detail.staffIsProxy && detail.approvalStatus !== "APPROVED"))
       ? (await listClients(membership.companyId)).map((c) => ({ id: c.id, name: c.clientCompany?.name ?? c.proxyName ?? "(名称未設定)" }))
       : [];
   // 勤務に付けた手当と、付ける手当の候補（自社のシフトだけ）

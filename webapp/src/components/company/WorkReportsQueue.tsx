@@ -11,6 +11,7 @@ import type { ClockSource } from "@/lib/clockSource";
 type Row = {
   id: string;
   staffName: string;
+  staffIsProxy: boolean;
   outcome: string;
   date: string;
   computedHours: string;
@@ -127,18 +128,20 @@ export function WorkReportsQueue({
                   >
                     承認する
                   </button>
-                  <div className="grid grid-cols-2 gap-2">
-                    <button
-                      type="button"
-                      disabled={pending}
-                      onClick={() => {
-                        setRejectingId(r.id);
-                        setRejectionReason("");
-                      }}
-                      className="rounded-lg border border-border px-2 py-1.5 text-xs text-foreground/70 disabled:opacity-60"
-                    >
-                      スタッフに直してもらう
-                    </button>
+                  <div className={`grid gap-2 ${r.staffIsProxy ? "" : "grid-cols-2"}`}>
+                    {r.staffIsProxy ? null : (
+                      <button
+                        type="button"
+                        disabled={pending}
+                        onClick={() => {
+                          setRejectingId(r.id);
+                          setRejectionReason("");
+                        }}
+                        className="rounded-lg border border-border px-2 py-1.5 text-xs text-foreground/70 disabled:opacity-60"
+                      >
+                        スタッフに直してもらう
+                      </button>
+                    )}
                     <button
                       type="button"
                       disabled={pending}
@@ -172,6 +175,7 @@ export function WorkReportsQueue({
               initialClockOut={correctingReport.clockOutTime}
               initialBreakMinutes={correctingReport.breakMinutes}
               initialTaskName={correctingReport.taskName}
+              staffIsProxy={correctingReport.staffIsProxy}
               onDone={() => setCorrectingId(null)}
               workplaceOptions={workplaceOptions}
               currentRelationshipId={correctingReport.companyRelationshipId ?? null}

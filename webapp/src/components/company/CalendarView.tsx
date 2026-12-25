@@ -2726,12 +2726,13 @@ function MultiAssignModal({
   );
 }
 
-type ShiftConflict = { id: string; startTime: string | null; endTime: string | null; replaced: boolean; otherDate?: string };
+type ShiftConflict = { id: string; startTime: string | null; endTime: string | null; replaced: boolean; worked?: boolean; otherDate?: string };
 
 // 確認して続けても他社のシフトは消えないので、消えるものと見分けられるようにする
 function conflictLabel(c: ShiftConflict) {
   const time = c.startTime ? timeRangeLabel(c.startTime, c.endTime) : "終日/未定";
   if (c.otherDate) return `${Number(c.otherDate.slice(5, 7))}/${Number(c.otherDate.slice(8, 10))} ${time}（そのまま残ります）`;
+  if (c.worked) return `${time}（出勤済みのため、そのまま残ります）`;
   return c.replaced ? time : `${time}（他社のシフトのため、そのまま残ります）`;
 }
 

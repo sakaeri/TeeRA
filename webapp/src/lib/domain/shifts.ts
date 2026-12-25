@@ -101,6 +101,17 @@ export async function releaseHeldShiftsOnReassign(client: Tx | typeof prisma, st
   await client.shift.updateMany({ where: { staffUserId, date, status: "ON_HOLD" }, data: { status: "CANCELLED" } });
 }
 
+// もう働いている（出勤を押した・出勤の報告が出ている）シフトの報告。解除や入れ替えをすると、本人が勤務を終えられなくなったり、
+// 消えたはずの勤務の給料が残ったりするので、触らない。
+export const WORK_STARTED_REPORT = {
+  outcome: "WORKED",
+  OR: [{ submittedAt: { not: null } }, { clockIn: { not: null } }],
+} satisfies Prisma.WorkReportWhereInput;
+
+function workStarted(report: { outcome: string; submittedAt: Date | null; clockIn: Date | null } | null | undefined) {
+  return Boolean(report && report.outcome === "WORKED" && (report.submittedAt || report.clockIn));
+}
+
 export type ConflictView = {
   id: string;
   startTime: string | null;
@@ -109,32 +120,37 @@ export type ConflictView = {
   otherDate?: string;
   // 確認して続けると、新しいシフトに入れ替わって消えるか（他社のシフトは消えずに残る）
   replaced: boolean;
+  // もう出勤している（報告が出ている）ので、入れ替えずに残る（自社のシフトだけ）
+  worked?: boolean;
 };
 
 // 重なったシフトのうち、画面に渡してよい項目だけにする。掛け持ちの人では他社の
 // シフトも含まれるため、備考・業務内容などの中身は渡さない。
 export function toConflictView(
-  shift: { id: string; companyId: string; companyRelationshipId: string | null; startTime: string | null; endTime: string | null; date: Date },
+  shift: { id: string; companyId: string; companyRelationshipId: string | null; startTime: string | null; endTime: string | null; date: Date;
+    workReport?: { outcome: string; submittedAt: Date | null; clockIn: Date | null } | null;
+  },
   scope: { companyId: string; companyRelationshipId?: string },
   // これから作るシフトの日
   date: Date,
 ): ConflictView {
   const sameDay = shift.date.getTime() === date.getTime();
+  const inScope =
+    shift.companyId === scope.companyId && (!scope.companyRelationshipId || shift.companyRelationshipId === scope.companyRelationshipId);
+  const worked = inScope && workStarted(shift.workReport);
   return {
     id: shift.id,
     startTime: shift.startTime,
     endTime: shift.endTime,
     ...(sameDay ? {} : { otherDate: shift.date.toISOString().slice(0, 10) }),
     // 隣の日のシフトは入れ替えずに残す
-    replaced:
-      sameDay &&
-      shift.companyId === scope.companyId &&
-      (!scope.companyRelationshipId || shift.companyRelationshipId === scope.companyRelationshipId),
+    replaced: sameDay && inScope && !worked,
+    ...(worked ? { worked: true } : {}),
   };
 }
 
 // 重なりを確認して続けた時、新しいシフトに入れ替わる分を取り消す。渡されたIDのうち、
-// 同じ会社・同じスタッフ・同じ日の確定シフトだけが対象（他社のシフトには触れない）。
+// 同じ会社・同じスタッフ・同じ日の確定シフトだけが対象（他社のシフトと、もう出勤しているシフトには触れない）。
 export async function supersedeOverriddenShifts(
   tx: Tx,
   params: {
@@ -156,6 +172,7 @@ export async function supersedeOverriddenShifts(
       staffUserId: params.staffUserId,
       date: params.date,
       status: "CONFIRMED",
+      NOT: { workReport: { is: WORK_STARTED_REPORT } },
     },
     select: { id: true },
   });
@@ -188,6 +205,7 @@ export async function findConflictingShifts(
       status: "CONFIRMED",
       id: params.excludeShiftId ? { not: params.excludeShiftId } : undefined,
     },
+    include: { workReport: { select: { outcome: true, submittedAt: true, clockIn: true } } },
   });
 
   // 警告であって強制ブロックではない（管理者は確認のうえ続行できる）ため、
@@ -719,10 +737,12 @@ export async function cancelShift(params: {
 
     // 出勤の報告が出ているシフトを解除すると、給料とキャンセルの両方に残ってしまう
     const worked = await tx.workReport.findFirst({
-      where: { shiftId: shift.id, outcome: "WORKED", submittedAt: { not: null } },
-      select: { id: true },
+      where: { shiftId: shift.id, ...WORK_STARTED_REPORT },
+      select: { submittedAt: true },
     });
-    if (worked) throw new Error("report_submitted");
+    if (worked?.submittedAt) throw new Error("report_submitted");
+    // 勤務中に解除すると、本人が「勤務終了」を押せず報告もできなくなる
+    if (worked && shift.status === "CONFIRMED") throw new Error("already_clocked_in");
 
     // 調整中のシフト — 依頼主の取り消し時点で枠の解放やキャンセル料の記録は済んで
     // いる。依頼主都合ならキャンセル料を直して休みにする（holdなら調整中のまま）。

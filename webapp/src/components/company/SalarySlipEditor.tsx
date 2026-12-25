@@ -2,6 +2,7 @@
 
 import { MonthCancellations, type MonthCancellation } from "@/components/company/MonthCancellations";
 
+import { WorkReportDetailModal } from "@/components/company/WorkReportDetailModal";
 import { RateFixList } from "@/components/company/RateFixList";
 import { ContractNotice } from "@/components/company/SalaryContractNotice";
 import type { SalaryContractNotice } from "@/lib/domain/payroll";
@@ -110,6 +111,7 @@ export function SalarySlipEditor({
     // 業務委託の契約の仮スタッフ（確認を依頼せず、会社が支払明細を発行する）
     proxyContractor?: boolean;
     // 前の月までに明細に入っていない承認済みの勤務（入れる／❌）
+    unapprovedWork?: UnapprovedWork[];
     missedShifts?: { shiftId: string; date: string; description: string; amount: number; leftover: boolean }[];
     // ✕で外した手当・残業・月給・勤務から入る控除
     excludedLines?: { key: string; label: string; kind: "line" | "deduction" }[];
@@ -315,6 +317,7 @@ export function SalarySlipEditor({
         </p>
       ) : null}
       {slip.contractNotice ? <ContractNotice notice={slip.contractNotice} staffName={staffName} staffUserId={staffUserId} /> : null}
+      {isEditable && slip.unapprovedWork && slip.unapprovedWork.length > 0 ? <UnapprovedWorkNotice items={slip.unapprovedWork} /> : null}
       {slip.unresolved.length > 0 ? <UnresolvedWarning salarySlipId={slip.id} staffUserId={staffUserId} unresolved={slip.unresolved} /> : null}
       {isEditable && slip.missedShifts && slip.missedShifts.some((m) => m.leftover) ? (
         <MissedEarlierShifts salarySlipId={slip.id} items={slip.missedShifts.filter((m) => m.leftover)} leftover />
@@ -1372,6 +1375,36 @@ function ExcludedLines({ salarySlipId, items }: { salarySlipId: string; items: {
         </ul>
       ) : null}
     </div>
+  );
+}
+
+type UnapprovedWork = { shiftId: string; date: string; workplaceName: string; statusLabel: string; canApprove: boolean };
+
+// この期間の未承認の勤務（承認するまで明細に入らない）。ここから開いて承認できる
+function UnapprovedWorkNotice({ items }: { items: UnapprovedWork[] }) {
+  const [openShiftId, setOpenShiftId] = useState<string | null>(null);
+  return (
+    <section className="rounded-2xl bg-amber-50 px-4 py-3 text-sm text-amber-900" data-testid="unapproved-work">
+      <p className="font-semibold">まだ承認されていない勤務が{items.length}件あります</p>
+      <ul className="mt-1 flex flex-col divide-y divide-amber-200">
+        {items.map((w) => (
+          <li key={w.shiftId} className="flex items-center gap-2 py-1.5">
+            <span className="min-w-0 flex-1">
+              {Number(w.date.slice(5, 7))}/{Number(w.date.slice(8, 10))}　{w.workplaceName}
+              <span className="ml-2 text-xs">{w.statusLabel}</span>
+            </span>
+            <button
+              type="button"
+              onClick={() => setOpenShiftId(w.shiftId)}
+              className={`shrink-0 rounded-md px-2.5 py-1 text-xs font-semibold ${w.canApprove ? "bg-primary text-primary-foreground" : "border border-amber-400 bg-white"}`}
+            >
+              {w.canApprove ? "確認する" : "見る"}
+            </button>
+          </li>
+        ))}
+      </ul>
+      {openShiftId ? <WorkReportDetailModal shiftId={openShiftId} onClose={() => setOpenShiftId(null)} /> : null}
+    </section>
   );
 }
 

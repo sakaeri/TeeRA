@@ -344,6 +344,7 @@ export function computePendingReportEntries(data: DashboardData, companyId?: str
     monthlyKey: isMonthlyApproval(r.shift.companyRelationship)
       ? `${r.shift.companyRelationshipId}:${approvalPeriodMonth(r.shift.companyRelationship, r.shift.date.toISOString().slice(0, 10))}`
       : null,
+    staffIsProxy: r.staff.isProxy,
     staffName: r.staff.name,
     teamName: r.shift.team?.name ?? null,
     date: r.shift.date.toISOString().slice(0, 10),

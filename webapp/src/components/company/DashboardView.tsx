@@ -127,6 +127,7 @@ type PendingReportEntry = {
   teamKey: string;
   monthlyKey: string | null;
   staffName: string;
+  staffIsProxy: boolean;
   teamName: string | null;
   date: string;
   startTime: string | null;
@@ -1475,6 +1476,7 @@ function WorkReportDetailModal({
               initialClockOut={entry.clockOut}
               initialBreakMinutes={entry.breakMinutes}
               initialTaskName={entry.taskName}
+              staffIsProxy={entry.staffIsProxy}
               onDone={onClose}
               workplaceOptions={workplaceOptions}
               currentRelationshipId={entry.companyRelationshipId}
@@ -1547,7 +1549,7 @@ function WorkReportDetailModal({
             >
               承認する
             </button>
-            <div className="grid grid-cols-2 gap-2">
+            <div className={`grid gap-2 ${entry.staffIsProxy ? "" : "grid-cols-2"}`}>
                 <button
                   type="button"
                   disabled={pending}
@@ -1556,14 +1558,16 @@ function WorkReportDetailModal({
                 >
                   内容を直す
                 </button>
-              <button
-                type="button"
-                disabled={pending}
-                onClick={() => setMode("reject")}
-                className="rounded-lg border border-border px-2 py-2.5 text-xs font-semibold text-foreground/70 disabled:opacity-60"
-              >
-                スタッフに直してもらう
-              </button>
+              {entry.staffIsProxy ? null : (
+                <button
+                  type="button"
+                  disabled={pending}
+                  onClick={() => setMode("reject")}
+                  className="rounded-lg border border-border px-2 py-2.5 text-xs font-semibold text-foreground/70 disabled:opacity-60"
+                >
+                  スタッフに直してもらう
+                </button>
+              )}
             </div>
           </div>
         )}

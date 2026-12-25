@@ -457,11 +457,47 @@ export async function submitWorkReport(params: {
 // 出勤を打刻した時点でWorkReport行が既定値PENDINGで作られるため、
 // submittedAtで「実際に提出されたもの」だけに絞る（打刻しただけの行が
 // 未承認の業務報告として本部に並び、承認できてしまうのを防ぐ）。
+// その期間の、まだ承認されていない出勤の報告（給料明細に入っていないことを知らせるため）
+export async function listUnapprovedWork(params: { companyId: string; staffUserId: string; start: Date; end: Date }) {
+  const reports = await prisma.workReport.findMany({
+    where: {
+      staffUserId: params.staffUserId,
+      outcome: "WORKED",
+      submittedAt: { not: null },
+      approvalStatus: { not: "APPROVED" },
+      shift: { companyId: params.companyId, date: { gte: params.start, lt: params.end }, status: { notIn: ["SUPERSEDED", "CANCELLED"] } },
+    },
+    include: {
+      staff: { select: { isProxy: true } },
+      shift: { include: { companyRelationship: { include: { clientCompany: { select: { name: true } } } } } },
+    },
+    orderBy: { shift: { date: "asc" } },
+  });
+  return reports.map((r) => {
+    const rel = r.shift.source === "INHOUSE" ? null : r.shift.companyRelationship;
+    const byClient = Boolean(rel?.clientCompanyId);
+    return {
+      shiftId: r.shiftId,
+      date: r.shift.date.toISOString().slice(0, 10),
+      workplaceName: rel ? (rel.clientCompany?.name ?? rel.proxyName ?? "依頼主") : "社内",
+      statusLabel:
+        r.approvalStatus === "PENDING" || r.staff.isProxy
+          ? byClient
+            ? "依頼主の承認待ち"
+            : "未承認"
+          : r.approvalStatus === "NEEDS_CONFIRMATION"
+            ? "スタッフの確認待ち"
+            : "スタッフが修正中",
+      // 自社が承認する分は「確認する」、それ以外は「見る」
+      canApprove: !byClient && (r.approvalStatus === "PENDING" || r.staff.isProxy),
+    };
+  });
+}
+
 export async function listPendingReportsForCompany(companyId: string) {
   return prisma.workReport.findMany({
     where: {
-      approvalStatus: "PENDING",
-      submittedAt: { not: null },
+      ...COMPANY_ACTIONABLE,
       shift: {
         OR: [
           { source: "INHOUSE", companyId },
@@ -625,12 +661,22 @@ async function recordStaffReportedClientCancellation(
   });
 }
 
+// 会社だけで決められる報告：未承認のもの。仮スタッフはログインできず、確認も出し直しもできないので、
+// 確認待ち・差し戻しになっていても会社が承認・修正できる
+const COMPANY_ACTIONABLE = {
+  submittedAt: { not: null },
+  OR: [
+    { approvalStatus: "PENDING" },
+    { approvalStatus: { in: ["NEEDS_CONFIRMATION", "REJECTED"] }, staff: { isProxy: true } },
+  ],
+} satisfies Prisma.WorkReportWhereInput;
+
 export async function approveWorkReport(params: { workReportId: string; approverUserId?: string }) {
   return prisma.$transaction(async (tx) => {
     const report = await tx.workReport.findUniqueOrThrow({ where: { id: params.workReportId } });
 
     const result = await tx.workReport.updateMany({
-      where: { id: report.id, approvalStatus: "PENDING", submittedAt: { not: null } },
+      where: { id: report.id, ...COMPANY_ACTIONABLE },
       data: {
         approvalStatus: "APPROVED",
         approverUserId: params.approverUserId,
@@ -798,8 +844,11 @@ export async function correctAndReturnWorkReport(params: {
   // 実際に変えた項目（経緯に「勤務先を修正」などと正しく出すため）
   const before = await prisma.workReport.findUnique({
     where: { id: params.workReportId },
-    select: { clockIn: true, clockOut: true, breakMinutes: true, taskName: true, outcome: true, shift: { select: { taskName: true } } },
+    select: { clockIn: true, clockOut: true, breakMinutes: true, taskName: true, outcome: true, shiftId: true, shift: { select: { taskName: true } }, staff: { select: { isProxy: true } } },
   });
+  // 仮スタッフは確認できないので、直したらそのまま承認済みにする
+  const isProxy = Boolean(before?.staff.isProxy);
+  const approverBefore = isProxy ? await resolveApproverCompanyId(before!.shiftId) : null;
   const changed: string[] = [];
   const outcomeChanged = Boolean(before && params.outcome && params.outcome !== before.outcome);
   if (outcomeChanged) changed.push(params.outcome === "CANCELLED_BY_EMPLOYER" ? "勤務先キャンセル" : params.outcome === "ABSENT" ? "欠勤" : "出勤");
@@ -817,7 +866,7 @@ export async function correctAndReturnWorkReport(params: {
 
   // 承認・差し戻しと同じく、提出済みで未承認のものだけを修正できる。
   const result = await prisma.workReport.updateMany({
-    where: { id: params.workReportId, approvalStatus: "PENDING", submittedAt: { not: null } },
+    where: { id: params.workReportId, ...COMPANY_ACTIONABLE },
     data: {
       ...(params.outcome ? { outcome: params.outcome } : {}),
       // 欠勤・勤務先キャンセルにした時は、時刻は残さない（給料明細・請求書に勤務として入らないように）
@@ -825,7 +874,7 @@ export async function correctAndReturnWorkReport(params: {
       clockOut: nonWorked ? null : params.clockOut,
       breakMinutes: nonWorked ? 0 : params.breakMinutes,
       computedMinutes,
-      approvalStatus: "NEEDS_CONFIRMATION",
+      approvalStatus: isProxy ? "PENDING" : "NEEDS_CONFIRMATION",
       correctedByUserId: params.correctedByUserId,
       correctedAt: new Date(),
       workplaceChangedFrom: params.workplaceChange ? params.workplaceChange.fromName : null,
@@ -869,7 +918,9 @@ export async function correctAndReturnWorkReport(params: {
       workReportId: params.workReportId,
       author: "COMPANY",
       kind: "CORRECT",
-      body: lines.length > 0 ? `次のように直しました。確認してください。\n${lines.join("\n")}` : "内容を確認して直しました。確認してください。",
+      body: lines.length > 0
+          ? `次のように直しました。${isProxy ? "" : "確認してください。"}\n${lines.join("\n")}`
+          : `内容を確認して直しました。${isProxy ? "" : "確認してください。"}`,
       userId: params.correctedByUserId,
     });
   }
@@ -882,6 +933,11 @@ export async function correctAndReturnWorkReport(params: {
       },
     });
   }
+  if (!isProxy) return "WAITING_STAFF" as const;
+  // 勤務先を、依頼主が承認する現場に変えた時は、その依頼主の承認を待つ
+  if ((await resolveApproverCompanyId(before!.shiftId)) !== approverBefore) return "WAITING_CLIENT" as const;
+  await approveWorkReport({ workReportId: params.workReportId, approverUserId: params.correctedByUserId });
+  return "APPROVED" as const;
 }
 
 // スタッフが企業側の修正内容に「これで合っています」と確認する —
