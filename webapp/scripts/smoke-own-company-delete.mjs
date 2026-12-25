@@ -5,7 +5,7 @@ import { extractMagicLinkFromLog } from "./_lib/magicLinkAuth.mjs";
 import { fillPersonName } from "./_lib/personName.mjs";
 
 // スタッフとして招待された人が、自分でも会社を作ってしまった時：
-// ・会社を作る画面に「スタッフとして働く方」の案内が出る
+// ・会社の登録画面に「スタッフとして働く方は招待URLから」の案内が出る
 // ・招待URLから登録し直そうとして「既に登録されています」になると「ログインして参加する」が出て、招待に参加できる
 // ・まだ何も使っていない自分の会社は、設定＞基本情報の「この会社を削除」で消せ、スタッフの画面へ移る
 // ・使っている会社（スタッフがいる等）には削除が出ない
@@ -56,20 +56,13 @@ try {
 
   // 本人：招待URLではなく、普通の登録から入ってしまう
   await person.goto("http://localhost:3000/register");
-  log("登録画面に「スタッフは招待URLから」の案内が出る", (await person.getByTestId("register-staff-note").count()) === 1);
   await fillPersonName(person, "神出テスト");
+  log("会社の登録画面に「スタッフは招待URLから」の案内が出る", (await person.getByTestId("register-staff-note").count()) === 1);
   await person.fill("#email", personEmail);
   await person.click("button[type=submit]");
   await person.waitForTimeout(400);
   await person.goto(extractMagicLinkFromLog());
   await person.waitForURL("http://localhost:3000/register/company");
-  log("会社を作る画面に「スタッフとして働く方」の案内が出る", (await person.getByTestId("staff-guide").count()) === 1);
-  await person.getByRole("button", { name: "スタッフとして働く方はこちら" }).click();
-  log(
-    "「スタッフとして働く方はこちら」で会社を作る欄が隠れ、招待URLからの参加のしかたが出る",
-    (await person.getByTestId("staff-guide-open").count()) === 1 && (await person.locator("#name").count()) === 0,
-  );
-  await person.getByRole("button", { name: "← 会社として使う方はこちら" }).click();
   // 案内を読まずに会社を作ってしまう
   await person.fill("#name", `間違え会社${suffix}`);
   await person.click("button[type=submit]");

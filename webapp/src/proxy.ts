@@ -17,7 +17,11 @@ export default auth((req) => {
   }
 
   if (isAuthed && (pathname === "/login" || pathname === "/register")) {
-    return NextResponse.redirect(new URL("/home", req.nextUrl));
+    // ログインしたまま会社の登録用URLを開いた人は、会社を作る画面へ（もう会社に入っていれば、そこから /home へ移る）
+    const code = pathname === "/register" ? req.nextUrl.searchParams.get("code") : null;
+    return NextResponse.redirect(
+      new URL(code ? `/register/company?code=${encodeURIComponent(code)}` : "/home", req.nextUrl),
+    );
   }
 
   return NextResponse.next();

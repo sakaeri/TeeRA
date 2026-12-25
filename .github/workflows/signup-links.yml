@@ -1,0 +1,42 @@
+name: Signup links
+
+# 会社の登録用URL（営業代行などに渡すもの）を作る・一覧を見る・止める。手で動かす時だけ。
+# 結果（URL、URLごとの登録会社数）は、実行のログに出る。
+on:
+  workflow_dispatch:
+    inputs:
+      action:
+        description: "create＝作る / list＝一覧と登録会社数 / disable＝止める"
+        required: true
+        type: choice
+        options:
+          - list
+          - create
+          - disable
+      label:
+        description: "作る時だけ：どこに渡すURLか（例：営業代行A社）"
+        required: false
+      code:
+        description: "止める時だけ：止めるURL"
+        required: false
+
+permissions: {}
+
+jobs:
+  signup-links:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Call signup links endpoint
+        env:
+          ACTION: ${{ inputs.action }}
+          LABEL: ${{ inputs.label }}
+          CODE: ${{ inputs.code }}
+          CRON_SECRET: ${{ secrets.CRON_SECRET }}
+          APP_BASE_URL: ${{ secrets.APP_BASE_URL }}
+        run: |
+          curl -sS -f -X POST \
+            -H "Authorization: Bearer $CRON_SECRET" \
+            --data-urlencode "action=$ACTION" \
+            --data-urlencode "label=$LABEL" \
+            --data-urlencode "code=$CODE" \
+            "$APP_BASE_URL/api/cron/signup-links"

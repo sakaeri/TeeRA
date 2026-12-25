@@ -47,10 +47,14 @@ model User {
   // 登録時に同意した利用規約・プライバシーポリシーの版（src/lib/legal.ts の LEGAL_VERSION）と日時
   termsAcceptedVersion       String?
   termsAcceptedAt            DateTime?
+  // 登録した時の申込コード（会社を作ってよい人かどうか）。招待URLから登録した人には無い
+  signupCodeId               String?
   // — 家族宛て等、本人以外に送る場合もあるため name 自体は上書きしない。
   createdAt                  DateTime  @default(now())
   updatedAt                  DateTime  @updatedAt
 
+  signupCode         SignupCode?         @relation("SignupCodeRegistrants", fields: [signupCodeId], references: [id], onDelete: SetNull)
+  companyApplications SignupCode[]       @relation("SignupCodeApplicant")
   companyMemberships CompanyMembership[]
   teamMemberships    TeamMembership[]
 
@@ -116,8 +120,29 @@ enum PlanTier {
   ENTERPRISE // 大規模向け（PDF無制限）
 }
 
+// 会社を作るための申込コード。forUserId が無いものは営業代行などに渡すURL用（何社でも使える）、
+// あるものはトップページから会社名・電話番号を入れて申し込んだ本人だけが使えるもの
+model SignupCode {
+  id          String    @id @default(cuid())
+  code        String    @unique
+  label       String // どこに渡したURLか
+  forUserId   String?
+  companyName String?
+  phoneNumber String?
+  disabledAt  DateTime?
+  createdAt   DateTime  @default(now())
+
+  forUser     User?     @relation("SignupCodeApplicant", fields: [forUserId], references: [id], onDelete: Cascade)
+  registrants User[]    @relation("SignupCodeRegistrants")
+  companies   Company[]
+
+  @@index([forUserId])
+}
+
 model Company {
   id                        String    @id @default(cuid())
+  signupCodeId              String? // どの申込コードから登録された会社か
+  signupCode                SignupCode? @relation(fields: [signupCodeId], references: [id], onDelete: SetNull)
   name                      String
   managerNotes              ManagerNote[]
   address                   String?
@@ -198,6 +223,7 @@ model Company {
   expensePresets    ExpensePreset[]
   profitDeductions  ProfitDeduction[]
   staffFinanceTeams StaffFinanceTeam[]
+  @@index([signupCodeId])
 }
 
 model Team {

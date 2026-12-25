@@ -7,6 +7,7 @@ import { signIn, signOut } from "@/auth";
 import { prisma } from "@/lib/prisma";
 import {
   RegisterSchema,
+  CompanyApplicationSchema,
   CreateCompanySchema,
   ForgotPasswordSchema,
   ResetPasswordSchema,
@@ -14,12 +15,20 @@ import {
 } from "@/lib/validation/auth";
 import { verifySession, getActiveMembership, ACTIVE_COMPANY_COOKIE } from "@/lib/auth/session";
 import { redeemInvite, lookupInvite, redeemCompanyRelationshipInvite } from "@/lib/domain/invites";
+import {
+  createCompanyApplication,
+  findCompanySignupGrant,
+  findSharedSignupCode,
+  revokeCompanySignup,
+  setUserSignupCode,
+} from "@/lib/domain/signupCodes";
 import { deleteOwnCompany } from "@/lib/domain/companyDeletion";
 import {
   requestPasswordReset,
   resetPassword,
   registerPendingUser,
   sendRegistrationMagicLink,
+  sendCompanyApplicationMagicLink,
   sendLoginMagicLink,
   peekMagicLinkToken,
   needsPasswordStep,
@@ -43,12 +52,22 @@ export async function registerAction(
     name: joinPersonName({ familyName: formData.get("familyName"), givenName: formData.get("givenName") }),
     email: formData.get("email"),
   });
-  if (!parsed.success) {
-    return { errors: z_flatten(parsed) };
+  const inviteToken = formText(formData, "inviteToken");
+  const requestedCode = inviteToken ? undefined : formText(formData, "signupCode");
+  const sharedCode = await findSharedSignupCode(requestedCode);
+  if (requestedCode && !sharedCode) {
+    return { message: "この登録用URLは、今は使えません。URLを渡された方にお問い合わせください。" };
   }
-
-  const inviteTokenRaw = formData.get("inviteToken");
-  const inviteToken = typeof inviteTokenRaw === "string" && inviteTokenRaw.length > 0 ? inviteTokenRaw : undefined;
+  // 招待も登録用URLも無い人は、会社としての申し込み（会社名・電話番号が必須）
+  const application = inviteToken || sharedCode ? null : parseCompanyApplication(formData);
+  if (!parsed.success || application?.success === false) {
+    return {
+      errors: {
+        ...(parsed.success ? {} : z_flatten(parsed)),
+        ...(application?.success === false ? z_flatten(application) : {}),
+      },
+    };
+  }
 
   let user;
   try {
@@ -60,8 +79,36 @@ export async function registerAction(
     throw error;
   }
 
+  // 会社を作ってよい人かどうかは、最後に登録した時の入口で決まる（招待URLからなら作れない）
+  const ownCode = application ? await createCompanyApplication(user.id, application.data) : null;
+  await setUserSignupCode(user.id, (ownCode ?? sharedCode)?.id ?? null);
+
   await sendRegistrationMagicLink(user.id, inviteToken);
   return { message: "sent" };
+}
+
+// もうアカウントがあって、どこの会社にも入っていない人が、会社として申し込む
+export async function applyForCompanyAction(_state: FormState, formData: FormData): Promise<FormState> {
+  const { userId } = await verifySession();
+  if (await prisma.companyMembership.findFirst({ where: { userId } })) redirect("/home");
+  const parsed = parseCompanyApplication(formData);
+  if (!parsed.success) return { errors: z_flatten(parsed) };
+
+  const created = await createCompanyApplication(userId, parsed.data);
+  await sendCompanyApplicationMagicLink(userId, `/register/company?code=${created.code}`);
+  return { message: "sent" };
+}
+
+function parseCompanyApplication(formData: FormData) {
+  return CompanyApplicationSchema.safeParse({
+    companyName: formData.get("companyName"),
+    phoneNumber: formData.get("phoneNumber"),
+  });
+}
+
+function formText(formData: FormData, key: string) {
+  const value = formData.get(key);
+  return typeof value === "string" && value ? value : undefined;
 }
 
 // マジックリンク確認ページから呼ばれる（新規登録の確認・パスワードレス
@@ -302,12 +349,24 @@ export async function createCompanyAction(
     return { errors: z_flatten(parsed) };
   }
 
+  // 画面を通さずに送られても、申込コードか取引先からの招待が無ければ作らせない
+  const grant = await findCompanySignupGrant(userId, {
+    code: formText(formData, "signupCode"),
+    inviteToken: formText(formData, "invite"),
+  });
+  if (!grant) redirect("/register/company");
+
   // 通知用メールアドレスは作成者のメアドを初期値にしておく（空のままだと
   // アプリの存在に気づく前に通知が一切届かず離脱しやすいため）。あくまで
   // 初期値なので、不要なら設定画面から空に変更できる。
   const creator = await prisma.user.findUniqueOrThrow({ where: { id: userId } });
   const company = await prisma.company.create({
-    data: { name: parsed.data.name, notificationEmail: creator.email },
+    data: {
+      name: parsed.data.name,
+      notificationEmail: creator.email,
+      phoneNumber: grant.phoneNumber,
+      signupCodeId: grant.signupCodeId,
+    },
   });
   await prisma.companyMembership.create({
     data: { userId, companyId: company.id, role: "COMPANY_ADMIN" },
@@ -385,6 +444,7 @@ export async function deleteOwnCompanyAction() {
     }
     throw error;
   }
+  await revokeCompanySignup(userId);
   const store = await cookies();
   const rest = await prisma.companyMembership.findMany({ where: { userId }, select: { companyId: true, role: true } });
   if (rest.length > 0) {

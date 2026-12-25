@@ -3,14 +3,31 @@
 import { useActionState, useState } from "react";
 import Link from "next/link";
 import { registerAction, type FormState } from "@/app/actions/auth";
+import { CompanyApplicationFields } from "@/components/auth/CompanyApplicationFields";
 import { EMPTY_NAME, NameFields } from "@/components/NameFields";
 
-export function RegisterForm({ inviteToken }: { inviteToken?: string }) {
+export function RegisterForm({
+  inviteToken,
+  signupCode,
+  companyApplication = false,
+}: {
+  inviteToken?: string;
+  signupCode?: string;
+  // 招待も登録用URLも無い人の、会社としての申し込み（会社名・電話番号も入れてもらう）
+  companyApplication?: boolean;
+}) {
   const [state, action, pending] = useActionState<FormState, FormData>(
     registerAction,
     undefined,
   );
   const [name, setName] = useState(EMPTY_NAME);
+  const [email, setEmail] = useState("");
+  // もうアカウントがある人は、ログインした後にこの登録の続きへ戻す
+  const loginHref = inviteToken
+    ? `/login?from=/invite/${inviteToken}`
+    : signupCode
+      ? `/login?from=${encodeURIComponent(`/register/company?code=${signupCode}`)}`
+      : "/login";
 
   if (state?.message === "sent") {
     return (
@@ -33,8 +50,11 @@ export function RegisterForm({ inviteToken }: { inviteToken?: string }) {
       {inviteToken ? (
         <input type="hidden" name="inviteToken" value={inviteToken} />
       ) : null}
+      {signupCode ? <input type="hidden" name="signupCode" value={signupCode} /> : null}
+      {companyApplication ? <CompanyApplicationFields errors={state?.errors} /> : null}
 
       <div className="flex flex-col gap-1">
+        {companyApplication ? <p className="text-sm font-semibold">管理者になる方の氏名</p> : null}
         <NameFields value={name} onChange={setName} autoFill />
         <p className="text-xs text-muted">書類にも使うので、正式な氏名を入れてください。</p>
         {state?.errors?.name ? (
@@ -52,6 +72,8 @@ export function RegisterForm({ inviteToken }: { inviteToken?: string }) {
           type="email"
           required
           autoComplete="email"
+          value={email}
+          onChange={(e) => setEmail(e.target.value)}
           className="rounded-lg border border-border bg-white px-3.5 py-2.5 text-sm outline-none focus:border-primary"
         />
         <p className="text-xs text-muted">このメールアドレス宛に確認メールを送信します。</p>
@@ -67,7 +89,7 @@ export function RegisterForm({ inviteToken }: { inviteToken?: string }) {
                 : "このメールアドレスのアカウントはもうあります。ログインしてください。"}
             </p>
             <Link
-              href={inviteToken ? `/login?from=/invite/${inviteToken}` : "/login"}
+              href={loginHref}
               className="block rounded-lg bg-primary px-3 py-2 text-center text-sm font-semibold text-primary-foreground"
             >
               {inviteToken ? "ログインして参加する" : "ログインする"}
@@ -103,7 +125,7 @@ export function RegisterForm({ inviteToken }: { inviteToken?: string }) {
       <p className="mt-2 text-center text-sm text-muted">
         すでにアカウントをお持ちの方は{" "}
         <Link
-          href={inviteToken ? `/login?from=/invite/${inviteToken}` : "/login"}
+          href={loginHref}
           className="text-primary underline"
         >
           ログイン

@@ -39,11 +39,13 @@ try {
   const lpNav = page.getByRole("navigation", { name: "規約とポリシー" });
   log("LPの下に利用規約・プライバシーポリシー・特商法のリンクがある", (await lpNav.getByRole("link", { name: "利用規約" }).count()) === 1 && (await lpNav.getByRole("link", { name: "特定商取引法に基づく表記" }).count()) === 1);
 
-  await page.goto("http://localhost:3000/register");
+  await page.goto("http://localhost:3000/register?as=company");
   const terms = page.getByTestId("register-terms");
   log("登録画面に「押すと利用規約とプライバシーポリシーに同意」が出る", (await terms.textContent()).includes("同意したものとします"));
   log("登録画面から利用規約・プライバシーポリシーを開ける", (await terms.getByRole("link", { name: "利用規約" }).getAttribute("href")) === "/terms" && (await terms.getByRole("link", { name: "プライバシーポリシー" }).getAttribute("href")) === "/privacy");
   const email = `legal-${suffix}@example.com`;
+  await page.fill("#companyName", "規約確認株式会社");
+  await page.fill("#phoneNumber", "03-1234-5678");
   await fillPersonName(page, "規約確認");
   await page.fill("#email", email);
   await page.click("button[type=submit]");

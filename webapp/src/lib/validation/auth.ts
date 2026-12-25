@@ -6,6 +6,18 @@ export const RegisterSchema = z.object({
   email: z.email({ error: "有効なメールアドレスを入力してください。" }).trim(),
 });
 
+// 会社としての申し込み（トップページから）
+export const CompanyApplicationSchema = z.object({
+  companyName: z.string({ error: "会社名を入力してください。" }).trim().min(1, { error: "会社名を入力してください。" }).max(100, { error: "100文字以内で入力してください。" }),
+  // 全角の数字やいろいろな横棒も受け付けて、半角にそろえる
+  phoneNumber: z
+    .string({ error: "電話番号を入力してください。" })
+    .transform((v) => v.normalize("NFKC").replace(/[‐‑–—―−ーｰ]/g, "-").replace(/\s/g, ""))
+    .refine((v) => /^[0-9()-]+$/.test(v) && /^0\d{9,10}$/.test(v.replace(/\D/g, "")), {
+      error: "電話番号を正しく入力してください（例：03-1234-5678）。",
+    }),
+});
+
 export const CreateCompanySchema = z.object({
   name: z.string().trim().min(1, { error: "本部名を入力してください。" }),
 });
