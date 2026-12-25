@@ -32,3 +32,23 @@ export function resolveClockOut(clockIn: Date, hhmm: string, punched?: Date | nu
   const sameDay = at(jstDay(clockIn), hhmm);
   return hhmm < jstTime(clockIn) ? new Date(sameDay.getTime() + DAY_MS) : sameDay;
 }
+
+const LONG_WORK_MINUTES = 14 * 60;
+const OVER_PLAN_MINUTES = 60;
+
+// 長すぎる勤務（退勤の午前・午後の入れ間違いなど）を出す前に、本人に見せる確認の文。
+// 予定からして長い勤務（当直など）で、ほぼ予定どおりなら聞かない
+export function longWorkQuestion(clockIn: Date, clockOut: Date, planned?: { start: string | null; end: string | null }): string | null {
+  const minutes = Math.round((clockOut.getTime() - clockIn.getTime()) / 60000);
+  if (minutes < LONG_WORK_MINUTES) return null;
+  if (planned?.start && planned.end) {
+    const start = at(jstDay(clockIn), planned.start);
+    const plannedMinutes = (resolveClockOut(start, planned.end).getTime() - start.getTime()) / 60000;
+    if (minutes < plannedMinutes + OVER_PLAN_MINUTES) return null;
+  }
+  const days = Math.round((at(jstDay(clockOut), "00:00").getTime() - at(jstDay(clockIn), "00:00").getTime()) / DAY_MS);
+  const day = days === 0 ? "" : days === 1 ? "翌日の" : `${days}日後の`;
+  const hours = Math.floor(minutes / 60);
+  const rest = minutes % 60;
+  return `退勤が${day}${Number(jstTime(clockOut).slice(0, 2))}:${jstTime(clockOut).slice(3)}で、${hours}時間${rest ? `${rest}分` : ""}の勤務になります。`;
+}

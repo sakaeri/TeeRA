@@ -3,6 +3,7 @@
 export function ConfirmDialog({
   message,
   confirmLabel,
+  cancelLabel = "キャンセル",
   pending,
   danger = true,
   onConfirm,
@@ -10,6 +11,7 @@ export function ConfirmDialog({
 }: {
   message: string;
   confirmLabel: string;
+  cancelLabel?: string;
   pending: boolean;
   danger?: boolean;
   onConfirm: () => void;
@@ -25,7 +27,7 @@ export function ConfirmDialog({
             onClick={onCancel}
             className="flex-1 rounded-lg border border-border px-4 py-2 text-sm font-semibold"
           >
-            キャンセル
+            {cancelLabel}
           </button>
           <button
             type="button"
