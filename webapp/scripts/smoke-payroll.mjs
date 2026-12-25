@@ -193,8 +193,6 @@ try {
   log("有給休暇セクションに残日数の表示がある（編集欄ではない）", /残日数: \d+日/.test(await paidLeaveSection.textContent()));
   const paidLeaveDaysUsedInput = paidLeaveSection.locator("input[type=number]").first();
   await paidLeaveDaysUsedInput.fill("1");
-  // 有給を付与していない人なので「使える有給は0日です」の確認が出る。そのまま保存する
-  admin.once("dialog", (d) => d.accept());
   await paidLeaveSection.getByRole("button", { name: "保存" }).click();
   await admin.waitForTimeout(500);
   await admin.reload();
