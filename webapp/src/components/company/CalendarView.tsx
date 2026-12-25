@@ -2025,7 +2025,7 @@ function OrderEditModal({
         <Modal title="この募集を削除しますか？" onClose={() => setConfirmingDelete(false)}>
           <p className="mb-4 text-sm text-muted">
             {recruitment.filled > 0
-              ? `${recruitment.filled}名エントリーしています。削除するとエントリーもすべて取り消しになります。スタッフ（派遣会社のスタッフは派遣会社）に通知されます。`
+              ? `${recruitment.filled}名エントリーしています。削除するとエントリーもすべて取り消しになります。スタッフと派遣会社に通知されます。`
               : "この操作は元に戻せません。"}
           </p>
           {error ? <p className="mb-2 text-xs text-red-600">{error}</p> : null}
