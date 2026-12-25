@@ -119,6 +119,10 @@ try {
   log("アップロードで作成した契約は即座にACTIVEになる（同意待ちを経由しない）", status === "ACTIVE");
   log("アップロードした署名済み書面のURLが記録される", /^\/api\/files\/testfile\w+\.pdf$/.test(uploadedUrl));
   log("consentedAtも同時に記録される", hasConsentedAt === "true");
+  log(
+    "契約開始日が、有給の仮の入社日に入る",
+    psql(`select (m."hireDateProvisional" and m."hireDate"=c."contractStartDate" and m."nextPaidLeaveGrantDate" is not null)::text from "CompanyMembership" m join "StaffContract" c on c."staffUserId"=m."userId" where m."userId"='${proxyUserId}' and c.status='ACTIVE' limit 1;`) === "true",
+  );
 
   const templateRow = psql(
     `select t."workplaceType" is null and t."scheduleType" is null and t."contractPeriodType" is null and t."isUploadOnly" from "StaffContract" sc join "ContractTemplate" t on t.id=sc."templateId" where sc."staffUserId"='${proxyUserId}' order by sc."createdAt" desc limit 1;`,

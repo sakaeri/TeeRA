@@ -333,6 +333,8 @@ model CompanyMembership {
   // にする — 従来はSalarySlipごとの独立フィールドで、月が変わるとリセット
   // されていた。
   hireDate               DateTime? @db.Date
+  // 雇用契約書の開始日から仮に入れた入社日（会社が保存し直すと false になる）
+  hireDateProvisional    Boolean   @default(false)
   paidLeaveBalance       Int       @default(0)
   nextPaidLeaveGrantDate DateTime? @db.Date
 

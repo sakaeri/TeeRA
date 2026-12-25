@@ -451,6 +451,7 @@ export async function getStaffMonthDetail(params: {
     workedClientIds,
     paidLeave: {
       hireDate: paidLeave.hireDate?.toISOString().slice(0, 10) ?? null,
+      hireDateProvisional: paidLeave.hireDateProvisional,
       balance: paidLeave.balance,
       nextGrantDate: paidLeave.nextGrantDate?.toISOString().slice(0, 10) ?? null,
       // 次の付与日が30日以内（過ぎている時も）。スタッフ詳細の有給休暇の欄を開いておく

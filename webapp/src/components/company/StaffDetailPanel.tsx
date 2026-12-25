@@ -161,6 +161,7 @@ type StaffMonthDetail = {
   workedClientIds: string[];
   paidLeave: {
     hireDate: string | null;
+    hireDateProvisional?: boolean;
     balance: number;
     nextGrantDate: string | null;
     grantSoon?: boolean;
@@ -1109,7 +1110,7 @@ export function StaffDetailPanel({
                         <>
                   {data.paidLeave.hireDate && !editingHireDate ? (
                     <div className="mt-3 flex items-center gap-2 text-sm">
-                      <span className="text-xs text-muted">入社日</span>
+                      <span className="text-xs text-muted">{data.paidLeave.hireDateProvisional ? "入社日（仮）" : "入社日"}</span>
                       <span data-testid="hire-date-display">{data.paidLeave.hireDate}</span>
                       <button
                         type="button"
@@ -1157,6 +1158,12 @@ export function StaffDetailPanel({
                       ) : null}
                     </div>
                   )}
+
+                  {data.paidLeave.hireDateProvisional && !editingHireDate ? (
+                    <p className="mt-1 text-xs text-muted" data-testid="hire-date-provisional">
+                      契約書の開始日です。違う時は変更してください。前からの有給がある人は「残日数を訂正する」で入れられます。
+                    </p>
+                  ) : null}
 
                   <div className="mt-3 flex items-center justify-between gap-3">
                     <div className="min-w-0">

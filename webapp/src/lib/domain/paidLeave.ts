@@ -2,6 +2,7 @@ import "server-only";
 import { prisma } from "@/lib/prisma";
 import type { Prisma } from "@/generated/prisma/client";
 import { todayJst } from "@/lib/date";
+import { upcomingGrantFromHire } from "@/lib/domain/paidLeaveStatutory";
 
 type Tx = Prisma.TransactionClient;
 
@@ -22,7 +23,14 @@ export async function listDuePaidLeaveGrants(companyId: string) {
     include: { user: true },
     orderBy: { nextPaidLeaveGrantDate: "asc" },
   });
-  return memberships.map((m) => ({
+  // 仮の入社日の人は、雇用契約がもう終わっていれば知らせない（退職した人の付与予定が出続けないように）
+  const provisional = memberships.filter((m) => m.hireDateProvisional).map((m) => m.userId);
+  const employed = new Set(
+    provisional.length
+      ? (await signedEmploymentContracts(companyId, provisional)).filter((c) => c.live).map((c) => c.staffUserId)
+      : [],
+  );
+  return memberships.filter((m) => !m.hireDateProvisional || employed.has(m.userId)).map((m) => ({
     membershipId: m.id,
     staffUserId: m.userId,
     staffName: m.user.name,
@@ -38,7 +46,7 @@ export async function listDuePaidLeaveGrants(companyId: string) {
 export async function getPaidLeaveInfo(membershipId: string) {
   const membership = await prisma.companyMembership.findUniqueOrThrow({
     where: { id: membershipId },
-    select: { hireDate: true, paidLeaveBalance: true, nextPaidLeaveGrantDate: true },
+    select: { hireDate: true, hireDateProvisional: true, paidLeaveBalance: true, nextPaidLeaveGrantDate: true },
   });
   const events = await prisma.paidLeaveEvent.findMany({
     where: { membershipId },
@@ -47,6 +55,7 @@ export async function getPaidLeaveInfo(membershipId: string) {
   });
   return {
     hireDate: membership.hireDate,
+    hireDateProvisional: membership.hireDateProvisional,
     balance: membership.paidLeaveBalance,
     nextGrantDate: membership.nextPaidLeaveGrantDate,
     events,
@@ -60,13 +69,93 @@ export async function getPaidLeaveInfo(membershipId: string) {
 // ケースは手動（付与時の次回予定日欄）で個別に調整してもらう。
 export async function setHireDate(membershipId: string, hireDate: Date | null) {
   const hasGranted = await prisma.paidLeaveEvent.findFirst({ where: { membershipId, type: "GRANT" } });
-  const data: { hireDate: Date | null; nextPaidLeaveGrantDate?: Date } = { hireDate };
-  if (hireDate && !hasGranted) {
+  const before = await prisma.companyMembership.findUniqueOrThrow({
+    where: { id: membershipId },
+    select: { hireDate: true, hireDateProvisional: true },
+  });
+  const data: { hireDate: Date | null; hireDateProvisional: boolean; nextPaidLeaveGrantDate?: Date } = { hireDate, hireDateProvisional: false };
+  if (hireDate && before.hireDateProvisional) {
+    // 仮の入社日を直した・そのまま確定した：予定日は仮の時と同じく、これから来る付与日にする
+    if (!hasGranted && hireDate.getTime() !== before.hireDate?.getTime()) data.nextPaidLeaveGrantDate = nextGrantFrom(hireDate);
+  } else if (hireDate && !hasGranted) {
     const firstGrantDate = new Date(hireDate);
     firstGrantDate.setUTCMonth(firstGrantDate.getUTCMonth() + 6);
     data.nextPaidLeaveGrantDate = firstGrantDate;
   }
   return prisma.companyMembership.update({ where: { id: membershipId }, data });
+}
+
+const todayDate = () => new Date(`${todayJst()}T00:00:00.000Z`);
+const nextGrantFrom = (hire: Date) => upcomingGrantFromHire(hire, todayDate())?.date;
+
+// 署名済み（本人の同意か、署名済み書面のアップロード）の雇用契約。業務委託は有給の対象外なので入れない
+async function signedEmploymentContracts(companyId: string, staffUserIds: string[]) {
+  const today = todayDate();
+  const contracts = await prisma.staffContract.findMany({
+    where: {
+      staffUserId: { in: staffUserIds },
+      consentedAt: { not: null },
+      template: { companyId, employmentType: { not: "CONTRACTOR" } },
+    },
+    include: { template: { select: { contractStartDate: true, contractEndDate: true } } },
+  });
+  return contracts.map((c) => {
+    const end = c.contractEndDate ?? c.template.contractEndDate;
+    return {
+      staffUserId: c.staffUserId,
+      start: c.contractStartDate ?? c.template.contractStartDate,
+      end,
+      live: c.status === "ACTIVE" && (!end || end >= today),
+    };
+  });
+}
+
+// 入社日がまだ無い人に、雇用契約書の開始日を「仮の入社日」として入れる（契約書に署名した時・開始日を直した時に呼ぶ）。
+// 契約を更新している人は、続いている最初の契約の開始日（空きが1か月以内なら続いているとみなす）。
+// 会社が自分で保存した入社日は変えない。次回付与予定日は、これから来る付与日にする
+// （前からいる人の過ぎた付与日を、付与し忘れとして一度に知らせないため）。
+export async function syncProvisionalHireDate(companyId: string, staffUserId: string) {
+  const membership = await prisma.companyMembership.findUnique({
+    where: { userId_companyId: { userId: staffUserId, companyId } },
+    include: { paidLeaveEvents: { where: { type: { in: ["GRANT", "SKIP"] } }, take: 1 } },
+  });
+  if (!membership || membership.viaAgencyRelationshipId) return;
+  if (membership.hireDate && !membership.hireDateProvisional) return;
+
+  const contracts = await signedEmploymentContracts(companyId, [staffUserId]);
+  const earliest = (list: typeof contracts) => list.reduce<Date | null>((a, c) => (!a || c.start < a ? c.start : a), null);
+  let hire = earliest(contracts.filter((c) => c.live));
+  if (!hire) return;
+  for (;;) {
+    const from: Date = hire;
+    const prev = earliest(contracts.filter((c) => c.start < from && (!c.end || c.end.getTime() >= from.getTime() - 31 * 86400_000)));
+    if (!prev) break;
+    hire = prev;
+  }
+  if (membership.hireDate?.getTime() === hire.getTime()) return;
+  const setNext = membership.paidLeaveEvents.length === 0 && (!membership.nextPaidLeaveGrantDate || membership.hireDateProvisional);
+  await prisma.companyMembership.update({
+    where: { id: membership.id },
+    data: { hireDate: hire, hireDateProvisional: true, ...(setNext ? { nextPaidLeaveGrantDate: nextGrantFrom(hire) } : {}) },
+  });
+}
+
+// 入社日が空のまま、署名済みの雇用契約がある人にまとめて入れる（毎朝の処理のついで。この仕組みができる前の契約の分）
+export async function fillMissingHireDates() {
+  const [missing, contracts] = await Promise.all([
+    prisma.companyMembership.findMany({
+      where: { hireDate: null, viaAgencyRelationshipId: null },
+      select: { userId: true, companyId: true },
+    }),
+    prisma.staffContract.findMany({
+      where: { status: "ACTIVE", consentedAt: { not: null }, template: { employmentType: { not: "CONTRACTOR" } } },
+      select: { staffUserId: true, template: { select: { companyId: true } } },
+    }),
+  ]);
+  const signed = new Set(contracts.map((c) => `${c.template.companyId}:${c.staffUserId}`));
+  for (const m of missing) {
+    if (signed.has(`${m.companyId}:${m.userId}`)) await syncProvisionalHireDate(m.companyId, m.userId);
+  }
 }
 
 // 付与: 残日数を増やし、次回付与予定日を更新する。日数・次回予定日とも
@@ -181,4 +270,11 @@ export async function recordPaidLeaveUsageDelta(
       createdByUserId: params.createdByUserId,
     },
   });
+}
+
+// 給料明細のPDFに有給の行を出すか。仮の入社日を入れただけで、まだ有給が無い人には出さない
+export function isPaidLeaveConfigured(
+  m: { nextPaidLeaveGrantDate: Date | null; hireDateProvisional: boolean; paidLeaveBalance: number } | null,
+) {
+  return Boolean(m?.nextPaidLeaveGrantDate) && (!m!.hireDateProvisional || m!.paidLeaveBalance > 0);
 }

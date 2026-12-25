@@ -8,7 +8,7 @@ import { prisma } from "@/lib/prisma";
 import { postLedgerEntry } from "@/lib/domain/wallet";
 import { resolveRateVersion, resolveContractWageVersion, pickStaffTaskRate, isRateEndedAt, firstPricedEffectiveFrom } from "@/lib/domain/contracts";
 import { isWeekendOrHoliday } from "@/lib/holidays";
-import { recordPaidLeaveUsageDelta } from "@/lib/domain/paidLeave";
+import { isPaidLeaveConfigured, recordPaidLeaveUsageDelta, syncProvisionalHireDate } from "@/lib/domain/paidLeave";
 import { hasRemainingPdfQuota } from "@/lib/domain/plans";
 import type { EmploymentType } from "@/generated/prisma/enums";
 import type { Prisma } from "@/generated/prisma/client";
@@ -771,6 +771,7 @@ export async function moveContractStartEarlier(contractId: string, newStart: Dat
       await tx.staffContractWageVersion.update({ where: { id: firstWage.id }, data: { effectiveFrom: newStart } });
     }
   });
+  await syncProvisionalHireDate(contract.template.companyId, contract.staffUserId);
   return contract;
 }
 
@@ -1375,9 +1376,9 @@ export async function issueSalarySlip(params: { salarySlipId: string; issuedByUs
   // 使う — 発行時点の状態をスナップショットに固定する。
   const membership = await prisma.companyMembership.findFirst({
     where: { companyId: slip.companyId, userId: slip.staffUserId },
-    select: { nextPaidLeaveGrantDate: true, bankName: true, branchName: true, accountType: true, accountNumber: true, accountHolderName: true },
+    select: { nextPaidLeaveGrantDate: true, hireDateProvisional: true, paidLeaveBalance: true, bankName: true, branchName: true, accountType: true, accountNumber: true, accountHolderName: true },
   });
-  const paidLeaveConfigured = membership?.nextPaidLeaveGrantDate != null;
+  const paidLeaveConfigured = isPaidLeaveConfigured(membership);
   const period = await salarySlipRange(slip);
 
   return prisma.$transaction(async (tx) => {
