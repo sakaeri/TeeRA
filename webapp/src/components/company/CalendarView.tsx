@@ -3477,6 +3477,7 @@ function CancelShiftButton({ shiftId, staffName }: { shiftId: string; staffName:
   const [transfer, setTransfer] = useState(false);
   const [targets, setTargets] = useState<Awaited<ReturnType<typeof listTransferTargetsAction>> | null>(null);
   const [transferTo, setTransferTo] = useState<string | null>(null);
+  const [transferTask, setTransferTask] = useState("");
   const [transferStart, setTransferStart] = useState("09:00");
   const [transferEnd, setTransferEnd] = useState("18:00");
   const [transferUndecided, setTransferUndecided] = useState(false);
@@ -3524,7 +3525,8 @@ function CancelShiftButton({ shiftId, staffName }: { shiftId: string; staffName:
   const needsReason = Boolean(preview?.isClientShift) || isHeld;
   const releasing = !transfer && (needsReason ? reason === "OWN" || handling === "RELEASE" : true);
   const transferReady =
-    transfer && transferTo !== null && (transferUndecided || (Boolean(transferStart) && Boolean(transferEnd) && transferEnd > transferStart));
+    transfer && transferTo !== null && (transferUndecided || (Boolean(transferStart) && Boolean(transferEnd) && transferEnd !== transferStart));
+  const transferTaskNames = targets?.options.find((o) => o.id === transferTo)?.taskNames ?? [];
 
   function confirm() {
     setError(null);
@@ -3535,6 +3537,7 @@ function CancelShiftButton({ shiftId, staffName }: { shiftId: string; staffName:
           feeAmount: reason === "CLIENT" ? Number(fee) || 0 : undefined,
           note,
           companyRelationshipId: transferTo ?? "",
+          taskName: transferTask,
           startTime: transferUndecided ? null : transferStart,
           endTime: transferUndecided ? null : transferEnd,
           isUndecided: transferUndecided,
@@ -3690,7 +3693,13 @@ function CancelShiftButton({ shiftId, staffName }: { shiftId: string; staffName:
                         <span className="text-muted">振り替える勤務先</span>
                         <select
                           value={transferTo ?? ""}
-                          onChange={(e) => setTransferTo(e.target.value === "__none" ? null : e.target.value)}
+                          onChange={(e) => {
+                            const to = e.target.value === "__none" ? null : e.target.value;
+                            const names = targets.options.find((o) => o.id === to)?.taskNames ?? [];
+                            setTransferTo(to);
+                            // 同じ業務内容があればそのまま、1つしか無ければそれを選んでおく
+                            setTransferTask(names.find((n) => n === targets.taskName) ?? (names.length === 1 ? names[0] : ""));
+                          }}
                           className="rounded-lg border border-border bg-white px-2 py-1.5 text-sm"
                           data-testid="transfer-to"
                         >
@@ -3704,6 +3713,24 @@ function CancelShiftButton({ shiftId, staffName }: { shiftId: string; staffName:
                             ))}
                         </select>
                       </label>
+                      {transferTaskNames.length > 0 ? (
+                        <label className="flex flex-col gap-0.5">
+                          <span className="text-muted">業務内容</span>
+                          <select
+                            value={transferTask}
+                            onChange={(e) => setTransferTask(e.target.value)}
+                            className="rounded-lg border border-border bg-white px-2 py-1.5 text-sm"
+                            data-testid="transfer-task"
+                          >
+                            <option value="">未定</option>
+                            {transferTaskNames.map((n) => (
+                              <option key={n} value={n}>
+                                {n}
+                              </option>
+                            ))}
+                          </select>
+                        </label>
+                      ) : null}
                       <label className="flex items-center gap-1.5">
                         <input type="checkbox" checked={transferUndecided} onChange={(e) => setTransferUndecided(e.target.checked)} />
                         時間未定
@@ -3720,7 +3747,7 @@ function CancelShiftButton({ shiftId, staffName }: { shiftId: string; staffName:
                             />
                           </label>
                           <label className="flex flex-col gap-0.5">
-                            <span className="text-muted">終了</span>
+                            <span className="text-muted">{transferEnd && transferEnd < transferStart ? "終了（翌日）" : "終了"}</span>
                             <input
                               type="time"
                               value={transferEnd}

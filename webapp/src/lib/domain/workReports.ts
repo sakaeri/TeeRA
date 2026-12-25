@@ -2,6 +2,7 @@ import "server-only";
 import { reportTimeCheck } from "@/lib/reportTimeCheck";
 import { resolveClockIn, resolveClockOut } from "@/lib/reportTimes";
 import { prisma } from "@/lib/prisma";
+import { moveShiftAllowances } from "@/lib/domain/allowances";
 import { registerStaffTaskName, registerPlacementTaskName, isCoveredByBaseContract } from "@/lib/domain/contracts";
 import { todayJst } from "@/lib/date";
 import { clockSource } from "@/lib/clockSource";
@@ -269,6 +270,7 @@ export async function moveShiftForStaffReport(params: {
     await tx.shiftRequest.updateMany({ where: { matchedShiftId: shift.id }, data: { matchedShiftId: created.id } });
     // 打刻・下書きの業務報告は新しいシフトに移す
     await tx.workReport.updateMany({ where: { shiftId: shift.id }, data: { shiftId: created.id } });
+    await moveShiftAllowances(tx, { fromShiftId: shift.id, toShiftId: created.id, companyRelationshipId: newRelId });
     return created;
   });
 
@@ -494,18 +496,23 @@ export async function listUnapprovedWork(params: { companyId: string; staffUserI
   });
 }
 
+// その会社が業務報告を承認するシフト（resolveApproverCompanyId と同じ決まり）
+export function shiftsApprovedBy(companyId: string) {
+  return {
+    OR: [
+      { source: "INHOUSE" as const, companyId },
+      { source: "CLIENT" as const, companyRelationshipId: null, companyId },
+      { source: "CLIENT" as const, companyRelationship: { clientCompanyId: companyId } },
+      { source: "CLIENT" as const, companyRelationship: { clientCompanyId: null, ownerCompanyId: companyId } },
+    ],
+  };
+}
+
 export async function listPendingReportsForCompany(companyId: string) {
   return prisma.workReport.findMany({
     where: {
       ...COMPANY_ACTIONABLE,
-      shift: {
-        OR: [
-          { source: "INHOUSE", companyId },
-          { source: "CLIENT", companyRelationshipId: null, companyId },
-          { source: "CLIENT", companyRelationship: { clientCompanyId: companyId } },
-          { source: "CLIENT", companyRelationship: { clientCompanyId: null, ownerCompanyId: companyId } },
-        ],
-      },
+      shift: shiftsApprovedBy(companyId),
     },
     include: { shift: { include: { companyRelationship: { include: { clientCompany: true } }, team: true } }, staff: true },
     orderBy: { createdAt: "asc" },

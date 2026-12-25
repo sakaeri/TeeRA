@@ -3,6 +3,7 @@ import { todayJst } from "@/lib/date";
 import { normalizeRounding, roundWorkedMinutes, type TimeRounding } from "@/lib/timeRounding";
 import { overtimeHourlyRate, overtimeHours, overtimeRuleFrom } from "@/lib/overtime";
 import { prisma } from "@/lib/prisma";
+import type { Prisma } from "@/generated/prisma/client";
 import { postLedgerEntry } from "@/lib/domain/wallet";
 import { resolveRateVersion, firstPricedEffectiveFrom } from "@/lib/domain/contracts";
 import { isWeekendOrHoliday } from "@/lib/holidays";
@@ -44,8 +45,8 @@ export async function invoicePeriod(companyRelationshipId: string, periodLabel: 
   return closingPeriod(periodLabel, rel?.invoiceClosingDay);
 }
 
-async function alreadyInvoicedShiftIds(companyRelationshipId: string, excludeInvoiceId?: string) {
-  const issued = await prisma.invoice.findMany({
+async function alreadyInvoicedShiftIds(companyRelationshipId: string, excludeInvoiceId?: string, db: Prisma.TransactionClient = prisma) {
+  const issued = await db.invoice.findMany({
     where: {
       companyRelationshipId,
       status: "ISSUED",
@@ -76,6 +77,21 @@ export type UnresolvedInvoiceShift = {
   rateId: string | null;
   rateStartsFrom: string | null;
 };
+
+// 同じ依頼主の発行を1つずつ進め、ほかの発行済みの請求書に載っているシフトが無いか確かめる（二重請求を防ぐ）
+async function assertNotBilledElsewhere(tx: Prisma.TransactionClient, companyRelationshipId: string, invoiceId: string, shiftIds: string[]) {
+  await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${"invoice:" + companyRelationshipId}))`;
+  const billed = await alreadyInvoicedShiftIds(companyRelationshipId, invoiceId, tx);
+  if (shiftIds.some((id) => billed.has(id))) throw new Error("billed_elsewhere");
+}
+
+// ほかの請求書で発行済みになったシフトの行を、この下書きから外す（開いたままの画面から発行した時など）
+export async function dropLinesBilledElsewhere(invoiceId: string) {
+  const invoice = await prisma.invoice.findUniqueOrThrow({ where: { id: invoiceId }, select: { status: true, companyRelationshipId: true } });
+  if (invoice.status !== "DRAFT") return;
+  const billed = await alreadyInvoicedShiftIds(invoice.companyRelationshipId, invoiceId);
+  await prisma.invoiceLine.deleteMany({ where: { invoiceId, shiftId: { in: [...billed] } } });
+}
 
 // 請求書の対象シフト: this agency's own shifts performed AT that client
 // (source=CLIENT), with approved WORKED hours, not already locked into a
@@ -789,7 +805,9 @@ export async function cancelInvoiceRevision(invoiceId: string) {
     }[];
   };
   const lines = snap.lines ?? [];
+  const shiftIds = lines.map((l) => l.shiftId).filter((id): id is string => Boolean(id));
   await prisma.$transaction(async (tx) => {
+    await assertNotBilledElsewhere(tx, invoice.companyRelationshipId, invoice.id, shiftIds);
     await tx.invoiceLine.deleteMany({ where: { invoiceId: invoice.id } });
     if (lines.length > 0) {
       await tx.invoiceLine.createMany({
@@ -824,7 +842,7 @@ export async function cancelInvoiceRevision(invoiceId: string) {
         accountType: snap.accountType ?? null,
         accountNumber: snap.accountNumber ?? null,
         accountHolderName: snap.accountHolderName ?? null,
-        invoicedShiftIds: lines.map((l) => l.shiftId).filter((id): id is string => Boolean(id)),
+        invoicedShiftIds: shiftIds,
       },
     });
   });
@@ -854,6 +872,7 @@ export async function issueInvoice(params: { invoiceId: string; issuedByUserId: 
       data: { status: "ISSUED", invoicedShiftIds: shiftIds },
     });
     if (claimed.count === 0) throw new Error("already_issued");
+    await assertNotBilledElsewhere(tx, invoice.companyRelationshipId, invoice.id, shiftIds);
     let countsAgainstQuota = false;
     const issuer = await tx.company.findUniqueOrThrow({
       where: { id: invoice.issuingCompanyId },

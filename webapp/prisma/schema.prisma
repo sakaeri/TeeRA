@@ -935,6 +935,7 @@ model AccountActionToken {
   userId       String?
   newEmail     String? // EMAIL_CHANGE用 — 確定するまでUser.emailは変更しない
   workReportId String? // APPROVE_WORK_REPORT用
+  companyId    String? // APPROVE_WORK_REPORT用 — リンクを送った会社（以前のリンクは空＝シフトの会社）
   inviteToken  String? // MAGIC_LINK用（登録確認） — 招待経由の登録で、確認後にどの招待へ進むか
   redirectTo   String? // MAGIC_LINK・LOGIN_PASSWORD_STEP用 — ログイン後に戻る先
   verifiedAt   DateTime? // LOGIN_PASSWORD_STEP用 — パスワードが合っていることを確かめた時刻

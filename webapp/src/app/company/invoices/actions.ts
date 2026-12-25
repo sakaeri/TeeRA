@@ -25,6 +25,7 @@ import {
   reopenInvoiceForEdit,
   deleteDraftInvoice,
   cancelInvoiceRevision,
+  dropLinesBilledElsewhere,
   includeEarlierShifts,
   markEarlierShiftsBilled,
   unmarkShiftBilled,
@@ -155,12 +156,18 @@ export async function setInvoiceRegistrationNumberAction(invoiceId: string, numb
   revalidatePath("/company/settings");
 }
 
-export async function issueInvoiceAction(invoiceId: string): Promise<TeeSpendResult> {
+export async function issueInvoiceAction(invoiceId: string): Promise<TeeSpendResult | { ok: false; reason: "billed_elsewhere" }> {
   const { userId } = await assertAccess(invoiceId);
   try {
     await issueInvoice({ invoiceId, issuedByUserId: userId });
   } catch (e) {
     if (isTeeShortage(e)) return { ok: false, reason: "insufficient_tee" };
+    // 載せていた勤務が、ほかの請求書で発行済みになっていた：外して、確かめてからもう一度発行してもらう
+    if (e instanceof Error && e.message === "billed_elsewhere") {
+      await dropLinesBilledElsewhere(invoiceId);
+      revalidatePath("/company/invoices");
+      return { ok: false, reason: "billed_elsewhere" };
+    }
     // もう発行されている（2回押した時など）
     if (e instanceof Error && e.message === "already_issued") {
       revalidatePath("/company/invoices");
@@ -188,8 +195,15 @@ export async function deleteDraftInvoiceAction(invoiceId: string) {
 // 修正中の請求書を、最後に発行した内容に戻す
 export async function cancelInvoiceRevisionAction(invoiceId: string) {
   await assertAccess(invoiceId);
-  await cancelInvoiceRevision(invoiceId);
+  try {
+    await cancelInvoiceRevision(invoiceId);
+  } catch (e) {
+    // 前に発行した時の勤務が、ほかの月の請求書で発行済み（戻すと二重請求になる）
+    if (e instanceof Error && e.message === "billed_elsewhere") return { ok: false as const };
+    throw e;
+  }
   revalidatePath("/company/invoices");
+  return { ok: true as const };
 }
 
 // 前の月以前に請求していなかったシフトを、この請求書に入れる

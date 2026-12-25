@@ -32,7 +32,10 @@ export function DraftInvoiceActions({ invoiceId, clientName, revising }: { invoi
         disabled={pending}
         onClick={() => {
           if (!confirm(`${clientName}の請求書の修正をやめて、前に発行した内容に戻します。よろしいですか？`)) return;
-          startTransition(() => cancelInvoiceRevisionAction(invoiceId));
+          startTransition(async () => {
+            const result = await cancelInvoiceRevisionAction(invoiceId);
+            if (!result.ok) window.alert("ほかの月の請求書で請求した勤務があるため、元に戻せません。今の内容で発行してください。");
+          });
         }}
         className="shrink-0 whitespace-nowrap rounded-lg border border-border bg-white px-2 py-1.5 text-xs text-muted hover:text-primary disabled:opacity-60"
         data-testid="cancel-invoice-revision"

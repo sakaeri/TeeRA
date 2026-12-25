@@ -213,6 +213,7 @@ export function InvoiceEditor({
   const [regNumber, setRegNumber] = useState(invoice.invoiceRegistrationNumber);
   const [showIssueConfirm, setShowIssueConfirm] = useState(false);
   const [teeShortage, setTeeShortage] = useState(false);
+  const [billedElsewhere, setBilledElsewhere] = useState(false);
   const [showAddLineModal, setShowAddLineModal] = useState(false);
   // 押したらすぐ切り替わって見えるように、画面側でも持っておく
   const [groupLinesByTask, setGroupLinesByTask] = useState(invoice.groupLinesByTask);
@@ -226,12 +227,14 @@ export function InvoiceEditor({
   function issue() {
     startTransition(async () => {
       const result = await issueInvoiceAction(invoice.id);
-      setTeeShortage(!result.ok);
+      setTeeShortage(!result.ok && result.reason === "insufficient_tee");
+      setBilledElsewhere(!result.ok && result.reason === "billed_elsewhere");
       setShowIssueConfirm(false);
     });
   }
   function issueOrConfirm() {
     setTeeShortage(false);
+    setBilledElsewhere(false);
     if (invoice.issues.length > 0 || willUseFreeQuota) {
       issue();
     } else {
@@ -598,6 +601,11 @@ export function InvoiceEditor({
 
         {teeShortage ? (
           <TeeShortageNotice>発行には1Teeが必要です。請求書は下書きのまま残っているので、チャージしてからもう一度発行してください。</TeeShortageNotice>
+        ) : null}
+        {billedElsewhere ? (
+          <p className="mt-3 rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-900" data-testid="billed-elsewhere">
+            ほかの請求書で請求した勤務があったので、外しました。確かめて、もう一度発行してください。
+          </p>
         ) : null}
         {showIssueConfirm ? (
           <div className="mt-4 rounded-lg border border-accent bg-accent/10 p-4 text-sm">

@@ -1,5 +1,6 @@
 import "server-only";
 import { prisma } from "@/lib/prisma";
+import type { Prisma } from "@/generated/prisma/client";
 import { allowanceAppliesTo, INHOUSE_WORKPLACE_KEY, stringIds } from "@/lib/allowanceScope";
 
 // 手当（帯同手当・チップなど）。名前は会社が自由に作り、勤務（シフト）ごとに付ける。
@@ -248,6 +249,22 @@ export async function setShiftAllowances(params: {
       }
     }
   });
+}
+
+// 勤務先を変えてシフトを作り直した時に、付いている手当を新しいシフトに移す（付けた時の金額のまま）。
+// 新しい勤務先では使わない手当（勤務先を絞ったもの）は移さない
+export async function moveShiftAllowances(
+  tx: Prisma.TransactionClient,
+  params: { fromShiftId: string; toShiftId: string; companyRelationshipId: string | null },
+) {
+  const rows = await tx.shiftAllowance.findMany({
+    where: { shiftId: params.fromShiftId },
+    include: { allowance: { select: { workplaceKeys: true } } },
+  });
+  const ids = rows
+    .filter((r) => allowanceAppliesTo({ workplaceKeys: stringIds(r.allowance.workplaceKeys) }, params))
+    .map((r) => r.id);
+  if (ids.length > 0) await tx.shiftAllowance.updateMany({ where: { id: { in: ids } }, data: { shiftId: params.toShiftId } });
 }
 
 // 業務内容をまとめる時に、まとめた勤務へ手当を付ける（もう付いている勤務はそのまま）
