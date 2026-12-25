@@ -6,7 +6,7 @@ import { findSharedSignupCode } from "@/lib/domain/signupCodes";
 
 // ・招待URLから（?invite=）… スタッフや取引先としての登録
 // ・営業代行などに渡したURLから（?code=）… 会社としての登録
-// ・トップページの「会社を無料で登録する」から（?as=company）… 会社名・電話番号も入れて申し込む
+// ・トップページの「無料で導入する」から（?as=company）… 会社名・電話番号も入れて申し込む
 // ・どれでもない … 登録欄は出さず、招待URLから登録する案内を出す。「会社かスタッフか」を選ばせると
 //   間違える人が多かったので、選ぶ画面は置かない
 export default async function RegisterPage({ searchParams }: PageProps<"/register">) {

@@ -202,7 +202,7 @@ export default async function LandingPage() {
               スタッフの勤務を承認すると、給料と取引先への請求の両方に入るシフト管理アプリです。
             </p>
             <div className="mt-8">
-              <StartLink note="カード登録なしで使えます。">会社を無料で登録する</StartLink>
+              <StartLink note="カード登録なしで使えます。">無料で導入する</StartLink>
             </div>
           </div>
           <OneShiftFigure />
@@ -310,7 +310,7 @@ export default async function LandingPage() {
       <section className="bg-primary px-5 py-14 text-center text-primary-foreground sm:py-16">
         <h2 className="text-balance font-serif-jp text-2xl font-bold leading-snug">まずは今月のシフトから</h2>
         <p className="mb-7 mt-3 text-sm text-primary-foreground/85">無料プランのまま、期限なく使えます。</p>
-        <StartLink>会社を無料で登録する</StartLink>
+        <StartLink>無料で導入する</StartLink>
       </section>
 
       <footer className="bg-primary px-5 pb-[calc(2rem+env(safe-area-inset-bottom))] text-center text-xs text-primary-foreground/75">

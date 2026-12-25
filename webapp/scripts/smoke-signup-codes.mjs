@@ -73,7 +73,7 @@ try {
   await top.goto(`${base}/register`);
   log("招待もコードも無い登録画面には登録欄が無く、招待URLの案内が出る", (await top.locator("input").count()) === 0 && (await top.getByTestId("staff-guide").count()) === 1);
   await top.goto(base);
-  await top.getByRole("link", { name: "会社を無料で登録する" }).first().click();
+  await top.getByRole("link", { name: "無料で導入する" }).first().click();
   await top.waitForURL(`${base}/register?as=company`);
   await top.fill("#companyName", `自分で申込${s}`);
   await top.fill("#phoneNumber", "123");
