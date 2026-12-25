@@ -16,7 +16,7 @@ import { listPromoItems, listRedemptionsForCompany } from "@/lib/domain/promo";
 import { listTemplates, listUploadOnlyTemplates, sortTemplatesByUsage } from "@/lib/domain/contracts";
 import { listClients } from "@/lib/domain/relationships";
 import { prisma } from "@/lib/prisma";
-import { StartGuide } from "@/components/company/StartGuide";
+import { StartGuide, type StartGuideStep } from "@/components/company/StartGuide";
 import { DashboardView } from "@/components/company/DashboardView";
 import { promoImageUrls } from "@/lib/promoImages";
 import { CompanyAnnouncementsCard } from "@/components/company/CompanyAnnouncementsCard";
@@ -33,18 +33,35 @@ const EMPLOYMENT_TYPE_LABEL: Record<string, string> = {
 };
 const WAGE_TYPE_LABEL: Record<string, string> = { HOURLY: "時給", DAILY: "日給", MONTHLY: "月給" };
 
-// 登録から30日以内で、まだ業務報告を1件も承認していない会社にだけ「はじめに」（次にやること）を出す。✕で消せる
+// 登録から60日以内で、まだ給料明細も請求書も作っていない会社にだけ「はじめに」（次にやること）を出す。✕で消せる
+// 依頼主 → 単価 → スタッフ → 契約書 → シフト → 業務報告の承認 → 給料明細・請求書 の順で、まだ終わっていない最初の1つを返す。
 // （派遣を受けるだけの会社は、自社でシフトを作らないので出さない）
-async function getStartGuide(company: { id: string; createdAt: Date; startGuideHiddenAt: Date | null }) {
-  if (company.startGuideHiddenAt || isOlderThanDays(company.createdAt, 30)) return null;
-  const [staff, shift, approved, asClient] = await Promise.all([
-    prisma.companyMembership.findFirst({ where: { companyId: company.id, role: "STAFF" }, select: { id: true } }),
-    prisma.shift.findFirst({ where: { companyId: company.id }, select: { id: true } }),
-    prisma.workReport.findFirst({ where: { approvalStatus: "APPROVED", shift: { companyId: company.id } }, select: { id: true } }),
-    prisma.companyRelationship.findFirst({ where: { clientCompanyId: company.id, agencyCompanyId: { not: company.id } }, select: { id: true } }),
+async function getStartGuide(company: { id: string; createdAt: Date; startGuideHiddenAt: Date | null }): Promise<StartGuideStep | null> {
+  if (company.startGuideHiddenAt || isOlderThanDays(company.createdAt, 60)) return null;
+  const companyId = company.id;
+  const [client, rate, staff, contract, shift, approved, slip, invoice, asClient] = await Promise.all([
+    prisma.companyRelationship.findFirst({ where: { agencyCompanyId: companyId }, orderBy: { createdAt: "asc" }, select: { id: true } }),
+    prisma.companyPlacementRate.findFirst({ where: { companyId, companyRelationshipId: { not: null } }, select: { id: true } }),
+    prisma.companyMembership.findFirst({ where: { companyId, role: "STAFF" }, orderBy: { createdAt: "asc" }, select: { userId: true } }),
+    prisma.staffContract.findFirst({ where: { template: { companyId } }, select: { id: true } }),
+    prisma.shift.findFirst({ where: { companyId }, select: { id: true } }),
+    prisma.workReport.findFirst({
+      where: { approvalStatus: "APPROVED", shift: { companyId } },
+      orderBy: { shift: { date: "asc" } },
+      select: { shift: { select: { date: true } } },
+    }),
+    prisma.salarySlip.findFirst({ where: { companyId }, select: { id: true } }),
+    prisma.invoice.findFirst({ where: { issuingCompanyId: companyId }, select: { id: true } }),
+    prisma.companyRelationship.findFirst({ where: { clientCompanyId: companyId, agencyCompanyId: { not: companyId } }, select: { id: true } }),
   ]);
-  if (approved || (asClient && !staff)) return null;
-  return { hasStaff: Boolean(staff), hasShift: Boolean(shift) };
+  if ((approved && (slip || invoice)) || (asClient && !staff && !client)) return null;
+  if (!client) return { number: 1, label: "依頼主を追加する", href: "/company/roster?tab=clients&add=1", fresh: !staff && !shift };
+  if (!rate) return { number: 1, label: "依頼主の単価を登録する", href: `/company/roster?client=${client.id}&clientTab=rates` };
+  if (!staff) return { number: 2, label: "スタッフを追加する", href: "/company/roster?add=1" };
+  if (!contract) return { number: 3, label: "契約書を作る", href: `/company/roster?staff=${staff.userId}&tab=contracts` };
+  if (!shift) return { number: 4, label: "シフトを作成する", href: "/company/calendar?create=shift" };
+  if (!approved) return { number: 5, label: "業務報告を承認する", href: "/company/settings?tab=workreports" };
+  return { number: 6, label: "給料明細・請求書を作る", href: `/company/payroll?month=${approved.shift.date.toISOString().slice(0, 7)}` };
 }
 
 function isOlderThanDays(date: Date, days: number) {
@@ -147,7 +164,7 @@ export default async function CompanyDashboardPage({ searchParams }: PageProps<"
 
   return (
     <main className="mx-auto w-full max-w-5xl px-4 py-6 sm:px-8 sm:py-10">
-      {startGuide ? <StartGuide companyId={membership.companyId} {...startGuide} /> : null}
+      {startGuide ? <StartGuide companyId={membership.companyId} step={startGuide} /> : null}
       <DashboardView
         key={`${open ?? "default"}-${reportId ?? ""}-${teamFilter ?? ""}-${groupFilter ?? ""}-${sp.announce ?? ""}`}
         kpis={kpis}

@@ -47,7 +47,7 @@ try {
   await admin.click("button[type=submit]");
   await admin.waitForURL(U + "/company");
   await admin.waitForSelector("[data-testid=start-guide]");
-  log("新しい会社に「はじめに」が出て、最初はスタッフの追加", (await admin.locator("[data-testid=start-guide] a").innerText()).includes("スタッフを追加"));
+  log("新しい会社に「はじめに」が出て、最初は依頼主の追加", (await admin.locator("[data-testid=start-guide] a").innerText()).includes("依頼主を追加"));
   await admin.setViewportSize({ width: 390, height: 844 });
   await shot(admin, "guide");
   await admin.setViewportSize({ width: 1280, height: 800 });

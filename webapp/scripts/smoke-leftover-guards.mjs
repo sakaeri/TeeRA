@@ -6,7 +6,7 @@ import { openRecruitmentDay } from "./_lib/recruitmentCalendar.mjs";
 import { fillPersonName } from "./_lib/personName.mjs";
 
 // 残り物の穴ふさぎ：
-// ・登録直後はポップアップで3つの手順を見せる。帯は✕で消せて、開き直しても出ない
+// ・登録直後はポップアップで全体の流れを見せ、帯は1つ終わるごとに次へ進む。帯は✕で消せて、開き直しても出ない
 // ・仮アカウントを本アカウントと連携しても、対象を絞った手当・収支のチームが本人に付いてくる
 // ・給料明細の「修正をやめる」「削除」で、有給の残日数も戻る
 // ・開いたままの募集一覧から、同じ時間のシフトがある募集には応募できない
@@ -56,7 +56,7 @@ try {
   await welcome.waitFor();
   await shot(admin, "welcome");
   const wt = await welcome.innerText();
-  log("登録するとポップアップで3つの手順が出る", ["スタッフを追加する", "シフトを作成する", "業務報告を承認する"].every((t) => wt.includes(t)));
+  log("登録するとポップアップで全体の流れが出る", ["依頼主・スタッフ・契約書", "シフトを作る", "業務報告を承認する", "まず、依頼主を追加する"].every((t) => wt.includes(t)));
   await admin.getByTestId("welcome-later").click();
   await welcome.waitFor({ state: "detached" });
   await shot(admin, "guide-band");
@@ -64,7 +64,46 @@ try {
   await admin.waitForTimeout(1500);
   log("ポップアップは1回だけ。閉じても帯は残る", (await welcome.count()) === 0 && (await guide.isVisible()));
   await admin.setViewportSize({ width: 1280, height: 800 });
-  log("「はじめに」は次にやる1つだけ", (await guide.innerText()).includes("スタッフを追加する"));
+  log("「はじめに」は次にやる1つだけ", (await guide.innerText()).includes("依頼主を追加する"));
+  {
+    // 1つ終わるごとに、帯が次へ進む（行き先も開けるか確かめる）
+    const c = psql(`select id from "Company" where name='穴ふさぎ会社${x}'`);
+    const [rel, st, tpl, sh] = [newId(), newId(), newId(), newId()];
+    const next = async (label, visible) => {
+      await admin.goto(U + "/company");
+      await guide.waitFor();
+      const text = await guide.innerText();
+      await guide.locator("a").click();
+      await admin.waitForURL((u) => u.pathname !== "/company");
+      const opened = await admin.getByText(visible).first().waitFor().then(() => true, () => false);
+      await shot(admin, `step-${label}`);
+      log(`帯：「${label}」→ 行き先が開く`, text.includes(label) && opened);
+    };
+    await next("依頼主を追加する", "名前だけ登録する");
+    psql(`insert into "CompanyRelationship"(id,"ownerCompanyId","agencyCompanyId","proxyName",status,"createdAt") values('${rel}','${c}','${c}','青空物流','ACTIVE',now())`);
+    psql(`update "Company" set "agencyEnabled"=true where id='${c}'`); // 依頼主を追加すると立つ
+    await next("依頼主の単価を登録する", "＋業務内容を追加");
+    psql(`insert into "CompanyPlacementRate"(id,"companyId","companyRelationshipId","taskName") values('${newId()}','${c}','${rel}','倉庫作業')`);
+    await next("スタッフを追加する", "名前だけ登録する");
+    psql(`insert into "User"(id,email,name,"isProxy","updatedAt") values('${st}','${st}@proxy.teera.internal','案内 花子',true,now())`);
+    psql(`insert into "CompanyMembership"(id,"userId","companyId",role) values('${newId()}','${st}','${c}','STAFF')`);
+    await next("契約書を作る", "＋契約書を追加");
+    psql(`insert into "ContractTemplate"(id,"companyId",title,"employmentType","jobDescription","wageType","wageAmount","contractStartDate","updatedAt") values('${tpl}','${c}','案内用','PART_TIME','倉庫作業','HOURLY',1200,'2026-01-01',now())`);
+    psql(`insert into "StaffContract"(id,"templateId","staffUserId","wageAmountSnapshot","updatedAt") values('${newId()}','${tpl}','${st}',1200,now())`);
+    await next("シフトを作成する", "シフトを作成");
+    psql(`insert into "Shift"(id,"companyId","staffUserId",source,date,"startTime","endTime",status,"createdVia","updatedAt") values('${sh}','${c}','${st}','INHOUSE',current_date-1,'09:00','12:00','CONFIRMED','ASSIGN',now())`);
+    await next("業務報告を承認する", "業務報告");
+    psql(`insert into "WorkReport"(id,"shiftId","staffUserId",outcome,"approvalStatus","computedMinutes","submittedAt","updatedAt") values('${newId()}','${sh}','${st}','WORKED','APPROVED',180,now(),now())`);
+    await next("給料明細・請求書を作る", "＋新しく作成");
+    log("給料の画面から、請求書のタブにも行ける", await admin.getByRole("link", { name: "請求書", exact: true }).isVisible());
+    psql(`insert into "Invoice"(id,"issuingCompanyId","companyRelationshipId","periodLabel",status,"updatedAt") values('${newId()}','${c}','${rel}','2026-12','DRAFT',now())`);
+    await admin.goto(U + "/company");
+    await admin.waitForSelector("[data-dashboard-tabs]");
+    log("請求書か給料明細を作ったら、帯は出なくなる", (await guide.count()) === 0);
+    for (const [t, w] of [["Invoice", `"issuingCompanyId"='${c}'`], ["SalarySlip", `"companyId"='${c}'`], ["Shift", `id='${sh}'`], ["StaffContract", `"templateId"='${tpl}'`], ["ContractTemplate", `id='${tpl}'`], ["CompanyPlacementRate", `"companyId"='${c}'`], ["CompanyRelationship", `id='${rel}'`], ["User", `id='${st}'`]])
+      psql(`delete from "${t}" where ${w}`);
+    await admin.goto(U + "/company");
+  }
   await guide.getByRole("button", { name: "この案内を消す" }).click();
   await admin.waitForTimeout(1500);
   await admin.goto(U + "/company");
