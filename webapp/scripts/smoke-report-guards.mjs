@@ -9,7 +9,7 @@ import { fillPersonName } from "./_lib/personName.mjs";
 // ・過去の勤務は同じ時間に二重に登録できない／過去の報告は予定の時刻が最初から入っている
 // ・マネージャーは自分のチームの依頼主の請求書PDFを開ける。リーダーのシフト表PDFは自分のチームだけ
 // ・ログインコードは、間違いが1日20回を超えたら新しいコードでも試せない
-// ・新しい会社のホームに「はじめの3ステップ」が出る
+// ・新しい会社のホームに「はじめに」が出る
 
 const U = "http://localhost:3000";
 function log(label, ok) {
@@ -47,7 +47,7 @@ try {
   await admin.click("button[type=submit]");
   await admin.waitForURL(U + "/company");
   await admin.waitForSelector("[data-testid=start-guide]");
-  log("新しい会社に「はじめの3ステップ」が出て、最初はスタッフの追加", (await admin.locator("[data-testid=start-guide] a").innerText()).includes("スタッフを追加"));
+  log("新しい会社に「はじめに」が出て、最初はスタッフの追加", (await admin.locator("[data-testid=start-guide] a").innerText()).includes("スタッフを追加"));
   await admin.setViewportSize({ width: 390, height: 844 });
   await shot(admin, "guide");
   await admin.setViewportSize({ width: 1280, height: 800 });

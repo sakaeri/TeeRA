@@ -848,6 +848,12 @@ export async function issueInvoice(params: { invoiceId: string; issuedByUserId: 
   const workRecord = invoice.attachWorkRecord ? { rows: await workRecordRowsForShiftIds(shiftIds) } : null;
 
   return prisma.$transaction(async (tx) => {
+    // 別の画面などからほぼ同時に2回発行しても、課金と発行は1回だけ
+    const claimed = await tx.invoice.updateMany({
+      where: { id: invoice.id, status: "DRAFT" },
+      data: { status: "ISSUED", invoicedShiftIds: shiftIds },
+    });
+    if (claimed.count === 0) throw new Error("already_issued");
     let countsAgainstQuota = false;
     const issuer = await tx.company.findUniqueOrThrow({
       where: { id: invoice.issuingCompanyId },
@@ -869,11 +875,6 @@ export async function issueInvoice(params: { invoiceId: string; issuedByUserId: 
         });
       }
     }
-
-    await tx.invoice.update({
-      where: { id: invoice.id },
-      data: { status: "ISSUED", invoicedShiftIds: shiftIds },
-    });
 
     return tx.invoiceIssue.create({
       data: {

@@ -33,10 +33,10 @@ const EMPLOYMENT_TYPE_LABEL: Record<string, string> = {
 };
 const WAGE_TYPE_LABEL: Record<string, string> = { HOURLY: "時給", DAILY: "日給", MONTHLY: "月給" };
 
-// 登録から30日以内で、まだ業務報告を1件も承認していない会社にだけ「はじめの3ステップ」を出す
+// 登録から30日以内で、まだ業務報告を1件も承認していない会社にだけ「はじめに」（次にやること）を出す。✕で消せる
 // （派遣を受けるだけの会社は、自社でシフトを作らないので出さない）
-async function getStartGuide(company: { id: string; createdAt: Date }) {
-  if (isOlderThanDays(company.createdAt, 30)) return null;
+async function getStartGuide(company: { id: string; createdAt: Date; startGuideHiddenAt: Date | null }) {
+  if (company.startGuideHiddenAt || isOlderThanDays(company.createdAt, 30)) return null;
   const [staff, shift, approved, asClient] = await Promise.all([
     prisma.companyMembership.findFirst({ where: { companyId: company.id, role: "STAFF" }, select: { id: true } }),
     prisma.shift.findFirst({ where: { companyId: company.id }, select: { id: true } }),

@@ -752,8 +752,7 @@ export async function assignStaffToRecruitment(params: {
 }
 
 // スタッフの応募 — no billing event (capacity was already locked at listing
-// time) and, per the design's known/accepted gap, no overlap conflict check
-// against the staff member's other confirmed shifts (chat27/31). visibility
+// time). 本人の確定シフトと時間が重なる募集には応募できない。visibility
 // =ORDERの募集は、自社所属か配属記録を持つスタッフのみ応募できる（listで
 // 見えていても、URL直叩き等でのすり抜けをサーバー側でも防ぐ）。
 // 公開募集(PUBLIC)の1枠が、自社と元々つながりの無かったスタッフで埋まった
@@ -813,6 +812,15 @@ export async function applyToRecruitment(params: { recruitmentId: string; staffU
         if (!placement) throw new Error("not_eligible");
       }
     }
+    // 一覧では重なる募集を隠しているが、開いたままの古い画面から応募すると同じ時間に2つ入ってしまうので、ここでも確かめる
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${params.staffUserId} || ':' || ${recruitment.date.toISOString()}))`;
+    const sameDay = await tx.shift.findMany({
+      where: { staffUserId: params.staffUserId, date: recruitment.date, status: "CONFIRMED" },
+      select: { startTime: true, endTime: true, isAllDay: true, isUndecided: true },
+    });
+    const wanted = { startTime: recruitment.startTime, endTime: recruitment.endTime, isAllDay: false, isUndecided: recruitment.isUndecided };
+    if (sameDay.some((s) => timeRangesOverlap(wanted, s))) throw new Error("shift_conflict");
+
     // 応募では新たに配属記録を作らないので、この時点で判定してよい。
     const alreadyKnown = await isStaffAlreadyKnownToCompany(recruitment.companyId, params.staffUserId);
 

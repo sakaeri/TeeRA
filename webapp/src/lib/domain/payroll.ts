@@ -1381,6 +1381,9 @@ export async function issueSalarySlip(params: { salarySlipId: string; issuedByUs
   const period = await salarySlipRange(slip);
 
   return prisma.$transaction(async (tx) => {
+    // 別の画面などからほぼ同時に2回発行しても、課金と発行は1回だけ
+    const claimed = await tx.salarySlip.updateMany({ where: { id: slip.id, status: "DRAFT" }, data: { status: "ISSUED" } });
+    if (claimed.count === 0) throw new Error("already_issued");
     let countsAgainstQuota = false;
     let chargedTee = false;
 
@@ -1397,8 +1400,6 @@ export async function issueSalarySlip(params: { salarySlipId: string; issuedByUs
         });
       }
     }
-
-    await tx.salarySlip.update({ where: { id: slip.id }, data: { status: "ISSUED" } });
 
     return tx.salarySlipIssue.create({
       data: {
@@ -1611,7 +1612,20 @@ export async function salarySlipPartLabels(slips: { id: string; companyId: strin
   return out;
 }
 
-export async function deleteDraftSalarySlip(salarySlipId: string) {
+// 明細を消す・前の内容に戻す時に、使用日数の差を有給の残日数にも反映する（退職などで所属が無ければ何もしない）
+async function returnPaidLeaveDays(
+  tx: Prisma.TransactionClient,
+  slip: { companyId: string; staffUserId: string; paidLeaveDaysUsed: number },
+  params: { daysAfter: number; userId: string; note: string },
+) {
+  const deltaDays = params.daysAfter - slip.paidLeaveDaysUsed;
+  if (deltaDays === 0) return;
+  const membership = await tx.companyMembership.findFirst({ where: { companyId: slip.companyId, userId: slip.staffUserId }, select: { id: true } });
+  if (!membership) return;
+  await recordPaidLeaveUsageDelta(tx, { membershipId: membership.id, deltaDays, createdByUserId: params.userId, note: params.note });
+}
+
+export async function deleteDraftSalarySlip(salarySlipId: string, userId: string) {
   const slip = await prisma.salarySlip.findUniqueOrThrow({ where: { id: salarySlipId } });
   if (slip.status !== "DRAFT") throw new Error("not_deletable");
   // 週払いで後の分の明細があるものは消さない（期間がずれるため）
@@ -1619,11 +1633,14 @@ export async function deleteDraftSalarySlip(salarySlipId: string) {
     where: { companyId: slip.companyId, staffUserId: slip.staffUserId, targetMonth: slip.targetMonth, sequence: { gt: slip.sequence } },
   });
   if (later > 0) throw new Error("not_deletable");
-  await prisma.salarySlip.delete({ where: { id: slip.id } });
+  await prisma.$transaction(async (tx) => {
+    await returnPaidLeaveDays(tx, slip, { daysAfter: 0, userId, note: `${slip.targetMonth}分の給料明細を削除したため、使用日数を戻しました` });
+    await tx.salarySlip.delete({ where: { id: slip.id } });
+  });
 }
 
 // 「内容を修正する」で下書きに戻した明細を、最後に発行した内容に戻して発行済みにする（修正をやめる）
-export async function cancelSalarySlipRevision(salarySlipId: string) {
+export async function cancelSalarySlipRevision(salarySlipId: string, userId: string) {
   const slip = await prisma.salarySlip.findUniqueOrThrow({ where: { id: salarySlipId }, include: { issues: { orderBy: { issuedAt: "desc" }, take: 1 } } });
   const latest = slip.issues[0];
   if (slip.status !== "DRAFT" || !latest) throw new Error("not_revising");
@@ -1639,6 +1656,11 @@ export async function cancelSalarySlipRevision(salarySlipId: string) {
     paidLeaveDailyRate?: number;
   };
   await prisma.$transaction(async (tx) => {
+    await returnPaidLeaveDays(tx, slip, {
+      daysAfter: snap.paidLeaveDaysUsed ?? slip.paidLeaveDaysUsed,
+      userId,
+      note: `${slip.targetMonth}分の修正をやめたため、使用日数を戻しました`,
+    });
     await tx.salarySlipLine.deleteMany({ where: { salarySlipId: slip.id } });
     for (const l of snap.lines ?? []) {
       await tx.salarySlipLine.create({

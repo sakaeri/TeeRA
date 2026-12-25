@@ -168,6 +168,7 @@ model Company {
   workReportDigestHour      Int       @default(18)
   // 業務報告のまとめメールを最後に送った日時（次はここから後に届いた報告をまとめる）
   workReportDigestSentAt    DateTime?
+  startGuideHiddenAt        DateTime? // ホームの「はじめに」を✕で消した日時
   // 請求書の振込先（自社の受取口座）。CompanyMembershipの振込先は
   // スタッフ個人の給与受取口座で用途が異なるため、こちらは別フィールド。
   // インボイス登録番号とは違い発行済み請求書へのスナップショットは

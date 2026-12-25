@@ -89,6 +89,9 @@ export async function updatePromoItem(
 }
 
 export async function deletePromoItem(id: string) {
+  // 交換済みでまだ送っていない注文があると、注文ごと消えてスタッフのポイントだけ減ってしまう
+  const waiting = await prisma.promoRedemption.count({ where: { promoItemId: id, status: "PENDING_SHIPMENT" } });
+  if (waiting > 0) throw new Error("has_pending_orders");
   return prisma.promoItem.delete({ where: { id } });
 }
 

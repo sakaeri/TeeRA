@@ -1,6 +1,7 @@
 import "server-only";
 import { randomBytes } from "node:crypto";
 import { prisma } from "@/lib/prisma";
+import { stringIds } from "@/lib/allowanceScope";
 import type { InviteKind, CompanyRole, TeamRole } from "@/generated/prisma/enums";
 
 const INVITE_TTL_DAYS = 14;
@@ -89,6 +90,13 @@ export async function redeemInvite(token: string, userId: string) {
     const existing = await tx.companyMembership.findFirst({ where: { userId, companyId: invite.companyId } });
     if (existing) throw new Error("already_member_of_this_company");
 
+    // 同じ招待を2人がほぼ同時に開いても、1人だけが使えるように先に「使用済み」にする
+    const claimed = await tx.inviteToken.updateMany({
+      where: { id: invite.id, usedAt: null },
+      data: { usedAt: new Date(), usedByUserId: userId },
+    });
+    if (claimed.count === 0) throw new Error("invite_already_used");
+
     if (invite.kind === "STAFF" || invite.kind === "COMPANY_ADMIN_TRANSFER") {
       if (invite.upgradeProxyUserId) {
         // 本アカウントと連携する: move the proxy's memberships onto the real
@@ -130,6 +138,16 @@ export async function redeemInvite(token: string, userId: string) {
         });
         await tx.promoRedemption.updateMany({ where: { staffUserId: proxyUserId }, data: { staffUserId: userId } });
         await tx.privateFile.updateMany({ where: { subjectUserId: proxyUserId }, data: { subjectUserId: userId } });
+        await tx.staffInvoice.updateMany({ where: { staffUserId: proxyUserId }, data: { staffUserId: userId } });
+        // Userとつながっていない「IDだけ」の記録も付け替える（残すと、対象を絞った手当が選べなくなり、収支のチームも外れる）
+        await tx.staffFinanceTeam.updateMany({ where: { staffUserId: proxyUserId, companyId: invite.companyId }, data: { staffUserId: userId } });
+        await tx.shiftDeletionLog.updateMany({ where: { staffUserId: proxyUserId }, data: { staffUserId: userId } });
+        const scoped = await tx.allowance.findMany({ where: { companyId: invite.companyId }, select: { id: true, staffUserIds: true } });
+        for (const a of scoped) {
+          const ids = stringIds(a.staffUserIds);
+          if (!ids.includes(proxyUserId)) continue;
+          await tx.allowance.update({ where: { id: a.id }, data: { staffUserIds: ids.map((id) => (id === proxyUserId ? userId : id)) } });
+        }
         await tx.user.delete({ where: { id: proxyUserId } });
       } else {
         const role = invite.targetRole ?? "STAFF";
@@ -177,11 +195,6 @@ export async function redeemInvite(token: string, userId: string) {
       // company first (see redeemCompanyRelationshipInvite below).
       throw new Error("requires_company_relationship_redemption");
     }
-
-    await tx.inviteToken.update({
-      where: { id: invite.id },
-      data: { usedAt: new Date(), usedByUserId: userId },
-    });
 
     return invite;
   });
