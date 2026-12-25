@@ -13,7 +13,8 @@ import {
 import { isDone, type ShiftRow } from "@/lib/staffShiftStatus";
 import { AllowancePicker, missingAmounts, selectionFromAllowances, selectionToItems, type AllowanceSelection } from "@/components/AllowancePicker";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
-import { resolveClockIn, resolveClockOut } from "@/lib/reportTimes";
+import { useLongWorkConfirm } from "@/components/staff/useLongWorkConfirm";
+import { longWorkQuestion, resolveClockIn, resolveClockOut } from "@/lib/reportTimes";
 import { todayJst } from "@/lib/date";
 import { WorkReportThread } from "@/components/WorkReportThread";
 import { UnscheduledReportButton, type UnscheduledCompanyOption } from "@/components/staff/UnscheduledReportForm";
@@ -281,6 +282,9 @@ export function ShiftCard({
     previewIn && clockOutEdit ? resolveClockOut(previewIn, clockOutEdit, shift.clockOut ? new Date(shift.clockOut) : null) : null;
   const spanMinutes = previewIn && previewOut ? Math.round((previewOut.getTime() - previewIn.getTime()) / 60000) : null;
   const liveComputedMinutes = Math.max((spanMinutes ?? 0) - (Number(breakMinutes) || 0), 0);
+  const { confirmLongWork, longWorkDialog } = useLongWorkConfirm();
+  const longWork =
+    previewIn && previewOut ? longWorkQuestion(previewIn, previewOut, { start: shift.startTime, end: shift.endTime }) : null;
   const hasInvalidTimeRange = spanMinutes !== null && liveComputedMinutes <= 0;
   // 提出済み（差し戻し以外）は編集フォームを出さず、読み取り専用の
   // 報告内容にする。承認済みかどうかは上のバッジで分かるので、ここでは
@@ -731,7 +735,7 @@ export function ShiftCard({
                 type="button"
                 disabled={pending || !clockInEdit || !clockOutEdit || hasInvalidTimeRange || taskMissing || allowanceMissing.length > 0}
                 onClick={() =>
-                  startTransition(async () => {
+                  confirmLongWork(longWork, () => startTransition(async () => {
                     try {
                       setError(null);
                       const result = await submitWorkReportAction({
@@ -751,12 +755,13 @@ export function ShiftCard({
                     } catch {
                       setError("提出に失敗しました。");
                     }
-                  })
+                  }))
                 }
                 className="w-full rounded-lg bg-primary px-4 py-2.5 text-sm font-bold text-primary-foreground disabled:opacity-60"
               >
                 {editing ? "修正して提出する" : "業務報告を提出する"}
               </button>
+              {longWorkDialog}
               {editing ? (
                 <button type="button" onClick={() => setEditing(false)} className="text-xs text-muted underline">
                   修正をやめる
@@ -854,6 +859,19 @@ function BulkReportModal({ shifts, onClose }: { shifts: ShiftRow[]; onClose: () 
   ]
     .filter(Boolean)
     .join("・");
+
+  const { confirmLongWork, longWorkDialog } = useLongWorkConfirm();
+  // 長すぎる勤務の日があれば、出す前にまとめて1回だけ聞く
+  const longWork = included
+    .map((r) => {
+      const s = byId.get(r.shiftId);
+      if (!s || r.kind !== "WORKED" || !r.clockIn || !r.clockOut) return "";
+      const inAt = resolveClockIn(s.date, r.clockIn, s.clockIn ? new Date(s.clockIn) : null);
+      const outAt = resolveClockOut(inAt, r.clockOut, s.clockOut ? new Date(s.clockOut) : null);
+      const question = longWorkQuestion(inAt, outAt, { start: s.startTime, end: s.endTime });
+      return question ? `${Number(s.date.slice(5, 7))}/${Number(s.date.slice(8, 10))}：${question}` : "";
+    })
+    .join("");
 
   function submitAll() {
     setError(null);
@@ -1028,12 +1046,13 @@ function BulkReportModal({ shifts, onClose }: { shifts: ShiftRow[]; onClose: () 
         <button
           type="button"
           disabled={pending || included.length === 0 || invalid}
-          onClick={submitAll}
+          onClick={() => confirmLongWork(longWork || null, submitAll)}
           className="mt-3 w-full rounded-lg bg-primary px-4 py-2.5 text-sm font-bold text-primary-foreground disabled:opacity-60"
           data-testid="bulk-report-submit"
         >
           {pending ? "提出中…" : included.length > 0 ? `${submitLabel}を提出` : "提出するものがありません"}
         </button>
+        {longWorkDialog}
       </div>
     </div>
   );

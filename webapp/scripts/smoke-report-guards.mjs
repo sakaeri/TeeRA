@@ -131,6 +131,29 @@ try {
   await staff.waitForTimeout(1500);
   log("そのまま提出して7時間", minutes(planned) === "420");
 
+  // 4b 長すぎる勤務は、出す前に確かめる（退勤の午前・午後の入れ間違い）
+  const long = shift(-9, "06:30", "14:30");
+  await staff.goto(U + "/staff/timecard");
+  const lc = staff.locator(`#shift-${long}`).first();
+  await staff.waitForTimeout(1000);
+  await lc.locator("input[type=time]").nth(1).fill("02:30");
+  await lc.getByRole("button", { name: "業務報告を提出する" }).click();
+  await staff.getByText("退勤が翌日の2:30で、20時間の勤務になります。合っていますか？").waitFor();
+  if (shots) await staff.screenshot({ path: `${shots}/long.png` });
+  await staff.getByRole("button", { name: "時刻を直す" }).click();
+  await staff.waitForTimeout(500);
+  log("「時刻を直す」では提出されない", minutes(long) === "");
+  await lc.getByRole("button", { name: "業務報告を提出する" }).click();
+  await staff.getByRole("button", { name: "合っています", exact: true }).click();
+  await staff.waitForTimeout(1500);
+  log("「合っています」で提出される", minutes(long) === "1200");
+  const duty = shift(-13, "08:00", "02:00");
+  await staff.goto(U + "/staff/timecard");
+  await staff.waitForTimeout(1000);
+  await staff.locator(`#shift-${duty}`).getByRole("button", { name: "業務報告を提出する" }).click();
+  await staff.waitForTimeout(1500);
+  log("予定からして長い勤務は聞かずに提出できる", minutes(duty) === "1080");
+
   // 5 取り消されたシフトを古い画面から報告
   const cancelled = shift(-8, "09:00", "12:00");
   await staff.goto(U + "/staff/timecard");
@@ -145,6 +168,13 @@ try {
   const n2 = shift(-11, "21:00", "04:00");
   await staff.goto(U + "/staff/timecard");
   await staff.click("[data-testid=bulk-report-open]");
+  const lastOut = staff.locator("[data-testid=bulk-report-row]").last().locator("input[type=time]").nth(1);
+  await lastOut.fill("17:00");
+  await staff.click("[data-testid=bulk-report-submit]");
+  await staff.getByText(/退勤が翌日の17:00で、19時間の勤務/).waitFor();
+  await staff.getByRole("button", { name: "時刻を直す" }).click();
+  log("まとめて報告でも長すぎる勤務を確かめ、直すと一覧に戻る", await lastOut.isVisible());
+  await lastOut.fill("05:00");
   await staff.click("[data-testid=bulk-report-submit]");
   await staff.waitForTimeout(3000);
   log("夜勤もまとめて報告できる", minutes(n1) === "420" && minutes(n2) === "420");

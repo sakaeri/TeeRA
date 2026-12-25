@@ -1,6 +1,8 @@
 "use client";
 
 import { useState, useTransition } from "react";
+import { useLongWorkConfirm } from "@/components/staff/useLongWorkConfirm";
+import { longWorkQuestion, resolveClockIn, resolveClockOut } from "@/lib/reportTimes";
 import { submitUnscheduledWorkReportAction } from "@/app/staff/actions";
 import { todayJst } from "@/lib/date";
 import { taskNamesForWorkplace } from "@/lib/workplaceTaskNames";
@@ -107,6 +109,12 @@ function UnscheduledReportModal({
   const allowanceOptions =
     relationshipId === null ? [] : (company.allowanceOptions ?? []).filter((o) => allowanceAppliesTo(o, { companyRelationshipId: relationshipId || null }));
   const allowanceMissing = missingAmounts(allowanceSelection, allowanceOptions);
+
+  const { confirmLongWork, longWorkDialog } = useLongWorkConfirm();
+  function confirmAndSubmit() {
+    const inAt = resolveClockIn(date, clockIn);
+    confirmLongWork(longWorkQuestion(inAt, resolveClockOut(inAt, clockOut)), submit);
+  }
 
   function submit() {
     setError(null);
@@ -285,11 +293,12 @@ function UnscheduledReportModal({
         <button
           type="button"
           disabled={pending || relationshipId === null || !date || !clockIn || !clockOut || allowanceMissing.length > 0}
-          onClick={submit}
+          onClick={confirmAndSubmit}
           className="mt-4 w-full rounded-lg bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground disabled:opacity-60"
         >
           {pending ? "提出中…" : "業務報告を提出する"}
         </button>
+        {longWorkDialog}
       </div>
     </div>
   );
