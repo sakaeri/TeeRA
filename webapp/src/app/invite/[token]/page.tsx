@@ -139,6 +139,11 @@ export default async function InvitePage({
             この招待URLは古く、すでに別の会社と連携済みです。招待元に新しい招待URLを発行してもらってください。
           </p>
         ) : null}
+        {errorKey === "own_company_invite" ? (
+          <p className="mb-4 text-sm text-red-600">
+            これは自分の会社の招待URLです。相手の会社に送ってください。
+          </p>
+        ) : null}
         {errorKey === "already_linked_to_this_company" ? (
           <p className="mb-4 text-sm text-red-600">
             この会社とはすでに連携済みです。

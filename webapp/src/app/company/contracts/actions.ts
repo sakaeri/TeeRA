@@ -32,7 +32,8 @@ import {
 import { attachPrivateFile } from "@/lib/domain/privateFiles";
 import { assertClientOfCompany } from "@/lib/domain/ownership";
 import { createStaffNotice } from "@/lib/domain/notices";
-import { moveContractStartEarlier } from "@/lib/domain/payroll";
+import { moveContractStartEarlier, moveContractEndLater } from "@/lib/domain/payroll";
+import { cancelFutureShiftsOf } from "@/lib/domain/futureShifts";
 import { listAllowances } from "@/lib/domain/allowances";
 import {
   alignStaffRateName,
@@ -486,8 +487,8 @@ export async function assignExistingTemplateAction(templateId: string, staffUser
 //   実効日で解決するため終了しても変わらない — payroll.tsの日付ベース解決を参照）
 // - 期間を空けての再雇用時は、改めて契約書を生成/割り当てて本人に同意して
 //   もらう（スタッフ本人による自由選択は廃止済み — contracts.tsのコメント参照）
-export async function endStaffContractAction(staffContractId: string, noticeGivenAt: string | null) {
-  const { membership } = await requireCompanyAdminOrEditor();
+export async function endStaffContractAction(staffContractId: string, noticeGivenAt: string | null, cancelFutureShifts = false) {
+  const { userId, membership } = await requireCompanyAdminOrEditor();
 
   const contract = await prisma.staffContract.findFirstOrThrow({
     where: { id: staffContractId, template: { companyId: membership.companyId } },
@@ -495,6 +496,10 @@ export async function endStaffContractAction(staffContractId: string, noticeGive
   const staffTeamIds = await getStaffTeamIds(contract.staffUserId);
   if (!canManageAny(membership, staffTeamIds)) throw new Error("forbidden");
   await endStaffContract({ staffContractId, noticeGivenAt: noticeGivenAt ? new Date(noticeGivenAt) : null });
+  if (cancelFutureShifts) {
+    await cancelFutureShiftsOf({ membership, actorUserId: userId, staffUserId: contract.staffUserId, endingContractId: contract.id });
+    revalidatePath("/company/calendar");
+  }
   revalidatePath("/company/roster");
   revalidatePath("/company");
 }
@@ -622,6 +627,23 @@ export async function moveContractStartEarlierAction(staffContractId: string, ne
     companyId: membership.companyId,
     staffUserId: contract.staffUserId,
     message: `雇用契約の開始日を${m}月${d}日に変更しました（実際に働き始めた日に合わせました）`,
+  });
+  revalidatePath("/company/payroll");
+  revalidatePath("/company/roster");
+}
+
+// 給料明細の案内から：雇用契約の終了日を、実際に最後に働いた日に合わせる
+export async function moveContractEndLaterAction(staffContractId: string, newEnd: string) {
+  const { membership } = await requireCompanyAdminOrEditor();
+  const contract = await prisma.staffContract.findFirstOrThrow({ where: { id: staffContractId, template: { companyId: membership.companyId } } });
+  if (!canManageAny(membership, await getStaffTeamIds(contract.staffUserId))) throw new Error("forbidden");
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(newEnd)) throw new Error("invalid_date");
+  await moveContractEndLater(contract.id, new Date(`${newEnd}T00:00:00.000Z`));
+  const [, m, d] = newEnd.split("-").map(Number);
+  await createStaffNotice({
+    companyId: membership.companyId,
+    staffUserId: contract.staffUserId,
+    message: `雇用契約の終了日を${m}月${d}日に変更しました（実際に働いた日に合わせました）`,
   });
   revalidatePath("/company/payroll");
   revalidatePath("/company/roster");

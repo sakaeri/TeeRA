@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useTransition } from "react";
-import { moveContractStartEarlierAction } from "@/app/company/contracts/actions";
+import { moveContractStartEarlierAction, moveContractEndLaterAction } from "@/app/company/contracts/actions";
 import type { SalaryContractNotice } from "@/lib/domain/payroll";
 
 const md = (ymd: string) => {
@@ -32,6 +32,33 @@ export function ContractNotice({ notice, staffName, staffUserId }: { notice: Sal
           <div className="mt-1.5">
             <Link href={contractsHref} className={linkClass}>
               契約書を作る
+            </Link>
+          </div>
+        </>
+      ) : notice.kind === "monthly_ended" ? (
+        <p>契約は{md(notice.contractEnd)}で終わっています。月給は満額で入れているので、日割りにする時は金額を直してください。</p>
+      ) : notice.kind === "after_end" ? (
+        <>
+          <p>
+            契約は{md(notice.contractEnd)}で終わっています。その後の
+            {notice.firstDate === notice.lastDate ? md(notice.firstDate) : `${md(notice.firstDate)}〜${md(notice.lastDate)}`}
+            の勤務（{notice.count}件）が、まだ入っていません。
+          </p>
+          <div className="mt-1.5 flex flex-wrap gap-2">
+            <button
+              type="button"
+              disabled={pending}
+              onClick={() => {
+                if (!confirm(`雇用契約の終了日を${md(notice.lastDate)}に直します。${staffName}さんにもお知らせが届きます。よろしいですか？`)) return;
+                startTransition(() => moveContractEndLaterAction(notice.contractId, notice.lastDate));
+              }}
+              className="rounded-md bg-primary px-2.5 py-1 font-semibold text-primary-foreground disabled:opacity-60"
+              data-testid="move-contract-end"
+            >
+              終了日を{md(notice.lastDate)}に直す
+            </button>
+            <Link href={contractsHref} className={linkClass}>
+              新しい契約書を作る
             </Link>
           </div>
         </>

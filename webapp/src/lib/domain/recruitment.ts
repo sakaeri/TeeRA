@@ -438,6 +438,12 @@ async function placedRelationshipIds(companyId: string, staffUserId: string) {
   return new Set(placements.map((p) => p.companyRelationshipId));
 }
 
+// その会社との契約が全部「終了」になっている人（退職など）。契約書をまだ作っていない人・同意待ちの人は含まない
+async function hasOnlyEndedContracts(client: Tx | typeof prisma, companyId: string, staffUserId: string) {
+  const contracts = await client.staffContract.findMany({ where: { staffUserId, template: { companyId } }, select: { status: true } });
+  return contracts.length > 0 && contracts.every((c) => c.status === "ENDED");
+}
+
 async function placedClientCompanyIds(companyId: string, staffUserId: string) {
   const placements = await prisma.staffPlacement.findMany({
     where: {
@@ -457,6 +463,7 @@ async function placedClientCompanyIds(companyId: string, staffUserId: string) {
 // 所属していない相手向けの情報のため、既に所属関係のあるスタッフには
 // 呼び出し側（呼び出し元コンポーネント）で伏せて表示する。
 export async function listOpenRecruitmentsForStaff(params: { companyId: string; staffUserId: string }) {
+  if (await hasOnlyEndedContracts(prisma, params.companyId, params.staffUserId)) return [];
   const [clientCompanyIds, placedRelIds] = await Promise.all([
     placedClientCompanyIds(params.companyId, params.staffUserId),
     placedRelationshipIds(params.companyId, params.staffUserId),
@@ -876,6 +883,9 @@ export async function applyToRecruitment(params: { recruitmentId: string; staffU
       onBehalfRelationship && onBehalfRelationship.agencyCompanyId === recruitment.companyId
         ? { id: onBehalfRelationship.id, agencyCompanyId: recruitment.companyId }
         : await findAgencyPlacementForApply(tx, recruitment.companyId, params.staffUserId);
+    if (await hasOnlyEndedContracts(tx, placementRelationship?.agencyCompanyId ?? recruitment.companyId, params.staffUserId)) {
+      throw new Error("contract_ended");
+    }
     if (placementRelationship) {
       const existingTaskName = await tx.companyPlacementRate.findFirst({
         where: {

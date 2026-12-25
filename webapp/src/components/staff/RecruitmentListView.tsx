@@ -30,6 +30,7 @@ type Row = {
 const WEEKDAYS = ["日", "月", "火", "水", "木", "金", "土"];
 
 const APPLY_ERROR_LABEL: Record<string, string> = {
+  contract_ended: "契約が終わっているため、エントリーできません。会社に連絡してください。",
   recruitment_full: "満員になりました。",
   shift_conflict: "同じ時間に、ほかのシフトが入っています。",
   recruitment_not_open: "この募集は終わりました。",

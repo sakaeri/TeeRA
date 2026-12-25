@@ -227,6 +227,8 @@ export async function redeemCompanyRelationshipInvite(
     if (invite.kind !== "CLIENT_UPGRADE" && invite.kind !== "AGENCY_UPGRADE") {
       throw new Error("wrong_invite_kind");
     }
+    // 自分の会社が出した招待を自分で受けると、自社が自社の依頼主になってしまう
+    if (invite.companyId === redeemingCompanyId) throw new Error("own_company_invite");
 
     if (invite.companyRelationshipId) {
       // 古い（本来は無効化されているはずの）招待URLが後から使われて、既に
@@ -240,6 +242,17 @@ export async function redeemCompanyRelationshipInvite(
       if (currentCounterpartId && currentCounterpartId !== redeemingCompanyId) {
         throw new Error("relationship_already_linked");
       }
+      // 同じ会社ともう別の行でつながっている時は、2件に分かれてしまうのでつながない
+      const duplicate = await tx.companyRelationship.findFirst({
+        where: {
+          id: { not: relationship.id },
+          ...(invite.kind === "CLIENT_UPGRADE"
+            ? { agencyCompanyId: relationship.agencyCompanyId ?? invite.companyId, clientCompanyId: redeemingCompanyId }
+            : { agencyCompanyId: redeemingCompanyId, clientCompanyId: relationship.clientCompanyId ?? invite.companyId }),
+        },
+        select: { id: true },
+      });
+      if (duplicate) throw new Error("already_linked_to_this_company");
 
       const data =
         invite.kind === "CLIENT_UPGRADE"

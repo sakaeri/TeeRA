@@ -10,7 +10,7 @@ import { reportDisplay } from "@/lib/workReportDisplay";
 import { resolveRateVersion } from "@/lib/domain/contracts";
 import { computeInvoiceTotals } from "@/lib/domain/invoicing";
 import { describeCancelRule, type CancelRule } from "@/lib/domain/cancellation";
-import { todayJstParts } from "@/lib/date";
+import { todayJst, todayJstParts } from "@/lib/date";
 
 function serializeCancelRule(r: CancelRule) {
   return {
@@ -331,6 +331,8 @@ export async function setRelationshipStatus(params: {
 // 稼働実績（シフト・請求書・配属）が一件も無ければ、相手が仮アカウントか
 // 本アカウントかを問わず削除できる。実績が一件でもあれば、方向の間違いに
 // 気づいた場合でも安全のため削除は拒否する（has_activity）。
+// この依頼主のオーダーが募集中の時も拒否する（has_open_orders）。消すと依頼主なしの
+// オーダーになり、配属していないスタッフにも出てしまうため。
 export async function deleteCompanyRelationship(params: { companyId: string; companyRelationshipId: string }) {
   await prisma.companyRelationship.findFirstOrThrow({
     where: { id: params.companyRelationshipId, ownerCompanyId: params.companyId },
@@ -342,6 +344,11 @@ export async function deleteCompanyRelationship(params: { companyId: string; com
     prisma.staffPlacement.count({ where: { companyRelationshipId: params.companyRelationshipId } }),
   ]);
   if (shiftCount > 0 || invoiceCount > 0 || placementCount > 0) throw new Error("has_activity");
+
+  const openOrders = await prisma.publicRecruitment.count({
+    where: { companyRelationshipId: params.companyRelationshipId, status: "PUBLISHED", date: { gte: new Date(`${todayJst()}T00:00:00.000Z`) } },
+  });
+  if (openOrders > 0) throw new Error("has_open_orders");
 
   await prisma.companyRelationship.delete({ where: { id: params.companyRelationshipId } });
 }
