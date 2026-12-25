@@ -71,16 +71,18 @@ try {
   // --- トップページから ---
   const top = await newPage();
   await top.goto(`${base}/register`);
-  log("コードが無い登録画面では、先に会社かスタッフかを選ぶ", (await top.getByTestId("register-chooser").count()) === 1 && (await top.locator("#email").count()) === 0);
-  await top.click("text=スタッフとして働く");
-  await top.getByTestId("staff-guide").waitFor();
-  log("スタッフを選ぶと、登録欄は出ず、招待URLの案内だけが出る", (await top.locator("input").count()) === 0);
-  await top.click("text=← 選び直す");
-  await top.click("text=会社として使う");
+  log("招待もコードも無い登録画面には登録欄が無く、招待URLの案内が出る", (await top.locator("input").count()) === 0 && (await top.getByTestId("staff-guide").count()) === 1);
+  await top.goto(base);
+  await top.getByRole("link", { name: "会社の申し込み（無料）" }).first().click();
+  await top.waitForURL(`${base}/register?as=company`);
   await top.fill("#companyName", `自分で申込${s}`);
   await top.fill("#phoneNumber", "123");
   await fillPersonName(top, "申込花子");
   await top.fill("#email", mail("top"));
+  await top.click("button[type=submit]");
+  await top.waitForTimeout(800);
+  log("代表者か管理を任された者だと確認しないと、申し込めない", psql(`select count(*) from "User" where email='${mail("top")}';`) === "0" && (await top.locator('[name="isCompanyManager"]').evaluate((el) => !el.validity.valid)));
+  await top.check('[name="isCompanyManager"]');
   await top.click("button[type=submit]");
   await top.getByText("電話番号を正しく入力してください").waitFor({ timeout: 10000 });
   log(
@@ -110,10 +112,47 @@ try {
   await openMail(staff, from);
   await staff.waitForURL(/\/invite\//);
   await staff.goto(`${base}/home`);
-  await staff.waitForURL(`${base}/register/company`);
-  log("会社に入っていないスタッフには、会社を作る欄が出ない", (await staff.locator("#name").count()) === 0 && (await staff.getByTestId("staff-guide").count()) === 1);
+  await staff.waitForURL(`${base}/invite/sc-staff-${s}`, { timeout: 15000 });
+  log("「参加する」を押さずに閉じた人は、次に開くとその招待の画面に戻る", (await staff.getByText("参加する").count()) > 0);
   await staff.goto(`${base}/register/company?invite=sc-staff-${s}`);
   log("スタッフの招待URLを付けても、会社を作る欄は出ない", (await staff.locator("#name").count()) === 0);
+
+  // 招待URL → ログイン → 新規登録 と回り道しても、招待が消えない
+  const detour = await newPage();
+  await detour.goto(`${base}/invite/sc-staff-${s}`);
+  await detour.getByRole("link", { name: "ログイン" }).click();
+  await detour.waitForURL(/\/login/);
+  await detour.getByRole("link", { name: "新規登録" }).click();
+  await detour.waitForURL(`${base}/register?invite=sc-staff-${s}`);
+  log("招待URLからログイン画面へ行き、「新規登録」を押しても、招待の登録に戻る", (await detour.locator("#phoneNumber").count()) === 0 && (await detour.locator("#email").count()) === 1);
+
+  // 会社として申し込んだ直後に、招待URLから登録し直した
+  const redo = await newPage();
+  await redo.goto(`${base}/register`);
+  await fillPersonName(redo, "直後三郎");
+  await redo.fill("#email", mail("redo"));
+  from = mark();
+  await redo.click("button[type=submit]");
+  await redo.getByText("確認メールを送信しました").waitFor({ timeout: 10000 });
+  await redo.goto(`${base}/register?invite=sc-staff-${s}`);
+  await fillPersonName(redo, "直後三郎");
+  await redo.fill("#email", mail("redo"));
+  await redo.click("button[type=submit]");
+  await redo.getByText("確認メールを送信しました").waitFor({ timeout: 10000 });
+  await openMail(redo, from);
+  await redo.waitForURL(/\/(invite|register\/company)/, { timeout: 15000 });
+  log("間違えて会社で申し込んだ直後でも、招待URLから登録し直せば、招待の画面に進む", redo.url().endsWith(`/invite/sc-staff-${s}`));
+
+  // 期限が切れた招待
+  psql(`update "InviteToken" set "expiresAt" = now() - interval '1 day' where token='sc-staff-${s}';`);
+  await detour.goto(`${base}/invite/sc-staff-${s}`);
+  log(
+    "期限切れの招待URLでは、新しいURLをもらうよう案内し、トップページへは送らない",
+    (await detour.getByText("新しい招待URLを送ってください").count()) === 1 && (await detour.getByRole("link", { name: "ログイン" }).getAttribute("href")) === "/login",
+  );
+  await staff.goto(`${base}/home`);
+  await staff.waitForURL(`${base}/register/company`);
+  log("使える招待が無いスタッフにも、会社を作る欄は出ない", (await staff.locator("#name").count()) === 0 && (await staff.getByTestId("staff-guide").count()) === 1);
   await staff.goto(`${base}/register/company?code=deadbeef0000`);
   log("でたらめなコードでも、会社を作る欄は出ない", (await staff.locator("#name").count()) === 0);
   const otherCode = psql(`select code from "SignupCode" where "companyName"='自分で申込${s}';`);
@@ -131,12 +170,13 @@ try {
   log("止めたURLのコードを送っても、会社は作られない", companiesOf("staff") === "0");
   const late = await newPage();
   await late.goto(url);
-  log("止めたURLを開くと、使えないと分かり、申し込みの入口が出る", (await late.getByTestId("signup-code-invalid").count()) === 1 && (await late.getByTestId("register-chooser").count()) === 1);
+  log("止めたURLを開くと、使えないと分かる", (await late.getByText("この登録用URLは、今は使えません").count()) === 1 && (await late.locator("input").count()) === 0);
 
   // --- アカウントだけある人が、会社として申し込む ---
-  await staff.getByRole("button", { name: "会社としてシフト管理に使う方はこちら" }).click();
+  await staff.getByRole("button", { name: "スタッフを管理する会社の代表者・担当者の方はこちら" }).click();
   await staff.fill("#companyName", `兼業会社${s}`);
   await staff.fill("#phoneNumber", "09012345678");
+  await staff.check('[name="isCompanyManager"]');
   from = mark();
   await staff.getByRole("button", { name: "登録用URLをメールで受け取る" }).click();
   await staff.getByTestId("company-application-sent").waitFor({ timeout: 10000 });

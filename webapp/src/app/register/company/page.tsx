@@ -4,6 +4,7 @@ import { CompanyApplicationForm } from "@/components/auth/CompanyApplicationForm
 import { CreateCompanyForm } from "@/components/auth/CreateCompanyForm";
 import { StaffJoinGuide } from "@/components/auth/StaffJoinGuide";
 import { logoutAction } from "@/app/actions/auth";
+import { findUnansweredInvite } from "@/lib/domain/invites";
 import { findCompanySignupGrant } from "@/lib/domain/signupCodes";
 
 // どこの会社にも入っていない人の画面。会社を作る欄は、申込コードがある人（と、取引先から招待された人）
@@ -20,6 +21,10 @@ export default async function CreateCompanyPage({
     redirect(inviteToken ? `/invite/${inviteToken}` : "/home");
   }
   const grant = await findCompanySignupGrant(userId, { code, inviteToken });
+  if (!grant) {
+    const unanswered = await findUnansweredInvite(userId);
+    if (unanswered) redirect(`/invite/${unanswered}`);
+  }
 
   return (
     <main className="mx-auto flex w-full max-w-sm flex-1 flex-col justify-center px-6 py-16">

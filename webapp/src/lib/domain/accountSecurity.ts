@@ -316,7 +316,15 @@ export async function registerPendingUser(params: { name: string; email: string 
 }
 
 export async function sendRegistrationMagicLink(userId: string, inviteToken?: string) {
-  if (await wasRecentlySent(userId, "MAGIC_LINK")) return;
+  if (await wasRecentlySent(userId, "MAGIC_LINK")) {
+    // 送ったばかりのメールをそのまま使う。普通に登録した直後に招待URLから登録し直した人が、
+    // 招待の無いリンクで会社を作る画面へ行かないように、行き先だけ新しい方に合わせる
+    await prisma.accountActionToken.updateMany({
+      where: { userId, kind: "MAGIC_LINK", usedAt: null, codeHash: null, redirectTo: null },
+      data: { inviteToken: inviteToken || null },
+    });
+    return;
+  }
 
   const user = await prisma.user.findUniqueOrThrow({ where: { id: userId } });
   const token = generateToken();

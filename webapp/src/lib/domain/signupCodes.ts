@@ -20,11 +20,14 @@ export async function findSharedSignupCode(code: string | undefined) {
 }
 
 // 本人の申し込み。やり直したら、前の申し込みは消す
-export async function createCompanyApplication(userId: string, application: { companyName: string; phoneNumber: string }) {
+export async function createCompanyApplication(
+  userId: string,
+  { companyName, phoneNumber }: { companyName: string; phoneNumber: string },
+) {
   const [, created] = await prisma.$transaction([
     prisma.signupCode.deleteMany({ where: { forUserId: userId, companies: { none: {} } } }),
     prisma.signupCode.create({
-      data: { code: newCode(), label: SELF_APPLICATION_LABEL, forUserId: userId, ...application },
+      data: { code: newCode(), label: SELF_APPLICATION_LABEL, forUserId: userId, companyName, phoneNumber },
     }),
   ]);
   return created;

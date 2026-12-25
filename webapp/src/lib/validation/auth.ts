@@ -16,6 +16,7 @@ export const CompanyApplicationSchema = z.object({
     .refine((v) => /^[0-9()-]+$/.test(v) && /^0\d{9,10}$/.test(v.replace(/\D/g, "")), {
       error: "電話番号を正しく入力してください（例：03-1234-5678）。",
     }),
+  isCompanyManager: z.literal("on", { error: "会社の代表者か、管理を任された方だけが申し込めます。" }),
 });
 
 export const CreateCompanySchema = z.object({

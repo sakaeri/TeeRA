@@ -70,12 +70,20 @@ export function LoginForm({ from, notice }: { from?: string; notice?: LoginNotic
 
       <p className="mt-2 text-center text-sm text-muted">
         アカウントをお持ちでない方は{" "}
-        <Link href="/register" className="text-primary underline">
+        <Link href={registerHref(from)} className="text-primary underline">
           新規登録
         </Link>
       </p>
     </form>
   );
+}
+
+// 招待URLや会社の登録用URLからログイン画面に来た人は、「新規登録」を押しても元の登録に戻す
+function registerHref(from: string | undefined) {
+  const invite = from?.match(/^\/invite\/([^/?#]+)$/)?.[1];
+  if (invite) return `/register?invite=${invite}`;
+  const code = from?.match(/^\/register\/company\?code=([^&#]+)$/)?.[1];
+  return code ? `/register?code=${code}` : "/register";
 }
 
 // メールを送った後。ホーム画面に追加したアプリではメールのリンクがブラウザで開いて

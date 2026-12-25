@@ -99,8 +99,8 @@ try {
   const heroRes = await page.request.get(`http://localhost:3000${heroShotSrc}`);
   log(`${heroShotSrc} loads without an auth redirect (status ${heroRes.status()})`, heroRes.status() === 200);
 
-  const ctaHrefs = await page.locator('a:has-text("無料で始める")').evaluateAll((els) => els.map((e) => e.getAttribute("href")));
-  log("both 無料で始める CTAs link to /register", ctaHrefs.length === 2 && ctaHrefs.every((h) => h === "/register"));
+  const ctaHrefs = await page.locator('a:has-text("会社の申し込み（無料）")').evaluateAll((els) => els.map((e) => e.getAttribute("href")));
+  log("both 会社の申し込み CTAs link to the company application", ctaHrefs.length === 2 && ctaHrefs.every((h) => h === "/register?as=company"));
 
   const loginHrefs = await page.locator('a:has-text("ログイン")').evaluateAll((els) => els.map((e) => e.getAttribute("href")));
   log("ログイン links point to /login", loginHrefs.length > 0 && loginHrefs.every((h) => h === "/login"));

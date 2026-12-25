@@ -22,6 +22,7 @@ try {
   await page.goto("http://localhost:3000/register?as=company");
   await page.fill("#companyName", "氏名確認株式会社");
   await page.fill("#phoneNumber", "03-1234-5678");
+  await page.check('[name="isCompanyManager"]');
   await family.fill("山田");
   await page.fill("#email", email);
   await page.click("button[type=submit]");

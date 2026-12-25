@@ -8,6 +8,7 @@ export function CompanyApplicationFields({ errors }: { errors?: NonNullable<Form
   // 送信の後にフォームが空に戻っても、入れたものが消えないように持っておく
   const [companyName, setCompanyName] = useState("");
   const [phoneNumber, setPhoneNumber] = useState("");
+  const [isManager, setIsManager] = useState(false);
   const field = "rounded-lg border border-border bg-white px-3.5 py-2.5 text-sm outline-none focus:border-primary";
   return (
     <>
@@ -47,6 +48,20 @@ export function CompanyApplicationFields({ errors }: { errors?: NonNullable<Form
         <p className="text-xs text-muted">会社の基本情報に入ります（後から変えられます）。</p>
         {errors?.phoneNumber ? <p className="text-xs text-red-600">{errors.phoneNumber[0]}</p> : null}
       </div>
+      <label className="flex items-start gap-2 rounded-lg bg-background px-3 py-2.5 text-sm">
+        <input
+          type="checkbox"
+          name="isCompanyManager"
+          required
+          checked={isManager}
+          onChange={(e) => setIsManager(e.target.checked)}
+          className="mt-0.5 h-4 w-4 shrink-0"
+        />
+        <span>
+          この会社の代表者か、スタッフの管理を任された者です
+          {errors?.isCompanyManager ? <span className="mt-1 block text-xs text-red-600">{errors.isCompanyManager[0]}</span> : null}
+        </span>
+      </label>
     </>
   );
 }

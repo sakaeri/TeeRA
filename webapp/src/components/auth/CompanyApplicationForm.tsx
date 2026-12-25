@@ -19,14 +19,14 @@ export function CompanyApplicationForm() {
   }
   if (!open) {
     return (
-      <button type="button" onClick={() => setOpen(true)} className="w-full text-center text-sm text-muted underline">
-        会社としてシフト管理に使う方はこちら
+      <button type="button" onClick={() => setOpen(true)} className="w-full text-center text-xs text-muted underline">
+        スタッフを管理する会社の代表者・担当者の方はこちら
       </button>
     );
   }
   return (
     <form action={action} className="flex flex-col gap-4 rounded-2xl border border-border bg-white/60 p-6">
-      <h2 className="text-base font-semibold">会社として申し込む</h2>
+      <h2 className="text-base font-semibold">会社の申し込み</h2>
       <CompanyApplicationFields errors={state?.errors} />
       <button
         type="submit"
