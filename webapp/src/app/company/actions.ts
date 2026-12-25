@@ -1056,3 +1056,11 @@ export async function updateReportApprovalTimingAction(companyRelationshipId: st
   revalidatePath("/company/roster");
   revalidatePath("/company");
 }
+
+// ホームの「はじめに」を✕で消す（会社ごと。もう出さない）
+export async function hideStartGuideAction() {
+  const { membership } = await requireCompanyAdminOrEditor();
+  if (!canManageCompanySettings(membership)) throw new Error("forbidden");
+  await prisma.company.update({ where: { id: membership.companyId }, data: { startGuideHiddenAt: new Date() } });
+  revalidatePath("/company");
+}

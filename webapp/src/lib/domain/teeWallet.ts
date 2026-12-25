@@ -58,7 +58,9 @@ export async function confirmStripeCharge(stripeSessionId: string) {
   if (!charge || charge.status !== "PENDING") return;
 
   await prisma.$transaction(async (tx) => {
-    await tx.stripeCharge.update({ where: { id: charge.id }, data: { status: "SUCCEEDED" } });
+    // Stripeから同じ連絡がほぼ同時に2回来ても、Teeを足すのは1回だけ
+    const claimed = await tx.stripeCharge.updateMany({ where: { id: charge.id, status: "PENDING" }, data: { status: "SUCCEEDED" } });
+    if (claimed.count === 0) return;
     await postLedgerEntry(tx, {
       companyId: charge.companyId,
       type: "CHARGE_CARD",

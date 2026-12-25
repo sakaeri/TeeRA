@@ -29,6 +29,13 @@ type Row = {
 
 const WEEKDAYS = ["日", "月", "火", "水", "木", "金", "土"];
 
+const APPLY_ERROR_LABEL: Record<string, string> = {
+  recruitment_full: "満員になりました。",
+  shift_conflict: "同じ時間に、ほかのシフトが入っています。",
+  recruitment_not_open: "この募集は終わりました。",
+  recruitment_in_past: "この募集は終わりました。",
+};
+
 function formatDateJa(dateStr: string) {
   const [, m, d] = dateStr.split("-").map(Number);
   const dow = new Date(`${dateStr}T00:00:00Z`).getUTCDay();
@@ -213,7 +220,7 @@ function RecruitmentCards({
       if (result.error) {
         setErrors((prev) => ({
           ...prev,
-          [id]: result.error === "recruitment_full" ? "満員になりました。" : "応募できませんでした。",
+          [id]: APPLY_ERROR_LABEL[result.error] ?? "応募できませんでした。",
         }));
       } else {
         onApplied(id);

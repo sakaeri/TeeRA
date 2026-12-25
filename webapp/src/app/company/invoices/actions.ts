@@ -43,11 +43,18 @@ async function assertAccess(invoiceId: string) {
   return { userId, membership, invoice };
 }
 
+// 発行済みの明細は、開いたままの古い画面からは直せない（「内容を修正する」で下書きに戻してから直す）
+async function assertDraft(id: string) {
+  const access = await assertAccess(id);
+  if (access.invoice.status !== "DRAFT") throw new Error("not_draft");
+  return access;
+}
+
 export async function addCustomLineAction(
   invoiceId: string,
   input: { staffName: string; description: string; hours: number; unit?: string | null; rate: number; taxRatePercent: number },
 ) {
-  await assertAccess(invoiceId);
+  await assertDraft(invoiceId);
   await addCustomLine({ invoiceId, ...input, unit: isQuantityUnit(input.unit) ? input.unit : null });
   revalidatePath("/company/invoices");
 }
@@ -57,14 +64,14 @@ export async function updateLineAction(
   changes: { hours?: number; rate?: number; taxRatePercent?: number },
 ) {
   const line = await prisma.invoiceLine.findUniqueOrThrow({ where: { id: lineId } });
-  await assertAccess(line.invoiceId);
+  await assertDraft(line.invoiceId);
   await updateLine(lineId, changes);
   revalidatePath("/company/invoices");
 }
 
 export async function deleteLineAction(lineId: string) {
   const line = await prisma.invoiceLine.findUniqueOrThrow({ where: { id: lineId } });
-  await assertAccess(line.invoiceId);
+  await assertDraft(line.invoiceId);
   await deleteLine(lineId);
   revalidatePath("/company/invoices");
 }
@@ -154,6 +161,11 @@ export async function issueInvoiceAction(invoiceId: string): Promise<TeeSpendRes
     await issueInvoice({ invoiceId, issuedByUserId: userId });
   } catch (e) {
     if (isTeeShortage(e)) return { ok: false, reason: "insufficient_tee" };
+    // もう発行されている（2回押した時など）
+    if (e instanceof Error && e.message === "already_issued") {
+      revalidatePath("/company/invoices");
+      return { ok: true };
+    }
     throw e;
   }
   revalidatePath("/company/invoices");

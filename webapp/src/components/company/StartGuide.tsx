@@ -1,39 +1,45 @@
-import Link from "next/link";
+"use client";
 
-// 登録したばかりの会社のホームに出す、最初の3ステップ（スタッフ→シフト→業務報告の承認）。
-// 今やるところだけをボタンにする
+import { useState, useTransition } from "react";
+import Link from "next/link";
+import { hideStartGuideAction } from "@/app/company/actions";
+
+// 登録したばかりの会社のホームに出す、最初にやること（スタッフ→シフト→業務報告の承認）。
+// 次にやる1つだけを細い1行で出し、✕で消せる
 export function StartGuide({ hasStaff, hasShift }: { hasStaff: boolean; hasShift: boolean }) {
+  const [hidden, setHidden] = useState(false);
+  const [, startTransition] = useTransition();
   const steps = [
-    { label: "スタッフを追加", href: "/company/roster", done: hasStaff },
-    { label: "シフトを作成", href: "/company/calendar?create=shift", done: hasShift },
-    { label: "業務報告を承認", href: "/company/settings?tab=workreports", done: false },
+    { label: "スタッフを追加する", href: "/company/roster" },
+    { label: "シフトを作成する", href: "/company/calendar?create=shift" },
+    { label: "業務報告を承認する", href: "/company/settings?tab=workreports" },
   ];
-  const current = steps.findIndex((s) => !s.done);
+  const current = !hasStaff ? 0 : !hasShift ? 1 : 2;
+  if (hidden) return null;
   return (
-    <section className="mb-6 rounded-2xl border border-primary/30 bg-white p-4" data-testid="start-guide">
-      <h2 className="mb-3 text-sm font-bold text-primary">はじめの3ステップ</h2>
-      <ol className="grid grid-cols-3 gap-2 text-center text-xs font-semibold">
-        {steps.map((s, i) => {
-          const body = (
-            <>
-              <span className="block text-base">{s.done ? "✓" : i + 1}</span>
-              {s.label}
-            </>
-          );
-          return (
-            <li key={s.label}>
-              {i === current ? (
-                <Link href={s.href} className="block rounded-xl bg-primary px-1 py-2.5 text-primary-foreground">
-                  {body}
-                </Link>
-              ) : (
-                <div className={`rounded-xl bg-background px-1 py-2.5 ${s.done ? "text-emerald-700" : "text-muted"}`}>{body}</div>
-              )}
-            </li>
-          );
-        })}
-      </ol>
-      {current === 2 ? <p className="mt-2 text-xs text-muted">勤務が終わってスタッフが報告すると、ここから承認できます。</p> : null}
+    <section className="mb-4 flex items-center rounded-full border border-border bg-white pl-4 pr-1" data-testid="start-guide">
+      <Link href={steps[current].href} className="flex min-w-0 flex-1 items-center gap-3 py-2.5 text-sm">
+        <span className="flex shrink-0 gap-1" role="img" aria-label={`3つのうち${current + 1}つ目`}>
+          {steps.map((s, i) => (
+            <span key={s.label} className={`h-1.5 rounded-full ${i === current ? "w-4 bg-primary" : i < current ? "w-1.5 bg-primary" : "w-1.5 bg-border"}`} />
+          ))}
+        </span>
+        <span className="truncate font-semibold text-primary">{steps[current].label}</span>
+        <span className="text-primary" aria-hidden>
+          ›
+        </span>
+      </Link>
+      <button
+        type="button"
+        aria-label="この案内を消す"
+        onClick={() => {
+          setHidden(true);
+          startTransition(() => hideStartGuideAction());
+        }}
+        className="shrink-0 px-3 py-2.5 text-sm text-muted hover:text-primary"
+      >
+        ✕
+      </button>
     </section>
   );
 }

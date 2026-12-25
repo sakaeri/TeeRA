@@ -60,22 +60,29 @@ async function assertAccess(salarySlipId: string, opts: { allowLocked?: boolean 
   return { userId, membership, slip };
 }
 
+// 発行済みの明細は、開いたままの古い画面からは直せない（「内容を修正する」で下書きに戻してから直す）
+async function assertDraft(id: string) {
+  const access = await assertAccess(id);
+  if (access.slip.status !== "DRAFT") throw new Error("not_draft");
+  return access;
+}
+
 export async function addCustomLineAction(salarySlipId: string, description: string, hours: number, rate: number) {
-  await assertAccess(salarySlipId);
+  await assertDraft(salarySlipId);
   await addCustomLine({ salarySlipId, description, hours, rate });
   revalidatePath("/company/payroll");
 }
 
 export async function updateLineAction(lineId: string, hours: number, rate: number) {
   const line = await prisma.salarySlipLine.findUniqueOrThrow({ where: { id: lineId } });
-  await assertAccess(line.salarySlipId);
+  await assertDraft(line.salarySlipId);
   await updateLine(lineId, { hours, rate });
   revalidatePath("/company/payroll");
 }
 
 export async function deleteLineAction(lineId: string) {
   const line = await prisma.salarySlipLine.findUniqueOrThrow({ where: { id: lineId } });
-  await assertAccess(line.salarySlipId);
+  await assertDraft(line.salarySlipId);
   await deleteLine(lineId);
   revalidatePath("/company/payroll");
 }
@@ -131,20 +138,20 @@ export async function setSalarySlipLineOrderAction(salarySlipId: string, lineOrd
 }
 
 export async function updateDeductionsAction(salarySlipId: string, deductions: DeductionItem[]) {
-  await assertAccess(salarySlipId);
+  await assertDraft(salarySlipId);
   await updateDeductions(salarySlipId, deductions);
   revalidatePath("/company/payroll");
 }
 
 // 手で入れた控除を✕で消す（「消した控除」に残る）
 export async function removeDeductionAction(salarySlipId: string, deductionId: string) {
-  await assertAccess(salarySlipId);
+  await assertDraft(salarySlipId);
   await removeDeduction(salarySlipId, String(deductionId));
   revalidatePath("/company/payroll");
 }
 
 export async function restoreRemovedDeductionAction(salarySlipId: string, deductionId: string) {
-  await assertAccess(salarySlipId);
+  await assertDraft(salarySlipId);
   await restoreRemovedDeduction(salarySlipId, String(deductionId));
   revalidatePath("/company/payroll");
 }
@@ -184,7 +191,7 @@ export async function updatePaidLeaveAction(
   changes: { paidLeaveDaysUsed?: number; paidLeaveDailyRate?: number },
 ) {
   const { userId } = await requireCompanyAdminOrEditor();
-  await assertAccess(salarySlipId);
+  await assertDraft(salarySlipId);
   await updatePaidLeave(salarySlipId, changes, userId);
   revalidatePath("/company/payroll");
 }
@@ -196,6 +203,11 @@ export async function issueSalarySlipAction(salarySlipId: string): Promise<TeeSp
     await issueSalarySlip({ salarySlipId, issuedByUserId: userId });
   } catch (e) {
     if (isTeeShortage(e)) return { ok: false, reason: "insufficient_tee" };
+    // もう発行されている（2回押した時など）
+    if (e instanceof Error && e.message === "already_issued") {
+      revalidatePath("/company/payroll");
+      return { ok: true };
+    }
     throw e;
   }
   // スタッフのアプリの「給料明細」に届いたことを知らせる（送れなくても発行は成立させる）
@@ -209,16 +221,15 @@ export async function issueSalarySlipAction(salarySlipId: string): Promise<TeeSp
 // 過去の発行履歴で見ているため、reopenでは変わらない）。
 // 一度も発行していない下書きを消す
 export async function deleteDraftSalarySlipAction(salarySlipId: string) {
-  await requireCompanyAdminOrEditor();
-  await assertAccess(salarySlipId);
-  await deleteDraftSalarySlip(salarySlipId);
+  const { userId } = await assertAccess(salarySlipId);
+  await deleteDraftSalarySlip(salarySlipId, userId);
   revalidatePath("/company/payroll");
 }
 
 // 修正をやめる（最後に発行した内容に戻して発行済みにする）
 export async function cancelSalarySlipRevisionAction(salarySlipId: string) {
-  await assertAccess(salarySlipId);
-  await cancelSalarySlipRevision(salarySlipId);
+  const { userId } = await assertAccess(salarySlipId);
+  await cancelSalarySlipRevision(salarySlipId, userId);
   revalidatePath("/company/payroll");
 }
 

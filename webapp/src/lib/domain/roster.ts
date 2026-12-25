@@ -226,11 +226,13 @@ export async function deleteStaff(params: { companyId: string; staffUserId: stri
   });
   if (!membership.user.isProxy) throw new Error("not_proxy");
 
-  const [shiftCount, placementCount] = await Promise.all([
+  const [shiftCount, placementCount, slipCount] = await Promise.all([
     prisma.shift.count({ where: { staffUserId: params.staffUserId } }),
     prisma.staffPlacement.count({ where: { staffUserId: params.staffUserId } }),
+    // 月給の人はシフトが無くても給料明細がある（消すと明細ごと無くなる）
+    prisma.salarySlip.count({ where: { staffUserId: params.staffUserId, issues: { some: {} } } }),
   ]);
-  if (shiftCount > 0 || placementCount > 0) throw new Error("has_shifts");
+  if (shiftCount > 0 || placementCount > 0 || slipCount > 0) throw new Error("has_shifts");
 
   await prisma.user.delete({ where: { id: params.staffUserId } });
 }

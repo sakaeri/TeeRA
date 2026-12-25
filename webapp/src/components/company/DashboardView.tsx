@@ -52,6 +52,9 @@ function formatDateJa(dateStr: string) {
   const d = new Date(dateStr + "T00:00:00Z");
   return `${d.getUTCMonth() + 1}月${d.getUTCDate()}日（${WEEKDAYS_JA[d.getUTCDay()]}）`;
 }
+function isCount(value: string, min: number) {
+  return value !== "" && Number.isInteger(Number(value)) && Number(value) >= min;
+}
 function formatTimeRange(startTime: string | null, endTime: string | null) {
   if (!startTime && !endTime) return "";
   return `${startTime ?? ""}〜${endTime ?? ""}`;
@@ -863,11 +866,12 @@ function PromoItemModal({ editingItem, onClose }: { editingItem?: PromoItem; onC
   const [description, setDescription] = useState(editingItem?.description ?? "");
   const [visibility, setVisibility] = useState<"OWN_STAFF" | "PUBLIC">(editingItem?.visibility ?? "OWN_STAFF");
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
 
   // 新しく登録する時だけ「登録できない商品ではありません」の✅が必要（編集では聞かない）
   const [prohibitedChecked, setProhibitedChecked] = useState(false);
   const canSubmit =
-    imageUrls.length > 0 && !uploading && Boolean(name) && Boolean(pointsCost) && Boolean(stock) && (Boolean(editingItem) || prohibitedChecked);
+    imageUrls.length > 0 && !uploading && Boolean(name) && isCount(pointsCost, 1) && isCount(stock, 0) && (Boolean(editingItem) || prohibitedChecked);
 
   return (
     <div className="fixed inset-0 z-30 flex items-center justify-center bg-black/30 p-4" onClick={onClose}>
@@ -1038,6 +1042,7 @@ function PromoItemModal({ editingItem, onClose }: { editingItem?: PromoItem; onC
             この販促品を削除する
           </button>
         ) : null}
+        {deleteError ? <p className="mt-2 text-xs text-red-600">{deleteError}</p> : null}
       </div>
 
       {showDeleteConfirm && editingItem ? (
@@ -1048,8 +1053,10 @@ function PromoItemModal({ editingItem, onClose }: { editingItem?: PromoItem; onC
           onCancel={() => setShowDeleteConfirm(false)}
           onConfirm={() =>
             startTransition(async () => {
-              await deletePromoItemAction(editingItem.id);
-              onClose();
+              const result = await deletePromoItemAction(editingItem.id);
+              setShowDeleteConfirm(false);
+              if (result.error) setDeleteError(result.error);
+              else onClose();
             })
           }
         />
