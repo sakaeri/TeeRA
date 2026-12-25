@@ -229,7 +229,7 @@ try {
   await admin.waitForTimeout(300);
   const stockValue = await admin.locator('input[placeholder="例：20"]').inputValue();
   log("admin sees reduced stock in edit modal", stockValue === "1");
-  await admin.click("text=✕");
+  await admin.locator("div.fixed").getByText("✕").first().click();
   await admin.waitForTimeout(200);
 
   // admin: order history, expand row, see shipping info, mark shipped via confirm popup
