@@ -293,6 +293,12 @@ model CompanyMembership {
   accountNumber     String?
   accountHolderName String?
 
+  // この会社に届け出ている住所・電話番号。User.address/phoneNumberは本人の控え
+  // （入力の手間を省く・販促品の配送先）で、会社には見せない — 掛け持ちの別の会社に
+  // 届け出た住所が見えたり、書き換えられたりしないようにするため。
+  address     String?
+  phoneNumber String?
+
   // 有給休暇の繰越管理。日数は法定表からの自動計算はせず（法律要件の
   // 判定はアプリでは行わない方針）、管理者が付与のたびに手入力する。
   // ここで残日数・次回付与予定日を記録し、月をまたいでも繰り越されるよう
@@ -345,6 +351,8 @@ model PrivateFile {
   id               String    @id @default(cuid())
   companyId        String
   uploadedByUserId String
+  // DOCUMENT=身分証・契約書・やることの画像、NOTE=メモ・お知らせなどの添付（見てよい人は /api/note-attachments/[id] が決める）
+  purpose          String    @default("DOCUMENT")
   subjectUserId    String? // 誰の書類か（身分証・契約書）。やることの画像はnull
   attachedAt       DateTime? // 書類として保存した日時。それまではアップロードした本人だけが見られる
   blobUrl          String
@@ -355,6 +363,7 @@ model PrivateFile {
 
   @@index([subjectUserId])
   @@index([legacyUrl])
+  @@index([blobUrl])
 }
 
 enum PaidLeaveEventType {

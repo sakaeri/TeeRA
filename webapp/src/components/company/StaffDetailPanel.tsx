@@ -143,6 +143,7 @@ type StaffMonthDetail = {
   membershipId: string;
   name: string;
   isProxy: boolean;
+  canEditName: boolean;
   allowedRequestDesire: string;
   viaAgencyRelationshipId: string | null;
   viaAgencyRelationshipName: string | null;
@@ -675,14 +676,18 @@ export function StaffDetailPanel({
               <div className="mb-3 flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
                 <div className="flex items-center gap-1.5">
                   <h2 className="font-serif-jp text-xl font-bold">{data.name}</h2>
-                  <button
-                    type="button"
-                    onClick={startEditProfile}
-                    aria-label="氏名・連絡先を編集"
-                    className="text-xs text-muted hover:text-primary"
-                  >
-                    <span className="inline-block scale-x-[-1]">✎</span>
-                  </button>
+                  {data.canEditName ? (
+                    <button
+                      type="button"
+                      onClick={startEditProfile}
+                      aria-label="氏名・連絡先を編集"
+                      className="text-xs text-muted hover:text-primary"
+                    >
+                      <span className="inline-block scale-x-[-1]">✎</span>
+                    </button>
+                  ) : (
+                    <span className="text-xs text-muted">氏名は本人がアカウント設定で変更できます</span>
+                  )}
                 </div>
                 {data.isProxy ? (
                   <button

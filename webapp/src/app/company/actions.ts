@@ -43,6 +43,7 @@ import {
   updateMembershipIdDocument,
   updateMembershipBankInfo,
   updateStaffAgencyTag,
+  canCompanyEditStaffName,
   updateStaffProfile,
   updateStaffAddressPhone,
 } from "@/lib/domain/roster";
@@ -693,6 +694,7 @@ export async function updateStaffProfileAction(membershipId: string, input: { na
   if (!input.name.trim()) throw new Error("invalid_name");
   const target = await assertMembershipOwnedByCompany(membershipId, membership.companyId);
 
+  if (!(await canCompanyEditStaffName(target.userId, membership.companyId))) throw new Error("forbidden");
   await updateStaffProfile({ userId: target.userId, name: input.name });
   revalidatePath("/company/roster");
 }
@@ -994,20 +996,21 @@ export async function createCompanyAnnouncementAction(input: {
 }
 
 async function assertCanEditAnnouncement(announcementId: string) {
-  const { membership } = await requireCompanyAdminOrEditor();
+  const { userId, membership } = await requireCompanyAdminOrEditor();
   const announcement = await prisma.companyAnnouncement.findFirstOrThrow({
     where: { id: announcementId, companyId: membership.companyId },
   });
   await assertCanPostAnnouncement(announcement.audience as AnnouncementAudience, (announcement.teamIds as string[]) ?? []);
-  return { membership };
+  return { userId, membership };
 }
 
 export async function updateCompanyAnnouncementAction(
   announcementId: string,
   input: { title: string; body: string; attachments: NoteAttachmentInput[]; pinned?: boolean },
 ) {
-  const { membership } = await assertCanEditAnnouncement(announcementId);
+  const { userId, membership } = await assertCanEditAnnouncement(announcementId);
   await updateCompanyAnnouncement({
+    userId,
     companyId: membership.companyId,
     announcementId,
     title: String(input.title ?? ""),

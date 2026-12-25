@@ -29,6 +29,8 @@ on:
           - shift-request-digest
           - weekly-digest
           - protect-legacy-files
+          - count-orphan-files
+          - delete-orphan-files
 
 jobs:
   call-notifications-endpoint:

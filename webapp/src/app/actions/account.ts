@@ -152,6 +152,15 @@ export async function confirmEmailChangeAction(token: string) {
   redirect("/account?emailChange=success");
 }
 
+// 本人が自分の氏名を直す。掛け持ちしている全部の会社の名簿に反映される
+export async function updateMyNameAction(name: string) {
+  const { userId } = await verifySession();
+  const trimmed = String(name ?? "").trim().slice(0, 100);
+  if (!trimmed) throw new Error("invalid_name");
+  await prisma.user.update({ where: { id: userId }, data: { name: trimmed } });
+  revalidatePath("/", "layout");
+}
+
 // カレンダーの週の始まり（日曜／月曜）を本人が選ぶ。全ページのカレンダーに効くので、レイアウトごと読み直す
 export async function setWeekStartAction(mondayFirst: boolean) {
   const { userId } = await verifySession();

@@ -148,8 +148,10 @@ try {
     noteAfterEdit.includes("東京都渋谷区1-1-1") && noteAfterEdit.includes("090-1111-2222"),
   );
 
-  const currentUser = psql(`select coalesce(address,'') || '|' || coalesce("phoneNumber",'') from "User" where id='${staffUserId}';`);
-  log("❷ User.address/phoneNumberが新しい値に更新される", currentUser === "大阪府大阪市2-2-2|06-3333-4444");
+  const currentContact = psql(`select coalesce(address,'') || '|' || coalesce("phoneNumber",'') from "CompanyMembership" where "userId"='${staffUserId}';`);
+  log("❷ この会社に届け出ている住所・電話番号が新しい値に更新される", currentContact === "大阪府大阪市2-2-2|06-3333-4444");
+  const ownCopy = psql(`select coalesce(address,'') from "User" where id='${staffUserId}';`);
+  log("❷ 会社が直しても、本人の控えは書き換わらない", ownCopy === "東京都渋谷区1-1-1");
 
   await admin.reload();
   await admin.waitForTimeout(500);

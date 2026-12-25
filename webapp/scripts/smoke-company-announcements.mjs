@@ -36,7 +36,7 @@ async function mockBlobUpload(page) {
   );
   await page.route(/vercel\.com\/api\/blob|blob\.vercel-storage\.com/, (route) => {
     n += 1;
-    const pathname = `note-attachments/file-${n}`;
+    const pathname = `note-attachments/file-${Date.now()}-${n}`;
     return route.fulfill({
       contentType: "application/json",
       headers: { "access-control-allow-origin": "*" },

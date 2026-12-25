@@ -18,6 +18,9 @@ export async function GET(_request: Request, { params }: RouteContext<"/api/file
   let allowed = false;
   if (!file.attachedAt) {
     allowed = file.uploadedByUserId === userId;
+  } else if (file.purpose !== "DOCUMENT") {
+    // メモの添付は、メモごとの権限を確かめる /api/note-attachments/[id] からだけ見られる
+    allowed = false;
   } else if (file.subjectUserId === userId) {
     allowed = true;
   } else {

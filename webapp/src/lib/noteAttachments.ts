@@ -1,6 +1,8 @@
 // 社内メモの添付ファイル（画像・PDF）の決まりごと。画面（ブラウザ）とサーバーの両方から使う。
 export const MAX_NOTE_ATTACHMENTS = 5;
 export const MAX_NOTE_ATTACHMENT_BYTES = 10 * 1024 * 1024;
+// 暗号化で増える分：初期化ベクトル(12) + 認証タグ(16)。並びは lib/domain/privateFiles.ts と同じ
+export const ENCRYPTED_FILE_OVERHEAD_BYTES = 12 + 16;
 export const NOTE_ATTACHMENT_CONTENT_TYPES = [
   "image/jpeg",
   "image/png",

@@ -68,8 +68,8 @@ export async function loadPendingContractConsent(userId: string, companyId: stri
     companyId,
     companyName: membership.company.name,
     myName: membership.user.name,
-    address: membership.user.address ?? "",
-    phoneNumber: membership.user.phoneNumber ?? "",
+    address: membership.address ?? membership.user.address ?? "",
+    phoneNumber: membership.phoneNumber ?? membership.user.phoneNumber ?? "",
     idDocumentFrontUrl: membership.idDocumentFrontUrl ?? "",
     idDocumentBackUrl: membership.idDocumentBackUrl ?? "",
     bankInfo: {

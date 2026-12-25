@@ -1,7 +1,7 @@
 import "server-only";
 import { prisma } from "@/lib/prisma";
 import { sendPushToUsers } from "@/lib/push";
-import { validateNoteAttachments, deleteNoteAttachmentFiles } from "@/lib/domain/noteAttachments";
+import { claimNoteAttachments, deleteNoteAttachmentFiles } from "@/lib/domain/noteAttachments";
 import { noteAttachmentView, type NoteAttachmentInput } from "@/lib/noteAttachments";
 
 // 会社からスタッフへのお知らせ。宛先は出した時点で決め、1人ずつStaffNoticeを作る
@@ -100,7 +100,7 @@ export async function createCompanyAnnouncement(params: {
   const title = params.title.trim();
   const body = params.body.trim();
   if (!title) throw new Error("title_required");
-  const attachments = validateNoteAttachments(params.attachments);
+  const attachments = await claimNoteAttachments(params.attachments, { userId: params.createdByUserId, companyId: params.companyId });
 
   const forManagers = params.audience === "MANAGERS";
   const recipientIds = forManagers ? await listManagerRecipientIds(params.companyId) : await listAnnouncementRecipientIds(params);
@@ -146,6 +146,7 @@ export async function createCompanyAnnouncement(params: {
 // タイトル・本文・添付を直す。受け取ったスタッフのお知らせにもそのまま反映する
 // （通知は送り直さず、既読もそのまま）。宛先は変えない。
 export async function updateCompanyAnnouncement(params: {
+  userId: string;
   companyId: string;
   announcementId: string;
   title: string;
@@ -156,10 +157,14 @@ export async function updateCompanyAnnouncement(params: {
   const title = params.title.trim();
   const body = params.body.trim();
   if (!title) throw new Error("title_required");
-  const attachments = validateNoteAttachments(params.attachments);
   const current = await prisma.companyAnnouncement.findFirstOrThrow({
     where: { id: params.announcementId, companyId: params.companyId },
     include: { attachments: true },
+  });
+  const attachments = await claimNoteAttachments(params.attachments, {
+    userId: params.userId,
+    companyId: params.companyId,
+    keep: current.attachments,
   });
   const keepUrls = new Set(attachments.map((a) => a.url));
   const removed = current.attachments.filter((a) => !keepUrls.has(a.url));

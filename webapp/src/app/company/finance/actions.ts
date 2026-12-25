@@ -29,8 +29,8 @@ export async function createTeamExpenseAction(input: TeamExpenseInput) {
 }
 
 export async function updateTeamExpenseAction(id: string, input: TeamExpenseInput & { keepAttachmentIds: string[] }) {
-  const { membership } = await requireFinanceMember();
-  await updateTeamExpense(membership, id, input);
+  const { userId, membership } = await requireFinanceMember();
+  await updateTeamExpense(membership, userId, id, input);
   revalidatePath("/company/finance");
 }
 
