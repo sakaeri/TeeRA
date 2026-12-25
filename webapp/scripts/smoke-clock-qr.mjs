@@ -2,6 +2,7 @@ import { chromium } from "playwright-core";
 import { execSync } from "node:child_process";
 import { loginViaEmail } from "./_lib/login.mjs";
 import { extractMagicLinkFromLog } from "./_lib/magicLinkAuth.mjs";
+import { fillPersonName } from "./_lib/personName.mjs";
 
 // 打刻をすぐできるようにする3つ：
 // ・会社の「打刻用QR」：設定から開けて、QRの中身は /staff/clock/<会社>。読み取ると打刻画面が開き、
@@ -33,7 +34,7 @@ const staffPage = await (await browser.newContext({ viewport: { width: 390, heig
 const s = Date.now();
 try {
   await page.goto("http://localhost:3000/register");
-  await page.fill("#name", "担当者");
+  await fillPersonName(page, "担当者");
   await page.fill("#email", `cqr-${s}@example.com`);
   await page.click("button[type=submit]");
   await page.waitForTimeout(400);

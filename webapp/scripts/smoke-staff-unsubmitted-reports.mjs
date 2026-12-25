@@ -2,6 +2,7 @@ import { chromium } from "playwright-core";
 import { execSync } from "node:child_process";
 import { extractMagicLinkFromLog } from "./_lib/magicLinkAuth.mjs";
 import { loginViaEmail } from "./_lib/login.mjs";
+import { fillPersonName } from "./_lib/personName.mjs";
 
 // 打刻したのに業務報告が未提出のまま溜まる問題への対策を検証する：
 // ・タイムカードで「未提出の業務報告」を一番上にまとめ、今日のシフトと分ける
@@ -34,7 +35,7 @@ const companyName = `未提出対策株式会社${suffix}`;
 
 try {
   await admin.goto("http://localhost:3000/register");
-  await admin.fill("#name", "未提出対策管理者");
+  await fillPersonName(admin, "未提出対策管理者");
   await admin.fill("#email", `unsub-admin-${suffix}@example.com`);
   await admin.click("button[type=submit]");
   await admin.waitForTimeout(400);

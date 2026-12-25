@@ -2,6 +2,7 @@ import { chromium } from "playwright-core";
 import { execSync } from "node:child_process";
 import { extractMagicLinkFromLog } from "./_lib/magicLinkAuth.mjs";
 import { loginViaEmail } from "./_lib/login.mjs";
+import { fillPersonName } from "./_lib/personName.mjs";
 
 // チームマネージャーが設定画面を開いたときの表示範囲を検証する：
 // ・会社情報は会社名・住所・電話番号だけ（口座・インボイス番号は出さない）
@@ -29,7 +30,7 @@ const companyName = `設定範囲確認株式会社${suffix}`;
 
 try {
   await admin.goto("http://localhost:3000/register");
-  await admin.fill("#name", "設定範囲本部");
+  await fillPersonName(admin, "設定範囲本部");
   await admin.fill("#email", `scope-admin-${suffix}@example.com`);
   await admin.click("button[type=submit]");
   await admin.waitForTimeout(400);

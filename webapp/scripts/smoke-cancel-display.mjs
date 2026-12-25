@@ -2,6 +2,7 @@ import { chromium } from "playwright-core";
 import { execSync } from "node:child_process";
 import { extractMagicLinkFromLog } from "./_lib/magicLinkAuth.mjs";
 import * as pdfjs from "pdfjs-dist/legacy/build/pdf.mjs";
+import { fillPersonName } from "./_lib/personName.mjs";
 
 // キャンセルの見せ方：
 // ・この月のキャンセルの金額欄に、キャンセル規定の金額が最初から入る（締切前のキャンセルはそう書く）
@@ -29,7 +30,7 @@ const suffix = Date.now();
 
 try {
   await admin.goto("http://localhost:3000/register");
-  await admin.fill("#name", "キャンセル担当");
+  await fillPersonName(admin, "キャンセル担当");
   await admin.fill("#email", `cd-admin-${suffix}@example.com`);
   await admin.click("button[type=submit]");
   await admin.waitForTimeout(400);

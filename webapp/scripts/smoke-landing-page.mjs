@@ -1,5 +1,6 @@
 import { chromium } from "playwright-core";
 import { extractMagicLinkFromLog } from "./_lib/magicLinkAuth.mjs";
+import { fillPersonName } from "./_lib/personName.mjs";
 
 function log(label, ok) {
   console.log(`${ok ? "OK  " : "FAIL"} ${label}`);
@@ -106,7 +107,7 @@ try {
 
   // logged-in users should still be redirected straight to /home, not see the LP
   await page.goto("http://localhost:3000/register");
-  await page.fill("#name", "LPテスト管理者");
+  await fillPersonName(page, "LPテスト管理者");
   await page.fill("#email", `lp-admin-${Date.now()}@example.com`);
   await page.click("button[type=submit]");
   await page.waitForTimeout(400);

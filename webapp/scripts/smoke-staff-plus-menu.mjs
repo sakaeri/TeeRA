@@ -2,6 +2,7 @@ import { chromium } from "playwright-core";
 import { execSync } from "node:child_process";
 import { extractMagicLinkFromLog } from "./_lib/magicLinkAuth.mjs";
 import { loginViaEmail } from "./_lib/login.mjs";
+import { fillPersonName } from "./_lib/personName.mjs";
 
 // スタッフのカレンダーの「＋」で、業務報告（報告がまだのシフト・シフト外の勤務）とシフト希望を選べる
 
@@ -26,7 +27,7 @@ const companyName = `プラス株式会社${suffix}`;
 
 try {
   await admin.goto("http://localhost:3000/register");
-  await admin.fill("#name", "プラス管理者");
+  await fillPersonName(admin, "プラス管理者");
   await admin.fill("#email", `plus-admin-${suffix}@example.com`);
   await admin.click("button[type=submit]");
   await admin.waitForTimeout(400);

@@ -1,6 +1,7 @@
 import { chromium } from "playwright-core";
 import { execSync } from "node:child_process";
 import { extractMagicLinkFromLog } from "./_lib/magicLinkAuth.mjs";
+import { fillPersonName } from "./_lib/personName.mjs";
 
 // シフト希望を月のカレンダーで見せる：
 // ・カレンダーの上の「シフト希望」の欄はなくした（シフトはスタッフごとに作るので、日ごとの人数は不要）
@@ -25,7 +26,7 @@ const page = await (await browser.newContext({ viewport: { width: 390, height: 8
 const s = Date.now();
 try {
   await page.goto("http://localhost:3000/register");
-  await page.fill("#name", "担当者");
+  await fillPersonName(page, "担当者");
   await page.fill("#email", `rcal-${s}@example.com`);
   await page.click("button[type=submit]");
   await page.waitForTimeout(400);

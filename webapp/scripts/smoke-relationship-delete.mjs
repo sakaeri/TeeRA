@@ -1,6 +1,7 @@
 import { chromium } from "playwright-core";
 import { execSync } from "node:child_process";
 import { extractMagicLinkFromLog } from "./_lib/magicLinkAuth.mjs";
+import { fillPersonName } from "./_lib/personName.mjs";
 
 function log(label, ok) {
   console.log(`${ok ? "OK  " : "FAIL"} ${label}`);
@@ -21,7 +22,7 @@ const adminEmail = `reldel-admin-${Date.now()}@example.com`;
 
 try {
   await page.goto("http://localhost:3000/register");
-  await page.fill("#name", "取引先削除確認管理者");
+  await fillPersonName(page, "取引先削除確認管理者");
   await page.fill("#email", adminEmail);
   await page.click("button[type=submit]");
   await page.waitForTimeout(400);
@@ -81,7 +82,7 @@ try {
   await page.goto("http://localhost:3000/company/roster");
   await page.click("text=＋スタッフを追加");
   await page.click("text=仮アカウントを作成");
-  await page.fill('input[placeholder="名称を入力"]', "稼働あり取引先担当");
+  await fillPersonName(page, "稼働あり取引先担当");
   await page.getByRole("button", { name: "作成", exact: true }).click();
   await page.waitForTimeout(600);
   const staffId = psql(`select id from "User" where name='稼働あり取引先担当' order by "createdAt" desc limit 1;`);
@@ -159,7 +160,7 @@ try {
 
   await counterpart.goto(realInviteUrl);
   await counterpart.click("text=アカウントを作成して参加する");
-  await counterpart.fill("#name", "誤連携取消確認担当者");
+  await fillPersonName(counterpart, "誤連携取消確認担当者");
   await counterpart.fill("#email", counterpartEmail);
   await counterpart.click("button[type=submit]");
   await counterpart.waitForTimeout(400);

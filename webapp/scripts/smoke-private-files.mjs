@@ -4,6 +4,7 @@ import { createDecipheriv } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { extractMagicLinkFromLog } from "./_lib/magicLinkAuth.mjs";
+import { fillPersonName } from "./_lib/personName.mjs";
 
 // 身分証は暗号化して置かれ、置き場所のURLだけでは読めない。開けるのは本人と、その会社の担当者だけ。
 // 保管庫（Vercel Blob）の代わりをこのテストの中で動かすので、開発サーバーは次の環境変数を付けて起動しておく：
@@ -49,7 +50,7 @@ const newPage = async () => (await browser.newContext()).newPage();
 
 async function registerCompany(page, slug) {
   await page.goto("http://localhost:3000/register");
-  await page.fill("#name", `担当${slug}`);
+  await fillPersonName(page, `担当${slug}`);
   await page.fill("#email", `pf-${slug}-${s}@example.com`);
   await page.click("button[type=submit]");
   await page.waitForTimeout(500);
@@ -63,7 +64,7 @@ async function registerCompany(page, slug) {
 async function joinAsStaff(page, slug, companyId, adminSlug) {
   psql(`insert into "InviteToken" (id, token, kind, "companyId", "targetRole", "createdByUserId", "expiresAt") select gen_random_uuid()::text, 'pf-${slug}-${s}', 'STAFF', '${companyId}', 'STAFF', u.id, now() + interval '1 day' from "User" u where u.email='pf-${adminSlug}-${s}@example.com';`);
   await page.goto(`http://localhost:3000/register?invite=pf-${slug}-${s}`);
-  await page.fill("#name", `スタッフ${slug}`);
+  await fillPersonName(page, `スタッフ${slug}`);
   await page.fill("#email", `pf-${slug}-${s}@example.com`);
   await page.click("button[type=submit]");
   await page.waitForTimeout(500);

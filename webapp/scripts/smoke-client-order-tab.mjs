@@ -1,5 +1,6 @@
 import { chromium } from "playwright-core";
 import { extractMagicLinkFromLog } from "./_lib/magicLinkAuth.mjs";
+import { fillPersonName } from "./_lib/personName.mjs";
 
 function log(label, ok) {
   console.log(`${ok ? "OK  " : "FAIL"} ${label}`);
@@ -17,7 +18,7 @@ const staffEmail = `clientorder-staff-${Date.now()}@example.com`;
 
 try {
   await admin.goto("http://localhost:3000/register");
-  await admin.fill("#name", "検証管理者");
+  await fillPersonName(admin, "検証管理者");
   await admin.fill("#email", adminEmail);
   await admin.click("button[type=submit]");
   await admin.waitForTimeout(400);
@@ -59,7 +60,7 @@ try {
   const inviteUrl = await admin.locator('input[readonly]').inputValue();
   await staff.goto(inviteUrl);
   await staff.click("text=アカウントを作成して参加する");
-  await staff.fill("#name", "TESUTO");
+  await fillPersonName(staff, "試験花子");
   await staff.fill("#email", staffEmail);
   await staff.click("button[type=submit]");
   await staff.waitForTimeout(400);
@@ -68,7 +69,7 @@ try {
   await staff.click("text=参加する");
   await staff.waitForURL("http://localhost:3000/staff");
 
-  // assign TESUTO to client テスト (via the normal ＋ button flow, incl. team)
+  // assign 試験花子 to client テスト (via the normal ＋ button flow, incl. team)
   await admin.goto("http://localhost:3000/company/calendar");
   await admin.locator("button", { hasText: "＋" }).last().click();
   await admin.getByText("シフトを作成").click();
@@ -79,7 +80,7 @@ try {
   await modal.locator('input[placeholder*="業務内容"]').fill("検証業務");
   await modal.getByRole("button", { name: "この業務内容を追加して次へ" }).click();
   await admin.waitForTimeout(400);
-  await modal.getByRole("button", { name: "TESUTO" }).click();
+  await modal.getByRole("button", { name: "試験花子" }).click();
   await modal.getByRole("button", { name: "次へ" }).click();
   await admin.waitForTimeout(300);
   await modal.getByRole("button", { name: /件のシフトを作成/ }).click();
@@ -89,8 +90,8 @@ try {
   await admin.goto("http://localhost:3000/company/calendar");
   await admin.waitForTimeout(500);
   let bodyText = await admin.textContent("body");
-  log("month view shows the assigned staff's name for a client shift", bodyText.includes("TESUTO"));
-  const staffTagEl = await admin.locator("span:has-text('TESUTO')").first();
+  log("month view shows the assigned staff's name for a client shift", bodyText.includes("試験花子"));
+  const staffTagEl = await admin.locator("span:has-text('試験花子')").first();
   const staffTagClass = (await staffTagEl.getAttribute("class")) ?? "";
   log("client-workplace shift's name tag is green like any other confirmed shift", staffTagClass.includes("emerald"));
   log("client-workplace shift's name tag is NOT sky-blue", !staffTagClass.includes("sky"));
@@ -107,7 +108,7 @@ try {
     "day-detail has no オーダー tab (only a shift WE assigned, no client-posted recruitment exists)",
     !bodyText.includes("オーダー"),
   );
-  log("the assigned shift shows up in スタッフシフト with its 依頼主 badge inline", bodyText.includes("TESUTO") && bodyText.includes("テスト"));
+  log("the assigned shift shows up in スタッフシフト with its 依頼主 badge inline", bodyText.includes("試験花子") && bodyText.includes("テスト"));
 
   console.log(process.exitCode ? "CLIENT ORDER TAB SMOKE TEST HAD FAILURES" : "CLIENT ORDER TAB SMOKE TEST PASSED");
 } catch (err) {

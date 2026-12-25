@@ -2,6 +2,7 @@ import { chromium } from "playwright-core";
 import { execSync } from "node:child_process";
 import { extractMagicLinkFromLog } from "./_lib/magicLinkAuth.mjs";
 import { expandSalaryGroups } from "./_lib/salarySlip.mjs";
+import { fillPersonName } from "./_lib/personName.mjs";
 
 // 手当（帯同手当・チップなど）：
 // ・設定＞手当で名前を自由に作れる（決まった金額／毎回入れる・依頼主にも請求する・スタッフも選べる）
@@ -32,7 +33,7 @@ const companyName = `手当株式会社${suffix}`;
 
 try {
   await admin.goto("http://localhost:3000/register");
-  await admin.fill("#name", "手当管理者");
+  await fillPersonName(admin, "手当管理者");
   await admin.fill("#email", `allow-admin-${suffix}@example.com`);
   await admin.click("button[type=submit]");
   await admin.waitForTimeout(400);
@@ -53,7 +54,7 @@ try {
   const inviteUrl = await admin.locator("input[readonly]").inputValue();
   await staff.goto(inviteUrl);
   await staff.click("text=アカウントを作成して参加する");
-  await staff.fill("#name", "手当スタッフ");
+  await fillPersonName(staff, "手当スタッフ");
   await staff.fill("#email", `allow-staff-${suffix}@example.com`);
   await staff.click("button[type=submit]");
   await staff.waitForTimeout(400);

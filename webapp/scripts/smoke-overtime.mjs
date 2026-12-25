@@ -2,6 +2,7 @@ import { chromium } from "playwright-core";
 import { execSync } from "node:child_process";
 import { extractMagicLinkFromLog } from "./_lib/magicLinkAuth.mjs";
 import { expandSalaryGroups } from "./_lib/salarySlip.mjs";
+import { fillPersonName } from "./_lib/personName.mjs";
 
 // 残業（単価ごと）：
 // ・依頼主の単価・スタッフの単価に「残業：なし／あり（◯時間を超えた分を◯%増し・時給◯円）」を設定できる
@@ -28,7 +29,7 @@ const suffix = Date.now();
 
 try {
   await admin.goto("http://localhost:3000/register");
-  await admin.fill("#name", "残業担当");
+  await fillPersonName(admin, "残業担当");
   await admin.fill("#email", `ot-admin-${suffix}@example.com`);
   await admin.click("button[type=submit]");
   await admin.waitForTimeout(400);

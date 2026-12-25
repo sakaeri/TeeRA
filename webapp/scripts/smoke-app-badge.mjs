@@ -2,6 +2,7 @@ import { chromium } from "playwright-core";
 import { execSync } from "node:child_process";
 import { extractMagicLinkFromLog } from "./_lib/magicLinkAuth.mjs";
 import { loginViaEmail } from "./_lib/login.mjs";
+import { fillPersonName } from "./_lib/personName.mjs";
 
 // アプリのアイコンの数字（/api/app-badge）と、マネージャーのダッシュボードの件数：
 // ・本部の管理者は会社全体、チームのマネージャーは自分のチームの分だけ数える
@@ -27,7 +28,7 @@ const badge = async (page) => (await (await page.request.get("http://localhost:3
 
 try {
   await admin.goto("http://localhost:3000/register");
-  await admin.fill("#name", "バッジ本部");
+  await fillPersonName(admin, "バッジ本部");
   await admin.fill("#email", `badge-admin-${suffix}@example.com`);
   await admin.click("button[type=submit]");
   await admin.waitForTimeout(400);

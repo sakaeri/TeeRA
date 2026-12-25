@@ -1,6 +1,7 @@
 import { chromium } from "playwright-core";
 import { execSync } from "node:child_process";
 import { extractMagicLinkFromLog } from "./_lib/magicLinkAuth.mjs";
+import { fillPersonName } from "./_lib/personName.mjs";
 
 // 初めて使う会社がつまずく所の確認：
 // ・残高0Teeで給料明細・請求書を発行すると、エラー画面ではなく残高不足とチャージの入口が出る
@@ -32,7 +33,7 @@ page.on("dialog", (d) => {
 
 try {
   await page.goto("http://localhost:3000/register");
-  await page.fill("#name", "初回確認管理者");
+  await fillPersonName(page, "初回確認管理者");
   await page.fill("#email", `firstuse-${suffix}@example.com`);
   await page.click("button[type=submit]");
   await page.getByText("確認メールを送信しました").waitFor();

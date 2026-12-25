@@ -1,6 +1,7 @@
 import { chromium } from "playwright-core";
 import { execSync } from "node:child_process";
 import { extractMagicLinkFromLog } from "./_lib/magicLinkAuth.mjs";
+import { fillPersonName } from "./_lib/personName.mjs";
 
 // 販促品の掲載先：
 // ・「自社スタッフのみ」は自社のスタッフだけに見え、ほかの会社のスタッフは交換できない
@@ -23,7 +24,7 @@ function psql(sql) {
 
 async function registerCompany(page, name, email) {
   await page.goto("http://localhost:3000/register");
-  await page.fill("#name", "販促担当");
+  await fillPersonName(page, "販促担当");
   await page.fill("#email", email);
   await page.click("button[type=submit]");
   await page.waitForTimeout(400);
@@ -55,7 +56,7 @@ try {
   const inviteUrl = await ownerB.locator("input[readonly]").inputValue();
   await staffB.goto(inviteUrl);
   await staffB.click("text=アカウントを作成して参加する");
-  await staffB.fill("#name", "B社スタッフ");
+  await fillPersonName(staffB, "B社スタッフ");
   await staffB.fill("#email", `pv-staff-${suffix}@example.com`);
   await staffB.click("button[type=submit]");
   await staffB.waitForTimeout(400);

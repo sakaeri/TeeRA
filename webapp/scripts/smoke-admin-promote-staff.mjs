@@ -1,6 +1,7 @@
 import { chromium } from "playwright-core";
 import { execSync } from "node:child_process";
 import { extractMagicLinkFromLog } from "./_lib/magicLinkAuth.mjs";
+import { fillPersonName } from "./_lib/personName.mjs";
 
 // 既に所属しているスタッフを、設定＞本部メンバー権限の「＋招待」→
 // 「既存スタッフから選ぶ」で本部管理者に格上げできるかを検証する（以前は
@@ -27,7 +28,7 @@ const companyName = `格上げ確認株式会社${suffix}`;
 
 try {
   await page.goto("http://localhost:3000/register");
-  await page.fill("#name", "格上げ確認管理者");
+  await fillPersonName(page, "格上げ確認管理者");
   await page.fill("#email", `promote-admin-${suffix}@example.com`);
   await page.click("button[type=submit]");
   await page.waitForTimeout(400);

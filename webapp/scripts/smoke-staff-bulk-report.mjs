@@ -2,6 +2,7 @@ import { chromium } from "playwright-core";
 import { execSync } from "node:child_process";
 import { extractMagicLinkFromLog } from "./_lib/magicLinkAuth.mjs";
 import { loginViaEmail } from "./_lib/login.mjs";
+import { fillPersonName } from "./_lib/personName.mjs";
 
 // スタッフの「業務報告」（旧タイムカード）で、前日以前の未提出をまとめて報告できる。
 // 時刻は予定時刻が最初から入っていて（時間未定は空欄）、チェックを外した日は報告しない
@@ -27,7 +28,7 @@ const companyName = `まとめ報告株式会社${suffix}`;
 
 try {
   await admin.goto("http://localhost:3000/register");
-  await admin.fill("#name", "まとめ管理者");
+  await fillPersonName(admin, "まとめ管理者");
   await admin.fill("#email", `bulk-admin-${suffix}@example.com`);
   await admin.click("button[type=submit]");
   await admin.waitForTimeout(400);

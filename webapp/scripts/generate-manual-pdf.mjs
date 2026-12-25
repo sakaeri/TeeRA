@@ -1,6 +1,7 @@
 import { chromium } from "playwright-core";
 import { execSync } from "node:child_process";
 import { extractMagicLinkFromLog } from "./_lib/magicLinkAuth.mjs";
+import { fillPersonName } from "./_lib/personName.mjs";
 
 // 使い方マニュアルのPDF（会社向け public/howto/manual.pdf・スタッフ向け public/howto/staff-manual.pdf）を作り直す。ホーム画面に追加したアプリでは
 // 印刷ができないため、スマホではこのPDFを開いて「保存・共有」から印刷・保存してもらう。
@@ -12,7 +13,7 @@ const page = await browser.newPage();
 try {
   const suffix = Date.now();
   await page.goto("http://localhost:3000/register");
-  await page.fill("#name", "マニュアル作成");
+  await fillPersonName(page, "マニュアル作成");
   await page.fill("#email", `manual-pdf-${suffix}@example.com`);
   await page.click("button[type=submit]");
   await page.waitForTimeout(500);

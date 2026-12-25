@@ -1,6 +1,7 @@
 import { chromium } from "playwright-core";
 import { execSync } from "node:child_process";
 import { extractMagicLinkFromLog } from "./_lib/magicLinkAuth.mjs";
+import { fillPersonName } from "./_lib/personName.mjs";
 
 // 依頼主への請求書の「作成中」の行の右端（給料明細と同じ）：
 // ・下書きは✕で削除できる（依頼主はまた「新しく作成」に出る）
@@ -26,7 +27,7 @@ const thisMonth = new Date().toISOString().slice(0, 7);
 
 try {
   await admin.goto("http://localhost:3000/register");
-  await admin.fill("#name", "請求書削除管理者");
+  await fillPersonName(admin, "請求書削除管理者");
   await admin.fill("#email", `draftinv-${suffix}@example.com`);
   await admin.click("button[type=submit]");
   await admin.getByText("確認メールを送信しました").waitFor({ timeout: 30000 });

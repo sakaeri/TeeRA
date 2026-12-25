@@ -1,6 +1,7 @@
 import { chromium } from "playwright-core";
 import { execSync } from "node:child_process";
 import { extractMagicLinkFromLog } from "./_lib/magicLinkAuth.mjs";
+import { fillPersonName } from "./_lib/personName.mjs";
 
 // 出勤で出された業務報告を、当日キャンセルに直す：
 // ・会社は業務報告の詳細の「内容を直す」で「勤務先キャンセル」を選べる（時間は消え、スタッフの確認待ち）
@@ -27,7 +28,7 @@ const suffix = Date.now();
 
 try {
   await admin.goto("http://localhost:3000/register");
-  await admin.fill("#name", "直し担当");
+  await fillPersonName(admin, "直し担当");
   await admin.fill("#email", `co-admin-${suffix}@example.com`);
   await admin.click("button[type=submit]");
   await admin.waitForTimeout(400);
@@ -46,7 +47,7 @@ try {
   const inviteUrl = await admin.locator("input[readonly]").inputValue();
   await staff.goto(inviteUrl);
   await staff.click("text=アカウントを作成して参加する");
-  await staff.fill("#name", "直されスタッフ");
+  await fillPersonName(staff, "直されスタッフ");
   await staff.fill("#email", `co-staff-${suffix}@example.com`);
   await staff.click("button[type=submit]");
   await staff.waitForTimeout(400);

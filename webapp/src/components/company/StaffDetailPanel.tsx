@@ -1,5 +1,6 @@
 "use client";
 
+import { EMPTY_NAME, NameFields, isNameComplete } from "@/components/NameFields";
 import { RoundingSelect, rateRoundingLabel, roundingValue } from "@/components/company/RateRoundingPicker";
 import { setFollowsBaseWageAction } from "@/app/company/payroll/actions";
 import { OvertimeFields, overtimeDraft, overtimeFromDraft, type OvertimeDraft } from "@/components/company/RateOvertimeEditor";
@@ -367,20 +368,20 @@ export function StaffDetailPanel({
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
   const [deleteError, setDeleteError] = useState<string | null>(null);
   const [editingProfile, setEditingProfile] = useState(false);
-  const [profileNameDraft, setProfileNameDraft] = useState("");
+  const [profileNameDraft, setProfileNameDraft] = useState(EMPTY_NAME);
   const [profileError, setProfileError] = useState<string | null>(null);
 
   function startEditProfile() {
-    setProfileNameDraft(data?.name ?? "");
+    setProfileNameDraft(EMPTY_NAME);
     setProfileError(null);
     setEditingProfile(true);
   }
 
   function submitProfile(membershipId: string) {
-    if (!profileNameDraft.trim()) return;
+    if (!isNameComplete(profileNameDraft)) return;
     startTransition(async () => {
       try {
-        await updateStaffProfileAction(membershipId, { name: profileNameDraft });
+        await updateStaffProfileAction(membershipId, profileNameDraft);
         setEditingProfile(false);
         await refresh();
       } catch {
@@ -647,17 +648,13 @@ export function StaffDetailPanel({
           <>
             {editingProfile ? (
               <div className="mb-3 flex flex-col gap-2 rounded-lg border border-border bg-background/40 p-3">
-                <input
-                  type="text"
-                  value={profileNameDraft}
-                  onChange={(e) => setProfileNameDraft(e.target.value)}
-                  className="rounded-lg border border-border px-2 py-1.5 text-lg font-bold"
-                />
+                <p className="text-xs text-muted">今の氏名：{data.name}</p>
+                <NameFields value={profileNameDraft} onChange={setProfileNameDraft} autoFocus />
                 {profileError ? <p className="text-xs text-red-600">{profileError}</p> : null}
                 <div className="flex gap-2">
                   <button
                     type="button"
-                    disabled={pending || !profileNameDraft.trim()}
+                    disabled={pending || !isNameComplete(profileNameDraft)}
                     onClick={() => submitProfile(data.membershipId)}
                     className="rounded-lg bg-primary px-3 py-1.5 text-xs font-semibold text-primary-foreground disabled:opacity-60"
                   >

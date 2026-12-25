@@ -2,6 +2,7 @@ import { chromium } from "playwright-core";
 import { execSync } from "node:child_process";
 import { extractMagicLinkFromLog } from "./_lib/magicLinkAuth.mjs";
 import { addStaffRateViaForm } from "./_lib/staffRateForm.mjs";
+import { fillPersonName } from "./_lib/personName.mjs";
 
 // 祝日の表示と、土日祝の単価（請求・給与）を検証する：
 // ・カレンダーで祝日（2026-11-03 文化の日）が赤く、日別詳細に祝日名が出る
@@ -29,7 +30,7 @@ const clientName = `土日祝ゴルフ場${suffix}`;
 
 try {
   await page.goto("http://localhost:3000/register");
-  await page.fill("#name", "土日祝管理者");
+  await fillPersonName(page, "土日祝管理者");
   await page.fill("#email", `holiday-admin-${suffix}@example.com`);
   await page.click("button[type=submit]");
   await page.waitForTimeout(400);

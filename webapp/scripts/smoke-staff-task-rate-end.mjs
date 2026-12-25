@@ -1,6 +1,7 @@
 import { chromium } from "playwright-core";
 import { execSync } from "node:child_process";
 import { extractMagicLinkFromLog } from "./_lib/magicLinkAuth.mjs";
+import { fillPersonName } from "./_lib/personName.mjs";
 
 // 業務内容単価の「終了」：
 // ・スタッフ詳細の業務内容単価から、使用済みで削除できない単価も「この日で終了」にできる
@@ -27,7 +28,7 @@ const companyName = `単価終了確認株式会社${suffix}`;
 
 try {
   await admin.goto("http://localhost:3000/register");
-  await admin.fill("#name", "単価終了本部");
+  await fillPersonName(admin, "単価終了本部");
   await admin.fill("#email", `rate-end-${suffix}@example.com`);
   await admin.click("button[type=submit]");
   await admin.waitForTimeout(400);

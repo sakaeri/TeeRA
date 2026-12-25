@@ -2,6 +2,7 @@ import { chromium } from "playwright-core";
 import { execSync } from "node:child_process";
 import { extractMagicLinkFromLog } from "./_lib/magicLinkAuth.mjs";
 import { expandSalaryGroups } from "./_lib/salarySlip.mjs";
+import { fillPersonName } from "./_lib/personName.mjs";
 
 // スタッフの単価の履歴（吉元さんの請求書の件）：
 // ・最初に登録した単価も履歴に出る。履歴は1件ずつ「開始日を直す」「消す」ができ、計算し直される
@@ -38,7 +39,7 @@ const companyName = `単価履歴株式会社${suffix}`;
 
 try {
   await admin.goto("http://localhost:3000/register");
-  await admin.fill("#name", "単価履歴管理者");
+  await fillPersonName(admin, "単価履歴管理者");
   await admin.fill("#email", `srh-admin-${suffix}@example.com`);
   await admin.click("button[type=submit]");
   await admin.waitForTimeout(400);
@@ -68,7 +69,7 @@ try {
   const inviteUrl = await admin.locator("input[readonly]").inputValue();
   await staff.goto(inviteUrl);
   await staff.click("text=アカウントを作成して参加する");
-  await staff.fill("#name", "履歴委託スタッフ");
+  await fillPersonName(staff, "履歴委託スタッフ");
   await staff.fill("#email", `srh-staff-${suffix}@example.com`);
   await staff.click("button[type=submit]");
   await staff.waitForTimeout(400);

@@ -1,6 +1,7 @@
 import { chromium } from "playwright-core";
 import { execSync } from "node:child_process";
 import { extractMagicLinkFromLog } from "./_lib/magicLinkAuth.mjs";
+import { fillPersonName } from "./_lib/personName.mjs";
 
 // 請求書の明細行を手動で直しても、ページを開き直すたび（getOrCreateInvoice
 // →regenerateLinesが毎回シフト由来の行を全削除して作り直していたため）に
@@ -34,7 +35,7 @@ const thisMonth = today.slice(0, 7);
 
 try {
   await admin.goto("http://localhost:3000/register");
-  await admin.fill("#name", "請求編集確認管理者");
+  await fillPersonName(admin, "請求編集確認管理者");
   await admin.fill("#email", adminEmail);
   await admin.click("button[type=submit]");
   await admin.waitForTimeout(400);
@@ -83,7 +84,7 @@ try {
 
   await staff.goto(inviteUrl);
   await staff.click("text=アカウントを作成して参加する");
-  await staff.fill("#name", "請求編集確認スタッフ");
+  await fillPersonName(staff, "請求編集確認スタッフ");
   await staff.fill("#email", staffEmail);
   await staff.click("button[type=submit]");
   await staff.waitForTimeout(400);

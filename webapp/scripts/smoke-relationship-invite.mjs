@@ -1,6 +1,7 @@
 import { chromium } from "playwright-core";
 import { execSync } from "node:child_process";
 import { extractMagicLinkFromLog } from "./_lib/magicLinkAuth.mjs";
+import { fillPersonName } from "./_lib/personName.mjs";
 
 function log(label, ok) {
   console.log(`${ok ? "OK  " : "FAIL"} ${label}`);
@@ -27,7 +28,7 @@ const staffOwnerEmail = `relinv-staffowner-${Date.now()}@example.com`;
 try {
   // --- setup: owner company ---
   await owner.goto("http://localhost:3000/register");
-  await owner.fill("#name", "招待元管理者");
+  await fillPersonName(owner, "招待元管理者");
   await owner.fill("#email", ownerEmail);
   await owner.click("button[type=submit]");
   await owner.waitForTimeout(400);
@@ -122,7 +123,7 @@ try {
   // --- full redemption flow: counterpart registers, creates own company, redeems ---
   await counterpart.goto(relationshipInviteUrl);
   await counterpart.click("text=アカウントを作成して参加する");
-  await counterpart.fill("#name", "招待先担当者");
+  await fillPersonName(counterpart, "招待先担当者");
   await counterpart.fill("#email", counterpartEmail);
   await counterpart.click("button[type=submit]");
   await counterpart.waitForTimeout(400);
@@ -183,7 +184,7 @@ try {
   const staffPage = await staffCtx.newPage();
   await staffPage.goto(staffInviteUrl);
   await staffPage.click("text=アカウントを作成して参加する");
-  await staffPage.fill("#name", "招待元スタッフ");
+  await fillPersonName(staffPage, "招待元スタッフ");
   await staffPage.fill("#email", staffOwnerEmail);
   await staffPage.click("button[type=submit]");
   await staffPage.waitForTimeout(400);

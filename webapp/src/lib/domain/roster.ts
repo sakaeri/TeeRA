@@ -742,7 +742,7 @@ export async function canCompanyEditStaffName(userId: string, companyId: string)
 export async function updateStaffProfile(params: { userId: string; name: string }) {
   return prisma.user.update({
     where: { id: params.userId },
-    data: { name: params.name.trim() },
+    data: { name: params.name },
   });
 }
 

@@ -2,6 +2,7 @@ import { chromium } from "playwright-core";
 import { execSync } from "node:child_process";
 import { extractMagicLinkFromLog } from "./_lib/magicLinkAuth.mjs";
 import { loginViaEmail } from "./_lib/login.mjs";
+import { fillPersonName } from "./_lib/personName.mjs";
 
 // 会社がスタッフごとに「シフト希望の申請」（自由選択／出勤のみ／休みのみ）を決められる。
 // 1種類だけにすると、スタッフの申請画面では選ぶ画面を飛ばして、その希望で申請する。
@@ -27,7 +28,7 @@ const companyName = `希望種類株式会社${suffix}`;
 
 try {
   await admin.goto("http://localhost:3000/register");
-  await admin.fill("#name", "種類管理者");
+  await fillPersonName(admin, "種類管理者");
   await admin.fill("#email", `rdesire-admin-${suffix}@example.com`);
   await admin.click("button[type=submit]");
   await admin.waitForTimeout(400);

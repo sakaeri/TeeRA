@@ -2,6 +2,7 @@ import { chromium } from "playwright-core";
 import { execSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { extractMagicLinkFromLog } from "./_lib/magicLinkAuth.mjs";
+import { fillPersonName } from "./_lib/personName.mjs";
 
 // シフトの三者共有（派遣会社・スタッフ・依頼主）を検証する：
 // ・派遣会社が依頼主の現場に入れたシフトが、依頼主のカレンダーにも「派遣：◯◯」付きで出る
@@ -38,7 +39,7 @@ const outsider = await newPage();
 
 async function registerCompany(page, person, email, companyName) {
   await page.goto("http://localhost:3000/register");
-  await page.fill("#name", person);
+  await fillPersonName(page, person);
   await page.fill("#email", email);
   await page.click("button[type=submit]");
   await page.waitForTimeout(400);

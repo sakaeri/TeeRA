@@ -1,5 +1,6 @@
 import { chromium } from "playwright-core";
 import { extractMagicLinkFromLog } from "./_lib/magicLinkAuth.mjs";
+import { fillPersonName } from "./_lib/personName.mjs";
 
 // PDFを開く画面の検証：
 // ・スマホ幅（ホーム画面に追加したアプリも同じ）ではアプリ内のPDF表示画面で開き、
@@ -19,7 +20,7 @@ const suffix = Date.now();
 
 try {
   await page.goto("http://localhost:3000/register");
-  await page.fill("#name", "PDF表示確認");
+  await fillPersonName(page, "PDF表示確認");
   await page.fill("#email", `pdf-viewer-${suffix}@example.com`);
   await page.click("button[type=submit]");
   await page.waitForTimeout(400);

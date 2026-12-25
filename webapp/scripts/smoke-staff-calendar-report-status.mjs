@@ -2,6 +2,7 @@ import { chromium } from "playwright-core";
 import { execSync } from "node:child_process";
 import { extractMagicLinkFromLog } from "./_lib/magicLinkAuth.mjs";
 import { loginViaEmail } from "./_lib/login.mjs";
+import { fillPersonName } from "./_lib/personName.mjs";
 
 // スタッフ側のカレンダーに業務報告の状態が出ることを検証する：
 // ・月表示のタグが、未提出／承認待ち／承認済み／差戻し／欠勤で色分けされる
@@ -33,7 +34,7 @@ const companyName = `カレンダー報告確認株式会社${suffix}`;
 
 try {
   await admin.goto("http://localhost:3000/register");
-  await admin.fill("#name", "カレンダー報告管理者");
+  await fillPersonName(admin, "カレンダー報告管理者");
   await admin.fill("#email", `cal-report-admin-${suffix}@example.com`);
   await admin.click("button[type=submit]");
   await admin.waitForTimeout(400);

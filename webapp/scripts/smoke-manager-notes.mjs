@@ -1,6 +1,7 @@
 import { chromium } from "playwright-core";
 import { execSync } from "node:child_process";
 import { extractMagicLinkFromLog } from "./_lib/magicLinkAuth.mjs";
+import { fillPersonName } from "./_lib/personName.mjs";
 
 // ホームの下のタブ：「やること」「お知らせ」「管理メモ」「販促品」
 // ・管理メモ：同じタイトルで塊にまとまる・続きを書く・塊ごとタイトルを変える・削除（固定はない）。マネージャーも書ける。スタッフ・リーダーだけの人は見られない
@@ -26,7 +27,7 @@ const staffEmail = `mgrnote-staff-${suffix}@example.com`;
 
 try {
   await admin.goto("http://localhost:3000/register");
-  await admin.fill("#name", "管理本部");
+  await fillPersonName(admin, "管理本部");
   await admin.fill("#email", `mgrnote-admin-${suffix}@example.com`);
   await admin.click("button[type=submit]");
   await admin.waitForTimeout(400);
@@ -45,7 +46,7 @@ try {
   const inviteUrl = await admin.locator("input[readonly]").inputValue();
   await staff.goto(inviteUrl);
   await staff.click("text=アカウントを作成して参加する");
-  await staff.fill("#name", "マネ太郎");
+  await fillPersonName(staff, "マネ太郎");
   await staff.fill("#email", staffEmail);
   await staff.click("button[type=submit]");
   await staff.waitForTimeout(400);

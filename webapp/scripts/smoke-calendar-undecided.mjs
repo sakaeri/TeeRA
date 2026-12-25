@@ -1,6 +1,7 @@
 import { chromium } from "playwright-core";
 import { execSync } from "node:child_process";
 import { extractMagicLinkFromLog } from "./_lib/magicLinkAuth.mjs";
+import { fillPersonName } from "./_lib/personName.mjs";
 
 // 月表示のスタッフ名の枠：出勤時間が未定のシフトは濃い緑（一番目立つ）、
 // 時間が入ったものは白地に緑の枠。日付を押した詳細では未定の人に「未定」と出る。
@@ -23,7 +24,7 @@ const companyName = `未定確認株式会社${suffix}`;
 
 try {
   await page.goto("http://localhost:3000/register");
-  await page.fill("#name", "未定本部");
+  await fillPersonName(page, "未定本部");
   await page.fill("#email", `undecided-${suffix}@example.com`);
   await page.click("button[type=submit]");
   await page.waitForTimeout(400);

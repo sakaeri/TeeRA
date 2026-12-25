@@ -1,6 +1,7 @@
 import { chromium } from "playwright-core";
 import { execSync } from "node:child_process";
 import { extractMagicLinkFromLog } from "./_lib/magicLinkAuth.mjs";
+import { fillPersonName } from "./_lib/personName.mjs";
 
 // 社内メモの添付ファイル（画像・PDF）：
 // ・スタッフの社内メモに画像・PDFを付けて保存できる（5件まで）
@@ -67,7 +68,7 @@ let blobHost = "teststore.public.blob.vercel-storage.com";
 
 try {
   await admin.goto("http://localhost:3000/register");
-  await admin.fill("#name", "添付本部");
+  await fillPersonName(admin, "添付本部");
   await admin.fill("#email", `att-admin-${suffix}@example.com`);
   await admin.click("button[type=submit]");
   await admin.waitForTimeout(400);
@@ -86,7 +87,7 @@ try {
   const inviteUrl = await admin.locator("input[readonly]").inputValue();
   await staff.goto(inviteUrl);
   await staff.click("text=アカウントを作成して参加する");
-  await staff.fill("#name", "添付スタッフ");
+  await fillPersonName(staff, "添付スタッフ");
   await staff.fill("#email", staffEmail);
   await staff.click("button[type=submit]");
   await staff.waitForTimeout(400);

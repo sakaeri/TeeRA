@@ -3,6 +3,7 @@ import { execSync } from "node:child_process";
 import { writeFileSync } from "node:fs";
 import { extractMagicLinkFromLog } from "./_lib/magicLinkAuth.mjs";
 import { insertUploadedFile } from "./_lib/privateFile.mjs";
+import { fillPersonName } from "./_lib/personName.mjs";
 
 function log(label, ok) {
   console.log(`${ok ? "OK  " : "FAIL"} ${label}`);
@@ -28,7 +29,7 @@ const adminEmail = `contract-upload-admin-${Date.now()}@example.com`;
 
 try {
   await admin.goto("http://localhost:3000/register");
-  await admin.fill("#name", "アップロード管理者");
+  await fillPersonName(admin, "アップロード管理者");
   await admin.fill("#email", adminEmail);
   await admin.click("button[type=submit]");
   await admin.waitForTimeout(400);
@@ -64,7 +65,7 @@ try {
   await admin.goto("http://localhost:3000/company/roster");
   await admin.click("text=＋スタッフを追加");
   await admin.click("text=仮アカウントを作成");
-  await admin.locator("input[type=text]").last().fill("アップロード太郎");
+  await fillPersonName(admin, "アップロード太郎");
   await admin.getByRole("button", { name: "作成" }).click();
   await admin.waitForTimeout(1200);
 

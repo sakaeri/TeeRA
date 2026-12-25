@@ -1,6 +1,7 @@
 import { chromium } from "playwright-core";
 import { execSync } from "node:child_process";
 import { extractMagicLinkFromLog } from "./_lib/magicLinkAuth.mjs";
+import { fillPersonName } from "./_lib/personName.mjs";
 
 // 請求書PDFの明細を業務ごとにまとめ、実績表を2ページ目以降に付ける：
 // ・「業務ごと」（最初から）：業務×単価ごとに1行、時間を合計、時給は件数を添える
@@ -47,7 +48,7 @@ const day = (d) => `${month}-${String(d).padStart(2, "0")}`;
 
 try {
   await page.goto("http://localhost:3000/register");
-  await page.fill("#name", "明細まとめ管理者");
+  await fillPersonName(page, "明細まとめ管理者");
   await page.fill("#email", `group-admin-${suffix}@example.com`);
   await page.click("button[type=submit]");
   await page.waitForTimeout(400);

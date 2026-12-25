@@ -2,6 +2,7 @@ import { chromium } from "playwright-core";
 import { execSync } from "node:child_process";
 import { extractMagicLinkFromLog } from "./_lib/magicLinkAuth.mjs";
 import { loginViaEmail } from "./_lib/login.mjs";
+import { fillPersonName } from "./_lib/personName.mjs";
 
 // 休み希望：会社の「休みで確定」「見送る」と、スタッフ側の表示（申請中＝薄い青、休みで確定＝グレー）・取り消し
 
@@ -26,7 +27,7 @@ const companyName = `休み確定株式会社${suffix}`;
 
 try {
   await admin.goto("http://localhost:3000/register");
-  await admin.fill("#name", "休み確定管理者");
+  await fillPersonName(admin, "休み確定管理者");
   await admin.fill("#email", `offst-admin-${suffix}@example.com`);
   await admin.click("button[type=submit]");
   await admin.waitForTimeout(400);

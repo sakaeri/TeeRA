@@ -1,6 +1,7 @@
 import { chromium } from "playwright-core";
 import { execSync } from "node:child_process";
 import { extractMagicLinkFromLog } from "./_lib/magicLinkAuth.mjs";
+import { fillPersonName } from "./_lib/personName.mjs";
 
 // 20日締めの請求書：
 // ・実績表の見出しは「対象期間: 9/21〜10/20」（前の月の21日以降は「前の月以前の分」と言わない）
@@ -40,7 +41,7 @@ const d = (ym, day) => `${ym}-${String(day).padStart(2, "0")}`;
 
 try {
   await page.goto("http://localhost:3000/register");
-  await page.fill("#name", "漏れ確認管理者");
+  await fillPersonName(page, "漏れ確認管理者");
   await page.fill("#email", `missing-admin-${suffix}@example.com`);
   await page.click("button[type=submit]");
   await page.waitForTimeout(400);

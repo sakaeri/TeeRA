@@ -1,6 +1,7 @@
 import { chromium } from "playwright-core";
 import { execSync } from "node:child_process";
 import { extractMagicLinkFromLog } from "./_lib/magicLinkAuth.mjs";
+import { fillPersonName } from "./_lib/personName.mjs";
 
 // 身分証・振込先の提出を必須にする（契約書テンプレートごとの設定。既定でオン）：
 // ・未提出のスタッフは、ホームに「登録してください」が出て、アイコンの数字にも数える
@@ -30,7 +31,7 @@ const badge = async (page) => (await (await page.request.get("http://localhost:3
 
 try {
   await admin.goto("http://localhost:3000/register");
-  await admin.fill("#name", "書類本部");
+  await fillPersonName(admin, "書類本部");
   await admin.fill("#email", `docs-admin-${suffix}@example.com`);
   await admin.click("button[type=submit]");
   await admin.waitForTimeout(400);
@@ -50,7 +51,7 @@ try {
   const inviteUrl = await admin.locator("input[readonly]").inputValue();
   await staff.goto(inviteUrl);
   await staff.click("text=アカウントを作成して参加する");
-  await staff.fill("#name", "書類スタッフ");
+  await fillPersonName(staff, "書類スタッフ");
   await staff.fill("#email", staffEmail);
   await staff.click("button[type=submit]");
   await staff.waitForTimeout(400);

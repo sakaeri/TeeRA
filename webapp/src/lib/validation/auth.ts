@@ -1,7 +1,8 @@
 import * as z from "zod";
 
 export const RegisterSchema = z.object({
-  name: z.string().trim().min(1, { error: "氏名を入力してください。" }),
+  // 姓と名をつないだもの（lib/personName.ts）。片方でも欠けていればnullで届く
+  name: z.string({ error: "姓と名の両方を入力してください。" }),
   email: z.email({ error: "有効なメールアドレスを入力してください。" }).trim(),
 });
 

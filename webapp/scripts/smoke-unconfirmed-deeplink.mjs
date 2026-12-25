@@ -2,6 +2,7 @@ import { chromium } from "playwright-core";
 import { execSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { extractMagicLinkFromLog } from "./_lib/magicLinkAuth.mjs";
+import { fillPersonName } from "./_lib/personName.mjs";
 
 // 「未確定のシフト希望があります」の通知から開いたとき：
 // ・メールのボタン（プッシュも同じ）の行き先が /company?open=unconfirmed
@@ -30,7 +31,7 @@ const notifyEmail = `unconfirmed-notify-${suffix}@example.com`;
 
 try {
   await page.goto("http://localhost:3000/register");
-  await page.fill("#name", "未確定リンク確認");
+  await fillPersonName(page, "未確定リンク確認");
   await page.fill("#email", email);
   await page.click("button[type=submit]");
   await page.waitForTimeout(400);

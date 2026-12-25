@@ -1,5 +1,6 @@
 import { chromium } from "playwright-core";
 import { extractMagicLinkFromLog } from "./_lib/magicLinkAuth.mjs";
+import { fillPersonName } from "./_lib/personName.mjs";
 
 const browser = await chromium.launch({
   executablePath: "/opt/pw-browsers/chromium",
@@ -14,7 +15,7 @@ function log(label, ok) {
 
 try {
   await page.goto("http://localhost:3000/register");
-  await page.fill("#name", "ハウツー太郎");
+  await fillPersonName(page, "ハウツー太郎");
   await page.fill("#email", email);
   await page.click("button[type=submit]");
   await page.waitForTimeout(400);

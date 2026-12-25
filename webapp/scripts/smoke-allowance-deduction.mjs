@@ -2,6 +2,7 @@ import { chromium } from "playwright-core";
 import { execSync } from "node:child_process";
 import { extractMagicLinkFromLog } from "./_lib/magicLinkAuth.mjs";
 import * as pdfjs from "pdfjs-dist/legacy/build/pdf.mjs";
+import { fillPersonName } from "./_lib/personName.mjs";
 
 // 給料から引くもの（従業員食堂の利用など）：
 // ・設定＞手当で「給料から引く」を選んで作れる（「依頼主の請求書からも引く」は選んだ時だけ）
@@ -29,7 +30,7 @@ const suffix = Date.now();
 
 try {
   await admin.goto("http://localhost:3000/register");
-  await admin.fill("#name", "給与担当");
+  await fillPersonName(admin, "給与担当");
   await admin.fill("#email", `ded-admin-${suffix}@example.com`);
   await admin.click("button[type=submit]");
   await admin.waitForTimeout(400);

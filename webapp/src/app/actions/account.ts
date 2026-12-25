@@ -1,5 +1,6 @@
 "use server";
 
+import { joinPersonName, type PersonNameInput } from "@/lib/personName";
 import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { signOut } from "@/auth";
@@ -153,11 +154,11 @@ export async function confirmEmailChangeAction(token: string) {
 }
 
 // 本人が自分の氏名を直す。掛け持ちしている全部の会社の名簿に反映される
-export async function updateMyNameAction(name: string) {
+export async function updateMyNameAction(input: PersonNameInput) {
   const { userId } = await verifySession();
-  const trimmed = String(name ?? "").trim().slice(0, 100);
-  if (!trimmed) throw new Error("invalid_name");
-  await prisma.user.update({ where: { id: userId }, data: { name: trimmed } });
+  const name = joinPersonName(input);
+  if (!name) throw new Error("invalid_name");
+  await prisma.user.update({ where: { id: userId }, data: { name } });
   revalidatePath("/", "layout");
 }
 

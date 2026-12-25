@@ -1,5 +1,6 @@
 import { chromium } from "playwright-core";
 import { extractMagicLinkFromLog } from "./_lib/magicLinkAuth.mjs";
+import { fillPersonName } from "./_lib/personName.mjs";
 
 const browser = await chromium.launch({
   executablePath: "/opt/pw-browsers/chromium",
@@ -15,7 +16,7 @@ function log(label, ok) {
 try {
   // register + create company
   await page.goto("http://localhost:3000/register");
-  await page.fill("#name", "ロスター太郎");
+  await fillPersonName(page, "ロスター太郎");
   await page.fill("#email", email);
   await page.click("button[type=submit]");
   await page.waitForTimeout(400);
@@ -42,7 +43,7 @@ try {
   // create proxy staff
   await page.click("text=＋スタッフを追加");
   await page.click("text=仮アカウントを作成");
-  await page.fill('input[placeholder="名称を入力"]', "仮スタッフ花子");
+  await fillPersonName(page, "仮スタッフ花子");
   await page.getByRole("button", { name: "作成", exact: true }).click();
   await page.waitForTimeout(800);
   bodyText = await page.textContent("body");

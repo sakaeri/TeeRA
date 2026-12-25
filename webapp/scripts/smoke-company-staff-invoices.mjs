@@ -2,6 +2,7 @@ import { chromium } from "playwright-core";
 import { execSync } from "node:child_process";
 import { extractMagicLinkFromLog } from "./_lib/magicLinkAuth.mjs";
 import { openSlip, requestSlipToStaff } from "./_lib/companyStaffInvoice.mjs";
+import { fillPersonName } from "./_lib/personName.mjs";
 
 // 業務委託のスタッフの請求書（会社が支払明細を作る → スタッフに確認を依頼 → スタッフが発行する）：
 // ・給与/請求には「下書き中」「発行履歴」だけ（「業務委託の請求書」の欄は無い）
@@ -39,7 +40,7 @@ function prevMonth() {
 
 async function registerCompany(page, name, email) {
   await page.goto("http://localhost:3000/register");
-  await page.fill("#name", "請求本部");
+  await fillPersonName(page, "請求本部");
   await page.fill("#email", email);
   await page.click("button[type=submit]");
   await page.waitForTimeout(400);
@@ -71,7 +72,7 @@ try {
   const inviteUrl = await admin.locator("input[readonly]").inputValue();
   await staff.goto(inviteUrl);
   await staff.click("text=アカウントを作成して参加する");
-  await staff.fill("#name", "委託太郎");
+  await fillPersonName(staff, "委託太郎");
   await staff.fill("#email", `csinv-staff-${suffix}@example.com`);
   await staff.click("button[type=submit]");
   await staff.waitForTimeout(400);

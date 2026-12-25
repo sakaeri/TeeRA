@@ -2,6 +2,7 @@ import { chromium } from "playwright-core";
 import { execSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { extractMagicLinkFromLog } from "./_lib/magicLinkAuth.mjs";
+import { fillPersonName } from "./_lib/personName.mjs";
 
 // ログイン用メールの6桁コードでログインする（ホーム画面に追加したアプリ用。
 // リンクだとブラウザで開いてしまうため）：
@@ -52,7 +53,7 @@ const wrong = (code) => String((Number(code) + 1) % 1000000).padStart(6, "0");
 
 try {
   await page.goto("http://localhost:3000/register");
-  await page.fill("#name", "コード確認");
+  await fillPersonName(page, "コード確認");
   await page.fill("#email", email);
   await page.click("button[type=submit]");
   await page.waitForTimeout(400);

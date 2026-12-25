@@ -1,6 +1,7 @@
 import { chromium } from "playwright-core";
 import { execSync } from "node:child_process";
 import { extractMagicLinkFromLog } from "./_lib/magicLinkAuth.mjs";
+import { fillPersonName } from "./_lib/personName.mjs";
 
 // 掛け持ちのスタッフの住所・電話番号は会社ごとに持ち、別の会社からは見えない・書き換えられない。
 // 氏名は全社共通なので、掛け持ちの人の分は会社側では変えられず、本人がアカウント設定で変える。
@@ -24,7 +25,7 @@ const newPage = async () => (await browser.newContext()).newPage();
 
 async function register(page, slug, name) {
   await page.goto("http://localhost:3000/register");
-  await page.fill("#name", name);
+  await fillPersonName(page, name);
   await page.fill("#email", `sc-${slug}-${s}@example.com`);
   await page.click("button[type=submit]");
   await page.waitForTimeout(500);
@@ -87,14 +88,15 @@ try {
   psql(`delete from "CompanyMembership" where "userId"='${userId}' and "companyId"='${companyB}';`);
   panel = await openNotes(a, `掛持花子${s}`);
   await panel.getByRole("button", { name: "氏名・連絡先を編集" }).click();
-  await panel.locator("input.text-lg").fill("勝手な名前");
+  await fillPersonName(panel, "勝手な名前");
   join(companyB);
   await panel.getByRole("button", { name: "保存", exact: true }).click();
   await panel.getByText("変更できませんでした。").waitFor({ timeout: 10000 });
   log("画面を開いた後に掛け持ちになっても、氏名は変えられない", psql(`select name from "User" where id='${userId}';`) === `掛持花子${s}`);
 
   await staff.goto("http://localhost:3000/account");
-  await staff.fill("#accountName", `掛持はなこ${s}`);
+  await staff.getByRole("button", { name: "氏名を変更する" }).click();
+  await fillPersonName(staff, `掛持はなこ${s}`);
   await staff.getByRole("button", { name: "変更する", exact: true }).first().click();
   await staff.getByText("氏名を変更しました。").waitFor({ timeout: 10000 });
   log("本人はアカウント設定で氏名を変えられる", psql(`select name from "User" where id='${userId}';`) === `掛持はなこ${s}`);

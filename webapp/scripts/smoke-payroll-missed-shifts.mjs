@@ -1,6 +1,7 @@
 import { chromium } from "playwright-core";
 import { execSync } from "node:child_process";
 import { extractMagicLinkFromLog } from "./_lib/magicLinkAuth.mjs";
+import { fillPersonName } from "./_lib/personName.mjs";
 
 // 前の月までの入れ忘れ（明細を出した後に承認した勤務など）：
 // ・明細を出した月に、明細に入っていない承認済みの勤務があれば、次の月の明細の上に出る（一覧には「入れ忘れあり」）
@@ -45,7 +46,7 @@ const m0 = monthAgo(0);
 
 try {
   await admin.goto("http://localhost:3000/register");
-  await admin.fill("#name", "給与担当");
+  await fillPersonName(admin, "給与担当");
   await admin.fill("#email", `missed-admin-${suffix}@example.com`);
   await admin.click("button[type=submit]");
   await admin.waitForTimeout(400);

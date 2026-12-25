@@ -1,6 +1,7 @@
 import { chromium } from "playwright-core";
 import { execSync } from "node:child_process";
 import { extractMagicLinkFromLog } from "./_lib/magicLinkAuth.mjs";
+import { fillPersonName } from "./_lib/personName.mjs";
 
 // 依頼主への請求書：手で足した「スタッフ名 / 同じ内容」の行が何行もある時、1行の数量を入れて保存しても
 // ほかの人の数字と入れ替わって見えない（入れ替わったまま次を保存して、別の人の行を書き換えない）
@@ -24,7 +25,7 @@ const suffix = Date.now();
 
 try {
   await admin.goto("http://localhost:3000/register");
-  await admin.fill("#name", "手入力担当");
+  await fillPersonName(admin, "手入力担当");
   await admin.fill("#email", `icl-admin-${suffix}@example.com`);
   await admin.click("button[type=submit]");
   await admin.waitForTimeout(400);

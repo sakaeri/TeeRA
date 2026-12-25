@@ -3,6 +3,7 @@ import { execSync } from "node:child_process";
 import { createRecruitmentViaWizard } from "./_lib/recruitmentWizard.mjs";
 import { extractMagicLinkFromLog } from "./_lib/magicLinkAuth.mjs";
 import { openRecruitmentDay } from "./_lib/recruitmentCalendar.mjs";
+import { fillPersonName } from "./_lib/personName.mjs";
 
 // 派遣会社が依頼主の代わりにオーダーを出す：
 // ・募集の作成で勤務先として依頼主を選べる（選ばなければ今まで通り自社の募集）
@@ -25,7 +26,7 @@ function psql(sql) {
 }
 async function registerCompany(page, name, email) {
   await page.goto("http://localhost:3000/register");
-  await page.fill("#name", "担当者");
+  await fillPersonName(page, "担当者");
   await page.fill("#email", email);
   await page.click("button[type=submit]");
   await page.waitForTimeout(400);
@@ -73,7 +74,7 @@ try {
   const inviteUrl = await agency.locator("input[readonly]").inputValue();
   await staff.goto(inviteUrl);
   await staff.click("text=アカウントを作成して参加する");
-  await staff.fill("#name", "代理スタッフ");
+  await fillPersonName(staff, "代理スタッフ");
   await staff.fill("#email", `obo-staff-${s}@example.com`);
   await staff.click("button[type=submit]");
   await staff.waitForTimeout(400);

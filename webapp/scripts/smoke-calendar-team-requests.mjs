@@ -2,6 +2,7 @@ import { chromium } from "playwright-core";
 import { execSync } from "node:child_process";
 import { extractMagicLinkFromLog } from "./_lib/magicLinkAuth.mjs";
 import { loginViaEmail } from "./_lib/login.mjs";
+import { fillPersonName } from "./_lib/personName.mjs";
 
 // カレンダーをチームで絞り込んだ時、シフト希望（出勤・休み）はそのチームのスタッフの分だけ出す
 // ・本部がAチームで絞り込むと、Bチームのスタッフの休み希望は出ない
@@ -25,7 +26,7 @@ const suffix = Date.now();
 
 try {
   await admin.goto("http://localhost:3000/register");
-  await admin.fill("#name", "チーム希望本部");
+  await fillPersonName(admin, "チーム希望本部");
   await admin.fill("#email", `teamreq-admin-${suffix}@example.com`);
   await admin.click("button[type=submit]");
   await admin.waitForTimeout(400);

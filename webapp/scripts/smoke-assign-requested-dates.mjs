@@ -1,6 +1,7 @@
 import { chromium } from "playwright-core";
 import { execSync } from "node:child_process";
 import { extractMagicLinkFromLog } from "./_lib/magicLinkAuth.mjs";
+import { fillPersonName } from "./_lib/personName.mjs";
 
 // シフト希望の行の「シフト作成」から開くと、日付の選択で、同じ申請（1回の申請）で希望した日に
 // 薄く色が付く（選ぶ時の補助）。同じスタッフでも別の申請の日・ほかの人の希望の日には付かない。
@@ -23,7 +24,7 @@ const page = await (await browser.newContext({ viewport: { width: 390, height: 8
 const s = Date.now();
 try {
   await page.goto("http://localhost:3000/register");
-  await page.fill("#name", "担当者");
+  await fillPersonName(page, "担当者");
   await page.fill("#email", `ard-${s}@example.com`);
   await page.click("button[type=submit]");
   await page.waitForTimeout(400);

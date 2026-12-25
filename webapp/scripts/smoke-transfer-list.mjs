@@ -3,6 +3,7 @@ import { execSync } from "node:child_process";
 import * as pdfjs from "pdfjs-dist/legacy/build/pdf.mjs";
 import { extractMagicLinkFromLog } from "./_lib/magicLinkAuth.mjs";
 import { loginViaEmail } from "./_lib/login.mjs";
+import { fillPersonName } from "./_lib/personName.mjs";
 
 // 振込一覧PDF（給料明細タブの発行履歴の横）：
 // ・発行済みの給料明細（差引支給額）と承認済みの請求書（請求金額）を1人1行、□・名前・種類・支払日・金額で並べ、合計と件数を出す
@@ -31,7 +32,7 @@ const admin = await (await browser.newContext()).newPage();
 try {
   const companyName = `振込一覧株式会社${suffix}`;
   await admin.goto("http://localhost:3000/register");
-  await admin.fill("#name", "振込担当");
+  await fillPersonName(admin, "振込担当");
   await admin.fill("#email", `tl-admin-${suffix}@example.com`);
   await admin.click("button[type=submit]");
   await admin.waitForTimeout(400);

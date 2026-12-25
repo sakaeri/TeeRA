@@ -1,6 +1,7 @@
 import { chromium } from "playwright-core";
 import { execSync } from "node:child_process";
 import { extractMagicLinkFromLog } from "./_lib/magicLinkAuth.mjs";
+import { fillPersonName } from "./_lib/personName.mjs";
 
 // 業務報告の内容がカレンダー・スタッフ名簿に反映されるかを検証する：
 // ・出勤報告 → 月表示は濃い緑（✓は付けない）、日別詳細は報告した実績時間
@@ -31,7 +32,7 @@ const companyName = `報告反映確認株式会社${suffix}`;
 
 try {
   await page.goto("http://localhost:3000/register");
-  await page.fill("#name", "報告反映管理者");
+  await fillPersonName(page, "報告反映管理者");
   await page.fill("#email", `rptstatus-admin-${suffix}@example.com`);
   await page.click("button[type=submit]");
   await page.waitForTimeout(400);

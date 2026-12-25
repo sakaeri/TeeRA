@@ -1,6 +1,7 @@
 import { chromium } from "playwright-core";
 import { execSync } from "node:child_process";
 import { extractMagicLinkFromLog } from "./_lib/magicLinkAuth.mjs";
+import { fillPersonName } from "./_lib/personName.mjs";
 
 // 勤務先：①解除画面の「別の勤務先に振り替える」②業務報告の確認に勤務先を表示し、「時間を直して確認してもらう」で勤務先も変える
 // （以下、元の説明）
@@ -26,7 +27,7 @@ const page = await (await browser.newContext({ viewport: { width: 390, height: 8
 const s = Date.now();
 try {
   await page.goto("http://localhost:3000/register");
-  await page.fill("#name", "担当者");
+  await fillPersonName(page, "担当者");
   await page.fill("#email", `wpt-${s}@example.com`);
   await page.click("button[type=submit]");
   await page.waitForTimeout(400);

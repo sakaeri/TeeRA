@@ -1,5 +1,6 @@
 "use server";
 
+import { joinPersonName } from "@/lib/personName";
 import { cookies, headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { signIn, signOut } from "@/auth";
@@ -39,7 +40,7 @@ export async function registerAction(
   formData: FormData,
 ): Promise<FormState> {
   const parsed = RegisterSchema.safeParse({
-    name: formData.get("name"),
+    name: joinPersonName({ familyName: formData.get("familyName"), givenName: formData.get("givenName") }),
     email: formData.get("email"),
   });
   if (!parsed.success) {

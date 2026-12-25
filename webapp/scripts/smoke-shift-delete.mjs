@@ -1,6 +1,7 @@
 import { chromium } from "playwright-core";
 import { execSync } from "node:child_process";
 import { extractMagicLinkFromLog } from "./_lib/magicLinkAuth.mjs";
+import { fillPersonName } from "./_lib/personName.mjs";
 
 // カレンダーのキャンセル済みを隠す切り替えと、シフトの［削除する］：
 // ・ふだんはキャンセル済み・承認済みの勤務先キャンセルを出さず、「キャンセル済みも表示」で出す
@@ -38,7 +39,7 @@ const companyName = `削除確認株式会社${suffix}`;
 
 try {
   await admin.goto("http://localhost:3000/register");
-  await admin.fill("#name", "削除確認本部");
+  await fillPersonName(admin, "削除確認本部");
   await admin.fill("#email", `sdel-admin-${suffix}@example.com`);
   await admin.click("button[type=submit]");
   await admin.waitForTimeout(400);

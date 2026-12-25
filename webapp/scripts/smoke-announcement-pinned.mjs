@@ -1,6 +1,7 @@
 import { chromium } from "playwright-core";
 import { execSync } from "node:child_process";
 import { extractMagicLinkFromLog } from "./_lib/magicLinkAuth.mjs";
+import { fillPersonName } from "./_lib/personName.mjs";
 
 // お知らせの「固定して残す」（宛先「管理者だけ」は管理メモに移した）：
 // ・固定したお知らせは、会社側の一覧とスタッフのお知らせのいちばん上に出る（あとから付け外しできる）
@@ -24,7 +25,7 @@ const staffEmail = `pin-staff-${suffix}@example.com`;
 
 try {
   await admin.goto("http://localhost:3000/register");
-  await admin.fill("#name", "固定お知らせ本部");
+  await fillPersonName(admin, "固定お知らせ本部");
   await admin.fill("#email", `pin-admin-${suffix}@example.com`);
   await admin.click("button[type=submit]");
   await admin.waitForTimeout(400);
@@ -43,7 +44,7 @@ try {
   const inviteUrl = await admin.locator("input[readonly]").inputValue();
   await staff.goto(inviteUrl);
   await staff.click("text=アカウントを作成して参加する");
-  await staff.fill("#name", "固定確認スタッフ");
+  await fillPersonName(staff, "固定確認スタッフ");
   await staff.fill("#email", staffEmail);
   await staff.click("button[type=submit]");
   await staff.waitForTimeout(400);

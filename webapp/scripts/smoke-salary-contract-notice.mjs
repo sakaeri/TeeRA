@@ -1,6 +1,7 @@
 import { chromium } from "playwright-core";
 import { execSync } from "node:child_process";
 import { extractMagicLinkFromLog } from "./_lib/magicLinkAuth.mjs";
+import { fillPersonName } from "./_lib/personName.mjs";
 
 // 給料明細に勤務が入らない時の、雇用契約まわりの案内：
 // ・雇用契約書がない →「雇用契約書がまだないため、勤務が入っていません」
@@ -28,7 +29,7 @@ const suffix = Date.now();
 
 try {
   await admin.goto("http://localhost:3000/register");
-  await admin.fill("#name", "契約案内担当");
+  await fillPersonName(admin, "契約案内担当");
   await admin.fill("#email", `scn-admin-${suffix}@example.com`);
   await admin.click("button[type=submit]");
   await admin.getByText("確認メールを送信しました").waitFor({ timeout: 30000 });

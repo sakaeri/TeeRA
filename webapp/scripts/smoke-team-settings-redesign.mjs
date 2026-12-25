@@ -1,6 +1,7 @@
 import { chromium } from "playwright-core";
 import { execSync } from "node:child_process";
 import { extractMagicLinkFromLog } from "./_lib/magicLinkAuth.mjs";
+import { fillPersonName } from "./_lib/personName.mjs";
 
 function log(label, ok) {
   console.log(`${ok ? "OK  " : "FAIL"} ${label}`);
@@ -25,7 +26,7 @@ const mgrEmail = `tredesign-mgr-${Date.now()}@example.com`;
 
 try {
   await admin.goto("http://localhost:3000/register");
-  await admin.fill("#name", "編集導線確認管理者");
+  await fillPersonName(admin, "編集導線確認管理者");
   await admin.fill("#email", adminEmail);
   await admin.click("button[type=submit]");
   await admin.waitForTimeout(400);
@@ -77,7 +78,7 @@ try {
   const landingBody = await mgr.locator("body").innerText();
   log("招待ページに「Aチームのリーダーとして参加します」と表示される", landingBody.includes("Aチームのリーダーとして参加します"));
   await mgr.click("text=アカウントを作成して参加する");
-  await mgr.fill("#name", "Aチームマネージャー");
+  await fillPersonName(mgr, "Aチームマネージャー");
   await mgr.fill("#email", mgrEmail);
   await mgr.click("button[type=submit]");
   await mgr.waitForTimeout(400);
@@ -129,7 +130,7 @@ try {
   await admin.goto("http://localhost:3000/company/roster");
   await admin.click("text=＋スタッフを追加");
   await admin.click("text=仮アカウントを作成");
-  await admin.fill('input[placeholder="名称を入力"]', "一般スタッフ太郎");
+  await fillPersonName(admin, "一般スタッフ太郎");
   await admin.getByRole("button", { name: "作成", exact: true }).click();
   await admin.waitForTimeout(500);
   const plainStaffId = psql(`select id from "User" where name='一般スタッフ太郎' order by "createdAt" desc limit 1;`);

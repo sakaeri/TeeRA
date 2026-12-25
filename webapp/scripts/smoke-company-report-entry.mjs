@@ -1,6 +1,7 @@
 import { chromium } from "playwright-core";
 import { execSync } from "node:child_process";
 import { extractMagicLinkFromLog } from "./_lib/magicLinkAuth.mjs";
+import { fillPersonName } from "./_lib/personName.mjs";
 
 // スタッフが出していない業務報告を、会社が代わりに入力する（入力と同時に承認済み）：
 // ・業務報告の詳細の「会社が代わりに入力する」（時刻はシフトの予定時刻が入っている）
@@ -29,7 +30,7 @@ const today = new Date(Date.now() + 9 * 3600e3).toISOString().slice(0, 10);
 
 try {
   await page.goto("http://localhost:3000/register");
-  await page.fill("#name", "代理入力管理者");
+  await fillPersonName(page, "代理入力管理者");
   await page.fill("#email", `entry-admin-${suffix}@example.com`);
   await page.click("button[type=submit]");
   await page.waitForTimeout(400);

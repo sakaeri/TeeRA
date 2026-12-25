@@ -2,6 +2,7 @@ import { chromium } from "playwright-core";
 import { execSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { extractMagicLinkFromLog } from "./_lib/magicLinkAuth.mjs";
+import { fillPersonName } from "./_lib/personName.mjs";
 
 // 「出勤時間をまとめて入力」を検証する（依頼主の画面・スマホ幅）：
 // ・その日の、時間を変えられるシフトが一覧で並ぶ（派遣会社のスタッフも含む。報告済みは出ない）
@@ -37,7 +38,7 @@ const other = await newPage();
 
 async function registerCompany(page, person, email, companyName) {
   await page.goto("http://localhost:3000/register");
-  await page.fill("#name", person);
+  await fillPersonName(page, person);
   await page.fill("#email", email);
   await page.click("button[type=submit]");
   await page.waitForTimeout(400);

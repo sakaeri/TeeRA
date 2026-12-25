@@ -1,6 +1,7 @@
 import { chromium } from "playwright-core";
 import { execSync } from "node:child_process";
 import { extractMagicLinkFromLog } from "./_lib/magicLinkAuth.mjs";
+import { fillPersonName } from "./_lib/personName.mjs";
 
 // 2社を掛け持ちしているスタッフに、重なりを確認のうえシフトを作っても、他社のシフトは消えない。
 // 重なりの確認で他社のシフトの備考がブラウザに送られない。本アカウントは「仮アカウントの引き継ぎ」で別人に渡せない。
@@ -23,7 +24,7 @@ const page = await (await browser.newContext({ viewport: { width: 390, height: 8
 const s = Date.now();
 try {
   await page.goto("http://localhost:3000/register");
-  await page.fill("#name", "担当者");
+  await fillPersonName(page, "担当者");
   await page.fill("#email", `xco-${s}@example.com`);
   await page.click("button[type=submit]");
   await page.waitForTimeout(400);
@@ -76,7 +77,7 @@ try {
   psql(`insert into "InviteToken" (id, token, kind, "companyId", "targetRole", "upgradeProxyUserId", "createdByUserId", "expiresAt") select gen_random_uuid()::text, 'xco-${s}', 'STAFF', '${companyId}', 'STAFF', '${staffId}', u.id, now() + interval '1 day' from "User" u where u.email='xco-${s}@example.com';`);
   const other = await (await browser.newContext()).newPage();
   await other.goto("http://localhost:3000/register?invite=xco-" + s);
-  await other.fill("#name", "別の人");
+  await fillPersonName(other, "別の人");
   await other.fill("#email", `xco-new-${s}@example.com`);
   await other.click("button[type=submit]");
   await other.waitForTimeout(600);

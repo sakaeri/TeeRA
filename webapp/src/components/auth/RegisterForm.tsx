@@ -1,14 +1,16 @@
 "use client";
 
-import { useActionState } from "react";
+import { useActionState, useState } from "react";
 import Link from "next/link";
 import { registerAction, type FormState } from "@/app/actions/auth";
+import { EMPTY_NAME, NameFields } from "@/components/NameFields";
 
 export function RegisterForm({ inviteToken }: { inviteToken?: string }) {
   const [state, action, pending] = useActionState<FormState, FormData>(
     registerAction,
     undefined,
   );
+  const [name, setName] = useState(EMPTY_NAME);
 
   if (state?.message === "sent") {
     return (
@@ -33,16 +35,8 @@ export function RegisterForm({ inviteToken }: { inviteToken?: string }) {
       ) : null}
 
       <div className="flex flex-col gap-1">
-        <label htmlFor="name" className="text-sm text-foreground/80">
-          氏名
-        </label>
-        <input
-          id="name"
-          name="name"
-          type="text"
-          required
-          className="rounded-lg border border-border bg-white px-3.5 py-2.5 text-sm outline-none focus:border-primary"
-        />
+        <NameFields value={name} onChange={setName} autoFill />
+        <p className="text-xs text-muted">書類にも使うので、正式な氏名を入れてください。</p>
         {state?.errors?.name ? (
           <p className="text-xs text-red-600">{state.errors.name[0]}</p>
         ) : null}

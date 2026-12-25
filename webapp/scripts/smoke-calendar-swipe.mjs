@@ -1,5 +1,6 @@
 import { chromium } from "playwright-core";
 import { extractMagicLinkFromLog } from "./_lib/magicLinkAuth.mjs";
+import { fillPersonName } from "./_lib/personName.mjs";
 
 // 本部・スタッフのカレンダーの月送りスワイプ：
 // ・横にスワイプすると次の月（前の月）になる
@@ -63,7 +64,7 @@ async function checkCalendar(page, who, url) {
 try {
   // 本部
   await admin.goto("http://localhost:3000/register");
-  await admin.fill("#name", "スワイプ本部");
+  await fillPersonName(admin, "スワイプ本部");
   await admin.fill("#email", `swipe-admin-${suffix}@example.com`);
   await admin.click("button[type=submit]");
   await admin.waitForTimeout(400);
@@ -83,7 +84,7 @@ try {
   const inviteUrl = await admin.locator("input[readonly]").inputValue();
   await staff.goto(inviteUrl);
   await staff.click("text=アカウントを作成して参加する");
-  await staff.fill("#name", "スワイプスタッフ");
+  await fillPersonName(staff, "スワイプスタッフ");
   await staff.fill("#email", `swipe-staff-${suffix}@example.com`);
   await staff.click("button[type=submit]");
   await staff.waitForTimeout(400);

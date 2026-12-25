@@ -2,6 +2,7 @@ import { chromium } from "playwright-core";
 import { execSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { extractMagicLinkFromLog } from "./_lib/magicLinkAuth.mjs";
+import { fillPersonName } from "./_lib/personName.mjs";
 
 // 作成済みシフトの出勤時間を後から入力・変更できることを検証する：
 // ・日別詳細の時間（「未定」など）をタップして、出勤時間を入力できる
@@ -39,7 +40,7 @@ const companyName = `時間変更確認株式会社${suffix}`;
 
 try {
   await admin.goto("http://localhost:3000/register");
-  await admin.fill("#name", "時間変更管理者");
+  await fillPersonName(admin, "時間変更管理者");
   await admin.fill("#email", `time-admin-${suffix}@example.com`);
   await admin.click("button[type=submit]");
   await admin.waitForTimeout(400);

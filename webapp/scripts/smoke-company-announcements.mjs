@@ -1,6 +1,7 @@
 import { chromium } from "playwright-core";
 import { execSync } from "node:child_process";
 import { extractMagicLinkFromLog } from "./_lib/magicLinkAuth.mjs";
+import { fillPersonName } from "./_lib/personName.mjs";
 
 // 会社からスタッフへのお知らせ：
 // ・宛先は「全スタッフ（自社＋派遣）／自社スタッフのみ／チームを選ぶ／個別に選ぶ」
@@ -60,7 +61,7 @@ const staffEmail = `announce-staff-${suffix}@example.com`;
 
 try {
   await admin.goto("http://localhost:3000/register");
-  await admin.fill("#name", "お知らせ本部");
+  await fillPersonName(admin, "お知らせ本部");
   await admin.fill("#email", `announce-admin-${suffix}@example.com`);
   await admin.click("button[type=submit]");
   await admin.waitForTimeout(400);
@@ -80,7 +81,7 @@ try {
   const inviteUrl = await admin.locator("input[readonly]").inputValue();
   await staff.goto(inviteUrl);
   await staff.click("text=アカウントを作成して参加する");
-  await staff.fill("#name", "お知らせスタッフ");
+  await fillPersonName(staff, "お知らせスタッフ");
   await staff.fill("#email", staffEmail);
   await staff.click("button[type=submit]");
   await staff.waitForTimeout(400);

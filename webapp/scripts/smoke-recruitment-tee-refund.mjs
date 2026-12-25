@@ -1,6 +1,7 @@
 import { chromium } from "playwright-core";
 import { execSync } from "node:child_process";
 import { extractMagicLinkFromLog } from "./_lib/magicLinkAuth.mjs";
+import { fillPersonName } from "./_lib/personName.mjs";
 
 // 公開募集はやめたが、やめる前に公開した募集が残っている会社のために、日付が過ぎても
 // 埋まらなかった枠のTee（ロック分）はカレンダーを開いたときに今まで通り自動で返金される。
@@ -25,7 +26,7 @@ const companyName = `Tee返金確認${suffix}`;
 
 try {
   await admin.goto("http://localhost:3000/register");
-  await admin.fill("#name", "返金本部");
+  await fillPersonName(admin, "返金本部");
   await admin.fill("#email", `teerefund-${suffix}@example.com`);
   await admin.click("button[type=submit]");
   await admin.waitForTimeout(400);

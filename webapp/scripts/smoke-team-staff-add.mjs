@@ -1,6 +1,7 @@
 import { chromium } from "playwright-core";
 import { execSync } from "node:child_process";
 import { extractMagicLinkFromLog } from "./_lib/magicLinkAuth.mjs";
+import { fillPersonName } from "./_lib/personName.mjs";
 
 function log(label, ok) {
   console.log(`${ok ? "OK  " : "FAIL"} ${label}`);
@@ -36,7 +37,7 @@ const companyName = `チーム追加確認株式会社${Date.now()}`;
 
 try {
   await admin.goto("http://localhost:3000/register");
-  await admin.fill("#name", "チーム追加確認管理者");
+  await fillPersonName(admin, "チーム追加確認管理者");
   await admin.fill("#email", adminEmail);
   await admin.click("button[type=submit]");
   await admin.waitForTimeout(400);
@@ -75,7 +76,7 @@ try {
   const managerInviteUrl = await admin.locator('input[readonly]').inputValue();
   await manager.goto(managerInviteUrl);
   await manager.click("text=アカウントを作成して参加する");
-  await manager.fill("#name", "両チームマネージャー");
+  await fillPersonName(manager, "両チームマネージャー");
   await manager.fill("#email", managerEmail);
   await manager.click("button[type=submit]");
   await manager.waitForTimeout(400);
@@ -112,7 +113,7 @@ try {
   log("2チーム管理時はチーム選択欄が出る", modalText.includes("どのチームに追加しますか"));
 
   const createButton = manager.getByRole("button", { name: "作成", exact: true });
-  await manager.fill('input[placeholder="名称を入力"]', "B所属仮アカウント");
+  await fillPersonName(manager, "B所属仮アカウント");
   log("チーム未選択のうちは作成ボタンが無効", await createButton.isDisabled());
 
   await manager.locator("select").last().selectOption({ label: "Bチーム" });
@@ -143,7 +144,7 @@ try {
 
   await newStaff.goto(newStaffInviteUrl);
   await newStaff.click("text=アカウントを作成して参加する");
-  await newStaff.fill("#name", "A所属新規スタッフ");
+  await fillPersonName(newStaff, "A所属新規スタッフ");
   await newStaff.fill("#email", newStaffEmail);
   await newStaff.click("button[type=submit]");
   await newStaff.waitForTimeout(400);
@@ -166,7 +167,7 @@ try {
   await admin.waitForTimeout(200);
   const adminModalText = await admin.textContent("body");
   log("本部管理者にはチーム選択欄が出ない（今まで通り）", !adminModalText.includes("どのチームに追加しますか"));
-  await admin.fill('input[placeholder="名称を入力"]', "管理者作成仮アカウント");
+  await fillPersonName(admin, "管理者作成仮アカウント");
   await admin.getByRole("button", { name: "作成", exact: true }).click();
   await admin.waitForTimeout(600);
   const adminProxyId = psql(`select id from "User" where name='管理者作成仮アカウント' order by "createdAt" desc limit 1;`);

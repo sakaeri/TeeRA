@@ -1,6 +1,7 @@
 import { chromium } from "playwright-core";
 import { execSync } from "node:child_process";
 import { extractMagicLinkFromLog } from "./_lib/magicLinkAuth.mjs";
+import { fillPersonName } from "./_lib/personName.mjs";
 
 function psql(sql) {
   return execSync(
@@ -24,7 +25,7 @@ function log(label, ok) {
 
 try {
   await page.goto("http://localhost:3000/register");
-  await page.fill("#name", "紐付け太郎");
+  await fillPersonName(page, "紐付け太郎");
   await page.fill("#email", email);
   await page.click("button[type=submit]");
   await page.waitForTimeout(400);

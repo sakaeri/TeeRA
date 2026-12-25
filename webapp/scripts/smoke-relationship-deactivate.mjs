@@ -1,6 +1,7 @@
 import { chromium } from "playwright-core";
 import { execSync } from "node:child_process";
 import { extractMagicLinkFromLog } from "./_lib/magicLinkAuth.mjs";
+import { fillPersonName } from "./_lib/personName.mjs";
 
 function log(label, ok) {
   console.log(`${ok ? "OK  " : "FAIL"} ${label}`);
@@ -29,7 +30,7 @@ const staffEmail = `rdeact-staff-${Date.now()}@example.com`;
 try {
   // --- client company ---
   await client.goto("http://localhost:3000/register");
-  await client.fill("#name", "連携終了依頼主担当者");
+  await fillPersonName(client, "連携終了依頼主担当者");
   await client.fill("#email", clientEmail);
   await client.click("button[type=submit]");
   await client.waitForTimeout(400);
@@ -43,7 +44,7 @@ try {
 
   // --- agency company ---
   await agency.goto("http://localhost:3000/register");
-  await agency.fill("#name", "連携終了派遣元担当者");
+  await fillPersonName(agency, "連携終了派遣元担当者");
   await agency.fill("#email", agencyEmail);
   await agency.click("button[type=submit]");
   await agency.waitForTimeout(400);
@@ -69,7 +70,7 @@ try {
   const inviteUrl = await agency.locator('input[readonly]').inputValue();
   await staff.goto(inviteUrl);
   await staff.click("text=アカウントを作成して参加する");
-  await staff.fill("#name", "連携終了配属スタッフ");
+  await fillPersonName(staff, "連携終了配属スタッフ");
   await staff.fill("#email", staffEmail);
   await staff.click("button[type=submit]");
   await staff.waitForTimeout(400);

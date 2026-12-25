@@ -3,6 +3,7 @@ import { execSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { extractMagicLinkFromLog } from "./_lib/magicLinkAuth.mjs";
 import { openContractSignStep, submitContractConsent } from "./_lib/contractConsent.mjs";
+import { fillPersonName } from "./_lib/personName.mjs";
 
 // 身分証・振込先の必須化（既定でオン）とは関係ない確認なので、この確認で作った会社では必須を外す
 // （外すと、以前と同じく「契約内容の確認 → 身分証 → 振込先」の順になる）
@@ -59,7 +60,7 @@ const staffEmail = `consent-record-staff-${suffix}@example.com`;
 
 try {
   await admin.goto("http://localhost:3000/register");
-  await admin.fill("#name", "同意記録管理者");
+  await fillPersonName(admin, "同意記録管理者");
   await admin.fill("#email", `consent-record-admin-${suffix}@example.com`);
   await admin.click("button[type=submit]");
   await admin.waitForTimeout(400);
@@ -87,7 +88,7 @@ try {
   const inviteUrl = await admin.locator("input[readonly]").inputValue();
   await staff.goto(inviteUrl);
   await staff.click("text=アカウントを作成して参加する");
-  await staff.fill("#name", "記録花子");
+  await fillPersonName(staff, "記録花子");
   await staff.fill("#email", staffEmail);
   await staff.click("button[type=submit]");
   await staff.waitForTimeout(400);
@@ -174,7 +175,7 @@ try {
   log("会社側も契約書のPDFを開ける", adminPdf.status() === 200 && (await adminPdf.body()).subarray(0, 4).toString() === "%PDF");
 
   await outsider.goto("http://localhost:3000/register");
-  await outsider.fill("#name", "関係ない人");
+  await fillPersonName(outsider, "関係ない人");
   await outsider.fill("#email", `consent-record-outsider-${suffix}@example.com`);
   await outsider.click("button[type=submit]");
   await outsider.waitForTimeout(400);

@@ -1,6 +1,7 @@
 import { chromium } from "playwright-core";
 import { execSync } from "node:child_process";
 import { extractMagicLinkFromLog } from "./_lib/magicLinkAuth.mjs";
+import { fillPersonName } from "./_lib/personName.mjs";
 
 function log(label, ok) {
   console.log(`${ok ? "OK  " : "FAIL"} ${label}`);
@@ -34,7 +35,7 @@ const companyName = `招待整合性確認株式会社${Date.now()}`;
 
 try {
   await admin.goto("http://localhost:3000/register");
-  await admin.fill("#name", "招待整合性確認管理者");
+  await fillPersonName(admin, "招待整合性確認管理者");
   await admin.fill("#email", adminEmail);
   await admin.click("button[type=submit]");
   await admin.waitForTimeout(400);
@@ -54,7 +55,7 @@ try {
   const staffInviteUrl = await admin.locator('input[readonly]').inputValue();
   await staff.goto(staffInviteUrl);
   await staff.click("text=アカウントを作成して参加する");
-  await staff.fill("#name", "招待整合性確認スタッフ");
+  await fillPersonName(staff, "招待整合性確認スタッフ");
   await staff.fill("#email", staffEmail);
   await staff.click("button[type=submit]");
   await staff.waitForTimeout(400);
@@ -123,7 +124,7 @@ try {
 
   await counterpart.goto(newClientUrlA);
   await counterpart.click("text=アカウントを作成して参加する");
-  await counterpart.fill("#name", "重複確認依頼主担当者");
+  await fillPersonName(counterpart, "重複確認依頼主担当者");
   await counterpart.fill("#email", counterpartEmail);
   await counterpart.click("button[type=submit]");
   await counterpart.waitForTimeout(400);
@@ -165,7 +166,7 @@ try {
   const hijacker = await hijackerCtx.newPage();
   const hijackerEmail = `icf-hijacker-${Date.now()}@example.com`;
   await hijacker.goto("http://localhost:3000/register");
-  await hijacker.fill("#name", "横取り確認担当者");
+  await fillPersonName(hijacker, "横取り確認担当者");
   await hijacker.fill("#email", hijackerEmail);
   await hijacker.click("button[type=submit]");
   await hijacker.waitForTimeout(400);

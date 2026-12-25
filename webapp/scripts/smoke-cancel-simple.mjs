@@ -1,6 +1,7 @@
 import { chromium } from "playwright-core";
 import { execSync } from "node:child_process";
 import { extractMagicLinkFromLog } from "./_lib/magicLinkAuth.mjs";
+import { fillPersonName } from "./_lib/personName.mjs";
 
 // キャンセルはシンプルに：
 // ・キャンセルした時はメモを残すだけ（キャンセル料は自動で請求書に入らない・承認しても確認の画面は出ない）
@@ -27,7 +28,7 @@ const suffix = Date.now();
 
 try {
   await admin.goto("http://localhost:3000/register");
-  await admin.fill("#name", "キャンセル担当");
+  await fillPersonName(admin, "キャンセル担当");
   await admin.fill("#email", `cs-admin-${suffix}@example.com`);
   await admin.click("button[type=submit]");
   await admin.waitForTimeout(400);

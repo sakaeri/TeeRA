@@ -1,6 +1,7 @@
 import { chromium } from "playwright-core";
 import { execSync } from "node:child_process";
 import { extractMagicLinkFromLog } from "./_lib/magicLinkAuth.mjs";
+import { fillPersonName } from "./_lib/personName.mjs";
 
 // 依頼主の業務内容をまとめる（「キャディー」→「キャディ業務」）：
 // ・請求書の画面に「業務内容が分かれています」の案内が出て、そこからまとめられる
@@ -32,7 +33,7 @@ const day = (d) => `${month}-${String(d).padStart(2, "0")}`;
 
 try {
   await page.goto("http://localhost:3000/register");
-  await page.fill("#name", "業務まとめ管理者");
+  await fillPersonName(page, "業務まとめ管理者");
   await page.fill("#email", `merge-admin-${suffix}@example.com`);
   await page.click("button[type=submit]");
   await page.waitForTimeout(400);
