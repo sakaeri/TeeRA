@@ -147,7 +147,7 @@ export default async function CompanyDashboardPage({ searchParams }: PageProps<"
 
   return (
     <main className="mx-auto w-full max-w-5xl px-4 py-6 sm:px-8 sm:py-10">
-      {startGuide ? <StartGuide {...startGuide} /> : null}
+      {startGuide ? <StartGuide companyId={membership.companyId} {...startGuide} /> : null}
       <DashboardView
         key={`${open ?? "default"}-${reportId ?? ""}-${teamFilter ?? ""}-${groupFilter ?? ""}-${sp.announce ?? ""}`}
         kpis={kpis}

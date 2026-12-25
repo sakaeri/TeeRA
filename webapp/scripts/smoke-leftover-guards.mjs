@@ -1,11 +1,12 @@
 import { chromium } from "playwright-core";
 import { execSync } from "node:child_process";
 import { extractMagicLinkFromLog } from "./_lib/magicLinkAuth.mjs";
+import { welcomeGuide } from "./_lib/closeWelcomeGuide.mjs";
 import { openRecruitmentDay } from "./_lib/recruitmentCalendar.mjs";
 import { fillPersonName } from "./_lib/personName.mjs";
 
 // 残り物の穴ふさぎ：
-// ・ホームの「はじめに」は✕で消せて、開き直しても出ない
+// ・登録直後はポップアップで3つの手順を見せる。帯は✕で消せて、開き直しても出ない
 // ・仮アカウントを本アカウントと連携しても、対象を絞った手当・収支のチームが本人に付いてくる
 // ・給料明細の「修正をやめる」「削除」で、有給の残日数も戻る
 // ・開いたままの募集一覧から、同じ時間のシフトがある募集には応募できない
@@ -27,6 +28,7 @@ function psql(sql) {
 }
 const newId = () => "rg" + Math.random().toString(36).slice(2);
 const x = Date.now();
+welcomeGuide.keep = true;
 const browser = await chromium.launch({ executablePath: "/opt/pw-browsers/chromium" });
 const phone = { viewport: { width: 390, height: 844 } };
 const admin = await (await browser.newContext()).newPage();
@@ -50,8 +52,17 @@ try {
   const guide = admin.locator("[data-testid=start-guide]");
   await guide.waitFor();
   await admin.setViewportSize({ width: 390, height: 844 });
-  await admin.waitForTimeout(1000);
-  await shot(admin, "guide-slim");
+  const welcome = admin.getByTestId("welcome-guide");
+  await welcome.waitFor();
+  await shot(admin, "welcome");
+  const wt = await welcome.innerText();
+  log("登録するとポップアップで3つの手順が出る", ["スタッフを追加する", "シフトを作成する", "業務報告を承認する"].every((t) => wt.includes(t)));
+  await admin.getByTestId("welcome-later").click();
+  await welcome.waitFor({ state: "detached" });
+  await shot(admin, "guide-band");
+  await admin.reload();
+  await admin.waitForTimeout(1500);
+  log("ポップアップは1回だけ。閉じても帯は残る", (await welcome.count()) === 0 && (await guide.isVisible()));
   await admin.setViewportSize({ width: 1280, height: 800 });
   log("「はじめに」は次にやる1つだけ", (await guide.innerText()).includes("スタッフを追加する"));
   await guide.getByRole("button", { name: "この案内を消す" }).click();

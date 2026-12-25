@@ -56,6 +56,7 @@ try {
 
   // --- 同じ確認リンクをもう一度踏んでも無効（ログアウトした状態で確認 —
   //     ログイン中だとプロキシが/loginから/homeへ戻してしまい判定できない） ---
+  await page.getByTestId("welcome-later").click();
   await page.click('button[aria-label="プロフィールメニュー"]');
   await page.waitForTimeout(200);
   await page.click("text=ログアウト");

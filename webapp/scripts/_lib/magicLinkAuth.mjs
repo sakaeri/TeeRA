@@ -1,3 +1,4 @@
+import "./closeWelcomeGuide.mjs";
 import { execSync } from "node:child_process";
 
 // マジックリンク登録に伴い、全スモークテスト共通の「アカウント作成直後に
