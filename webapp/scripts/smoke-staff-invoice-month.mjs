@@ -1,6 +1,7 @@
 import { chromium } from "playwright-core";
 import { execSync } from "node:child_process";
 import { extractMagicLinkFromLog } from "./_lib/magicLinkAuth.mjs";
+import { fillPersonName } from "./_lib/personName.mjs";
 
 // 業務委託の請求書の対象月：
 // ・前の仕組みで届いた請求書は、会社が対象月を変えられる（金額はそのまま・本人に知らせる・後の月の勤務が入っていれば変えられない）
@@ -25,7 +26,7 @@ function prevMonth() {
 
 async function registerCompany(page, name, email) {
   await page.goto("http://localhost:3000/register");
-  await page.fill("#name", "請求本部");
+  await fillPersonName(page, "請求本部");
   await page.fill("#email", email);
   await page.click("button[type=submit]");
   await page.waitForTimeout(400);
@@ -58,7 +59,7 @@ try {
   const inviteUrl = await admin.locator("input[readonly]").inputValue();
   await staff.goto(inviteUrl);
   await staff.click("text=アカウントを作成して参加する");
-  await staff.fill("#name", "委託太郎");
+  await fillPersonName(staff, "委託太郎");
   await staff.fill("#email", `sinvm-staff-${suffix}@example.com`);
   await staff.click("button[type=submit]");
   await staff.waitForTimeout(400);

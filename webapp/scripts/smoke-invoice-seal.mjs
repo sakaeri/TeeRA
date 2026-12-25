@@ -1,6 +1,7 @@
 import { chromium } from "playwright-core";
 import { execSync } from "node:child_process";
 import { extractMagicLinkFromLog } from "./_lib/magicLinkAuth.mjs";
+import { fillPersonName } from "./_lib/personName.mjs";
 
 // 請求書の電子印を検証する：
 // ・設定で印鑑の画像を選ぶと、白背景が透過されたPNGとして保存される
@@ -34,7 +35,7 @@ const companyName = `電子印確認株式会社${suffix}`;
 
 try {
   await page.goto("http://localhost:3000/register");
-  await page.fill("#name", "電子印管理者");
+  await fillPersonName(page, "電子印管理者");
   await page.fill("#email", `seal-admin-${suffix}@example.com`);
   await page.click("button[type=submit]");
   await page.waitForTimeout(400);

@@ -2,6 +2,7 @@ import { chromium } from "playwright-core";
 import { execSync } from "node:child_process";
 import { createRecruitmentViaWizard } from "./_lib/recruitmentWizard.mjs";
 import { extractMagicLinkFromLog } from "./_lib/magicLinkAuth.mjs";
+import { fillPersonName } from "./_lib/personName.mjs";
 
 // 募集の作成はシフトの作成と同じく1画面ずつ（業務内容→日付・時間→日付ごとの人数→確認）。
 // 選んだ日付ごとに人数を変えられる（例：1日目は2名、2日目は1名）。
@@ -23,7 +24,7 @@ const name = `募集ウィザード${s}`;
 
 try {
   await page.goto("http://localhost:3000/register");
-  await page.fill("#name", "担当者");
+  await fillPersonName(page, "担当者");
   await page.fill("#email", `rw-${s}@example.com`);
   await page.click("button[type=submit]");
   await page.waitForTimeout(400);

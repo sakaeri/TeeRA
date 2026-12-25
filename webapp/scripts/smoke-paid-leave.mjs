@@ -1,6 +1,7 @@
 import { chromium } from "playwright-core";
 import { execSync } from "node:child_process";
 import { extractMagicLinkFromLog } from "./_lib/magicLinkAuth.mjs";
+import { fillPersonName } from "./_lib/personName.mjs";
 
 function log(label, ok) {
   console.log(`${ok ? "OK  " : "FAIL"} ${label}`);
@@ -30,7 +31,7 @@ const nextMonth = nextMonthDate.toISOString().slice(0, 7);
 
 try {
   await admin.goto("http://localhost:3000/register");
-  await admin.fill("#name", "有給管理者");
+  await fillPersonName(admin, "有給管理者");
   await admin.fill("#email", adminEmail);
   await admin.click("button[type=submit]");
   await admin.waitForTimeout(400);
@@ -49,7 +50,7 @@ try {
 
   await staff.goto(inviteUrl);
   await staff.click("text=アカウントを作成して参加する");
-  await staff.fill("#name", "有給スタッフ");
+  await fillPersonName(staff, "有給スタッフ");
   await staff.fill("#email", staffEmail);
   await staff.click("button[type=submit]");
   await staff.waitForTimeout(400);

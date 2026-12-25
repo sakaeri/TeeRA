@@ -2,6 +2,7 @@ import { chromium } from "playwright-core";
 import { execSync } from "node:child_process";
 import { extractMagicLinkFromLog } from "./_lib/magicLinkAuth.mjs";
 import { insertUploadedFile } from "./_lib/privateFile.mjs";
+import { fillPersonName } from "./_lib/personName.mjs";
 
 // スマホの大きな写真（4.5MB超）でも身分証などをアップロードできる：
 // ・画像はブラウザで縮小してから送る（サーバーが受け取れるのは約4.5MBまで）
@@ -44,7 +45,7 @@ try {
   log("元の写真は4.5MBを超える", bigJpeg.length > 4.5 * 1024 * 1024, bigJpeg.length);
 
   await page.goto("http://localhost:3000/register");
-  await page.fill("#name", "写真本部");
+  await fillPersonName(page, "写真本部");
   await page.fill("#email", `shrink-${suffix}@example.com`);
   await page.click("button[type=submit]");
   await page.waitForTimeout(400);
@@ -57,7 +58,7 @@ try {
   await page.goto("http://localhost:3000/company/roster");
   await page.click("text=＋スタッフを追加");
   await page.click("text=仮アカウントを作成");
-  await page.fill('input[placeholder="名称を入力"]', "写真花子");
+  await fillPersonName(page, "写真花子");
   await page.getByRole("button", { name: "作成", exact: true }).click();
   await page.waitForTimeout(600);
 

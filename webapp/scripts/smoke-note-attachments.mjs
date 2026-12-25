@@ -1,6 +1,7 @@
 import { chromium } from "playwright-core";
 import { execSync } from "node:child_process";
 import { extractMagicLinkFromLog } from "./_lib/magicLinkAuth.mjs";
+import { fillPersonName } from "./_lib/personName.mjs";
 
 // 社内メモの添付ファイル（画像・PDF）：
 // ・スタッフの社内メモに画像・PDFを付けて保存できる（5件まで）
@@ -42,7 +43,7 @@ async function mockBlobUpload(page, blobHost) {
   );
   await page.route(/vercel\.com\/api\/blob|blob\.vercel-storage\.com/, (route) => {
     n += 1;
-    const pathname = `note-attachments/file-${n}`;
+    const pathname = `note-attachments/file-${Date.now()}-${n}`;
     return route.fulfill({
       contentType: "application/json",
       headers: { "access-control-allow-origin": "*" },
@@ -67,7 +68,7 @@ let blobHost = "teststore.public.blob.vercel-storage.com";
 
 try {
   await admin.goto("http://localhost:3000/register");
-  await admin.fill("#name", "添付本部");
+  await fillPersonName(admin, "添付本部");
   await admin.fill("#email", `att-admin-${suffix}@example.com`);
   await admin.click("button[type=submit]");
   await admin.waitForTimeout(400);
@@ -86,7 +87,7 @@ try {
   const inviteUrl = await admin.locator("input[readonly]").inputValue();
   await staff.goto(inviteUrl);
   await staff.click("text=アカウントを作成して参加する");
-  await staff.fill("#name", "添付スタッフ");
+  await fillPersonName(staff, "添付スタッフ");
   await staff.fill("#email", staffEmail);
   await staff.click("button[type=submit]");
   await staff.waitForTimeout(400);
@@ -147,10 +148,9 @@ try {
   form = admin.locator("div.fixed.inset-0.z-40").last();
   await form.locator("textarea").fill("よそのURLのメモ");
   await form.locator('input[type="file"]').setInputFiles([{ name: "よそ.png", mimeType: "image/png", buffer: PNG }]);
-  await form.getByText("よそ.png").waitFor({ timeout: 10000 });
-  await form.getByRole("button", { name: "作成", exact: true }).click();
-  await admin.waitForTimeout(1000);
-  log("よそのURLの添付は保存されない", psql(`select count(*) from "StaffNote" where content='よそのURLのメモ';`) === "0");
+  await form.getByText("アップロードできませんでした").waitFor({ timeout: 10000 });
+  log("よそのURLの添付は受け付けない", psql(`select count(*) from "PrivateFile" where "blobUrl" like 'https://evil%';`) === "0");
+  blobHost = "teststore.public.blob.vercel-storage.com";
   await admin.keyboard.press("Escape");
 
   // --- 表示：中身をdata: URLにして、画像が出る・PDFが開ける ---

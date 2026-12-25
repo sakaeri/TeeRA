@@ -2,6 +2,7 @@ import { chromium } from "playwright-core";
 import { execSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { extractMagicLinkFromLog } from "./_lib/magicLinkAuth.mjs";
+import { fillPersonName } from "./_lib/personName.mjs";
 
 // スタッフとして招待された人が、自分でも会社を作ってしまった時：
 // ・会社を作る画面に「スタッフとして働く方」の案内が出る
@@ -41,7 +42,7 @@ const personEmail = `ocd-person-${suffix}@example.com`;
 try {
   // 所属先の会社
   await owner.goto("http://localhost:3000/register");
-  await owner.fill("#name", "所属先担当");
+  await fillPersonName(owner, "所属先担当");
   await owner.fill("#email", `ocd-owner-${suffix}@example.com`);
   await owner.click("button[type=submit]");
   await owner.waitForTimeout(400);
@@ -56,7 +57,7 @@ try {
   // 本人：招待URLではなく、普通の登録から入ってしまう
   await person.goto("http://localhost:3000/register");
   log("登録画面に「スタッフは招待URLから」の案内が出る", (await person.getByTestId("register-staff-note").count()) === 1);
-  await person.fill("#name", "神出テスト");
+  await fillPersonName(person, "神出テスト");
   await person.fill("#email", personEmail);
   await person.click("button[type=submit]");
   await person.waitForTimeout(400);
@@ -87,7 +88,7 @@ try {
   await person.context().clearCookies();
   await person.goto(inviteUrl);
   await person.click("text=アカウントを作成して参加する");
-  await person.fill("#name", "神出テスト");
+  await fillPersonName(person, "神出テスト");
   await person.fill("#email", personEmail);
   await person.click("button[type=submit]");
   const box = person.getByTestId("already-registered");

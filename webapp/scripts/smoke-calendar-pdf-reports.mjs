@@ -2,6 +2,7 @@ import { chromium } from "playwright-core";
 import { execSync } from "node:child_process";
 import * as pdfjs from "pdfjs-dist/legacy/build/pdf.mjs";
 import { extractMagicLinkFromLog } from "./_lib/magicLinkAuth.mjs";
+import { fillPersonName } from "./_lib/personName.mjs";
 
 // シフト表PDFの「時間」欄：
 // ・出勤の報告があるものは報告の実際の時間
@@ -37,7 +38,7 @@ const companyName = `PDF報告確認${suffix}`;
 
 try {
   await page.goto("http://localhost:3000/register");
-  await page.fill("#name", "PDF本部");
+  await fillPersonName(page, "PDF本部");
   await page.fill("#email", `pdfrep-${suffix}@example.com`);
   await page.click("button[type=submit]");
   await page.waitForTimeout(400);

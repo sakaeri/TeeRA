@@ -13,6 +13,7 @@ function psql(sql) {
 
 import { readFileSync } from "node:fs";
 import { extractMagicLinkFromLog } from "./_lib/magicLinkAuth.mjs";
+import { fillPersonName } from "./_lib/personName.mjs";
 
 // メール送信は"use server"のServer Action内で行われ、console.logの
 // [email:fallback]出力はブラウザではなくnext devを動かしているNode
@@ -56,7 +57,7 @@ const today = new Date(Date.now() + JST_OFFSET_MS).toISOString().slice(0, 10);
 
 try {
   await admin.goto("http://localhost:3000/register");
-  await admin.fill("#name", "通知管理者");
+  await fillPersonName(admin, "通知管理者");
   await admin.fill("#email", adminEmail);
   await admin.click("button[type=submit]");
   await admin.waitForTimeout(400);
@@ -97,7 +98,7 @@ try {
 
   await staff.goto(inviteUrl);
   await staff.click("text=アカウントを作成して参加する");
-  await staff.fill("#name", "通知スタッフ");
+  await fillPersonName(staff, "通知スタッフ");
   await staff.fill("#email", staffEmail);
   await staff.click("button[type=submit]");
   await staff.waitForTimeout(400);

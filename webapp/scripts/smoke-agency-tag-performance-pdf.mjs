@@ -1,6 +1,7 @@
 import { chromium } from "playwright-core";
 import { execSync } from "node:child_process";
 import { extractMagicLinkFromLog } from "./_lib/magicLinkAuth.mjs";
+import { fillPersonName } from "./_lib/personName.mjs";
 
 function log(label, ok) {
   console.log(`${ok ? "OK  " : "FAIL"} ${label}`);
@@ -26,7 +27,7 @@ const staffEmail = `atpp-staff-${Date.now()}@example.com`;
 try {
   // --- client company ---
   await client.goto("http://localhost:3000/register");
-  await client.fill("#name", "実績PDF依頼主担当者");
+  await fillPersonName(client, "実績PDF依頼主担当者");
   await client.fill("#email", clientEmail);
   await client.click("button[type=submit]");
   await client.waitForTimeout(400);
@@ -53,7 +54,7 @@ try {
   const inviteUrl = await client.locator('input[readonly]').inputValue();
   await staff.goto(inviteUrl);
   await staff.click("text=アカウントを作成して参加する");
-  await staff.fill("#name", "実績PDF対象スタッフ");
+  await fillPersonName(staff, "実績PDF対象スタッフ");
   await staff.fill("#email", staffEmail);
   await staff.click("button[type=submit]");
   await staff.waitForTimeout(400);
@@ -160,7 +161,7 @@ try {
   await agencyPanel.getByRole("button", { name: "✕" }).click();
   await staff2.goto(agencyInviteUrl);
   await staff2.click("text=アカウントを作成して参加する");
-  await staff2.fill("#name", "招待経由派遣スタッフ");
+  await fillPersonName(staff2, "招待経由派遣スタッフ");
   await staff2.fill("#email", staff2Email);
   await staff2.click("button[type=submit]");
   await staff2.waitForTimeout(400);

@@ -2,6 +2,7 @@ import { chromium } from "playwright-core";
 import { execSync } from "node:child_process";
 import { extractMagicLinkFromLog } from "./_lib/magicLinkAuth.mjs";
 import { expandSalaryGroups } from "./_lib/salarySlip.mjs";
+import { fillPersonName } from "./_lib/personName.mjs";
 
 // 「基本給と同じ」の単価と、未確認の勤務先×業務内容を必ず聞く：
 // ・依頼主の現場の勤務でスタッフの単価が無ければ、雇用契約の業務内容と同じ名前でも「●●の「A」は、基本給と同じでいいですか？」と聞く
@@ -29,7 +30,7 @@ const suffix = Date.now();
 
 try {
   await admin.goto("http://localhost:3000/register");
-  await admin.fill("#name", "基本給担当");
+  await fillPersonName(admin, "基本給担当");
   await admin.fill("#email", `bw-admin-${suffix}@example.com`);
   await admin.click("button[type=submit]");
   await admin.waitForTimeout(400);

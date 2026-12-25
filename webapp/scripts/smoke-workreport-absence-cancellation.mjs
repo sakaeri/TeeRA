@@ -2,6 +2,7 @@ import { chromium } from "playwright-core";
 import { execSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { extractMagicLinkFromLog } from "./_lib/magicLinkAuth.mjs";
+import { fillPersonName } from "./_lib/personName.mjs";
 
 // 「欠勤」「勤務先からのキャンセル」の2つのバグを検証する：
 // ①誤タップ防止の確認ダイアログが無かった
@@ -51,7 +52,7 @@ const notifEmail = `wrac-notify-${Date.now()}@example.com`;
 
 try {
   await admin.goto("http://localhost:3000/register");
-  await admin.fill("#name", "欠勤テスト管理者");
+  await fillPersonName(admin, "欠勤テスト管理者");
   await admin.fill("#email", adminEmail);
   await admin.click("button[type=submit]");
   await admin.waitForTimeout(400);
@@ -77,7 +78,7 @@ try {
   const inviteUrl = await admin.locator('input[readonly]').inputValue();
   await staff.goto(inviteUrl);
   await staff.click("text=アカウントを作成して参加する");
-  await staff.fill("#name", "欠勤テストスタッフ");
+  await fillPersonName(staff, "欠勤テストスタッフ");
   await staff.fill("#email", staffEmail);
   await staff.click("button[type=submit]");
   await staff.waitForTimeout(400);

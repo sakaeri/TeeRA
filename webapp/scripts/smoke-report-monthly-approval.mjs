@@ -2,6 +2,7 @@ import { chromium } from "playwright-core";
 import { execSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { extractMagicLinkFromLog } from "./_lib/magicLinkAuth.mjs";
+import { fillPersonName } from "./_lib/personName.mjs";
 
 // 業務報告の承認のタイミング（仮の依頼主ごと：その都度／月末にまとめて）：
 // ・依頼主の詳細で切り替えられる
@@ -31,7 +32,7 @@ const notifyEmail = `monthly-notify-${suffix}@example.com`;
 
 try {
   await admin.goto("http://localhost:3000/register");
-  await admin.fill("#name", "月まとめ本部");
+  await fillPersonName(admin, "月まとめ本部");
   await admin.fill("#email", `monthly-admin-${suffix}@example.com`);
   await admin.click("button[type=submit]");
   await admin.waitForTimeout(400);

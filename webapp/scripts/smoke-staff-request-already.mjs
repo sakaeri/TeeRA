@@ -2,6 +2,7 @@ import { chromium } from "playwright-core";
 import { execSync } from "node:child_process";
 import { extractMagicLinkFromLog } from "./_lib/magicLinkAuth.mjs";
 import { loginViaEmail } from "./_lib/login.mjs";
+import { fillPersonName } from "./_lib/personName.mjs";
 
 // スタッフのシフト希望申請で、その会社に申請済みの日に薄く色が付き、選ぶと
 // 「この日は申請済みですが、追加で申請しますか？」と注意が出る（申請自体はできる）。
@@ -27,7 +28,7 @@ const companyName = `申請済み確認株式会社${suffix}`;
 
 try {
   await admin.goto("http://localhost:3000/register");
-  await admin.fill("#name", "申請済み管理者");
+  await fillPersonName(admin, "申請済み管理者");
   await admin.fill("#email", `already-admin-${suffix}@example.com`);
   await admin.click("button[type=submit]");
   await admin.waitForTimeout(400);

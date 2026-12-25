@@ -1,6 +1,7 @@
 import { chromium } from "playwright-core";
 import { execSync } from "node:child_process";
 import { extractMagicLinkFromLog } from "./_lib/magicLinkAuth.mjs";
+import { fillPersonName } from "./_lib/personName.mjs";
 
 // 名簿の「スタッフを招待」のテンプレートの選択肢が、使っている順に並ぶ：
 // 契約中（確認待ちを含む）の人数が多い順 → 同じなら最近使った順 → 新しい順
@@ -25,7 +26,7 @@ const companyName = `テンプレ順確認株式会社${suffix}`;
 
 try {
   await admin.goto("http://localhost:3000/register");
-  await admin.fill("#name", "テンプレ順本部");
+  await fillPersonName(admin, "テンプレ順本部");
   await admin.fill("#email", `template-order-${suffix}@example.com`);
   await admin.click("button[type=submit]");
   await admin.waitForTimeout(400);

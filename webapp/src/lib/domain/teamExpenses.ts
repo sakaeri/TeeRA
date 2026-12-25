@@ -2,7 +2,7 @@ import "server-only";
 import { prisma } from "@/lib/prisma";
 import type { ActiveMembership } from "@/lib/auth/session";
 import { canManage, isCompanyScopeAdmin } from "@/lib/auth/permissions";
-import { deleteNoteAttachmentFiles, validateNoteAttachments } from "@/lib/domain/noteAttachments";
+import { deleteNoteAttachmentFiles, claimNoteAttachments } from "@/lib/domain/noteAttachments";
 import type { NoteAttachmentInput } from "@/lib/noteAttachments";
 
 // 収支の「その他の経費」（手で入れる経費）。本部の管理者・編集者はどのチームにも本部（チームなし）にも、
@@ -49,7 +49,7 @@ async function findEditable(membership: ActiveMembership, id: string) {
 
 export async function createTeamExpense(membership: ActiveMembership, userId: string, input: TeamExpenseInput) {
   const data = await normalize(membership, input);
-  const attachments = validateNoteAttachments(input.attachments);
+  const attachments = await claimNoteAttachments(input.attachments, { userId, companyId: membership.companyId });
   return prisma.teamExpense.create({
     data: { ...data, companyId: membership.companyId, createdByUserId: userId, attachments: { create: attachments } },
   });
@@ -58,15 +58,16 @@ export async function createTeamExpense(membership: ActiveMembership, userId: st
 // 写真は、残すもの（keepAttachmentIds）と新しく足すもの（attachments）で置きかえる
 export async function updateTeamExpense(
   membership: ActiveMembership,
+  userId: string,
   id: string,
   input: TeamExpenseInput & { keepAttachmentIds: string[] },
 ) {
   const expense = await findEditable(membership, id);
   const data = await normalize(membership, input);
-  const attachments = validateNoteAttachments(input.attachments);
   const keep = new Set(input.keepAttachmentIds);
   const removed = expense.attachments.filter((a) => !keep.has(a.id));
-  if (expense.attachments.length - removed.length + attachments.length > 5) throw new Error("too_many_attachments");
+  if (expense.attachments.length - removed.length + (input.attachments?.length ?? 0) > 5) throw new Error("too_many_attachments");
+  const attachments = await claimNoteAttachments(input.attachments, { userId, companyId: membership.companyId });
   await prisma.$transaction([
     prisma.noteAttachment.deleteMany({ where: { id: { in: removed.map((a) => a.id) } } }),
     prisma.teamExpense.update({ where: { id }, data: { ...data, attachments: { create: attachments } } }),

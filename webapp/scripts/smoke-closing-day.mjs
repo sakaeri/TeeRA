@@ -1,6 +1,7 @@
 import { chromium } from "playwright-core";
 import { execSync } from "node:child_process";
 import { extractMagicLinkFromLog } from "./_lib/magicLinkAuth.mjs";
+import { fillPersonName } from "./_lib/personName.mjs";
 
 // 締め日（月末締め以外）：
 // ・依頼主ごとに請求書の締め日を選べる（依頼主の詳細の「編集」）。20日締めなら「◯月分」は前の月の21日〜その月の20日の勤務
@@ -44,7 +45,7 @@ const bM = before.getUTCMonth() + 1;
 
 try {
   await page.goto("http://localhost:3000/register");
-  await page.fill("#name", "締め日管理者");
+  await fillPersonName(page, "締め日管理者");
   await page.fill("#email", `closing-admin-${suffix}@example.com`);
   await page.click("button[type=submit]");
   await page.waitForTimeout(400);

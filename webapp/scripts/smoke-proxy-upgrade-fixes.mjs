@@ -1,6 +1,7 @@
 import { chromium } from "playwright-core";
 import { execSync } from "node:child_process";
 import { extractMagicLinkFromLog } from "./_lib/magicLinkAuth.mjs";
+import { fillPersonName } from "./_lib/personName.mjs";
 
 // 2つの不具合を検証する：
 // ①CLIENT_UPGRADE/AGENCY_UPGRADE（既存の仮依頼主/仮派遣会社を本アカウント
@@ -37,7 +38,7 @@ const clientCompanyName = `本アカ連携確認依頼主株式会社${Date.now(
 try {
   // --- ①CLIENT_UPGRADE招待に対象の仮依頼主名が出るか ---
   await agency.goto("http://localhost:3000/register");
-  await agency.fill("#name", "本アカ連携確認派遣元管理者");
+  await fillPersonName(agency, "本アカ連携確認派遣元管理者");
   await agency.fill("#email", agencyAdminEmail);
   await agency.click("button[type=submit]");
   await agency.waitForTimeout(400);
@@ -64,7 +65,7 @@ try {
   const clientUpgradeUrl = await panel.locator('input[readonly]').inputValue();
 
   await client.goto("http://localhost:3000/register");
-  await client.fill("#name", "本アカ連携確認依頼主管理者");
+  await fillPersonName(client, "本アカ連携確認依頼主管理者");
   await client.fill("#email", clientAdminEmail);
   await client.click("button[type=submit]");
   await client.waitForTimeout(400);
@@ -94,7 +95,7 @@ try {
   const staff = await staffCtx.newPage();
   await staff.goto("http://localhost:3000/register");
   const staffAdminEmail = `puf-staffadmin-${Date.now()}@example.com`;
-  await staff.fill("#name", "本アカ連携確認スタッフ管理者");
+  await fillPersonName(staff, "本アカ連携確認スタッフ管理者");
   await staff.fill("#email", staffAdminEmail);
   await staff.click("button[type=submit]");
   await staff.waitForTimeout(400);
@@ -109,7 +110,7 @@ try {
   await staff.goto("http://localhost:3000/company/roster");
   await staff.getByRole("button", { name: "＋スタッフを追加" }).click();
   await staff.getByRole("button", { name: "仮アカウントを作成" }).click();
-  await staff.getByPlaceholder("名称を入力").fill("仮スタッフ本アカ連携テスト");
+  await fillPersonName(staff, "仮スタッフ本アカ連携テスト");
   await staff.getByRole("button", { name: "作成" }).click();
   await staff.waitForTimeout(500);
   const proxyUserId = psql(
@@ -143,7 +144,7 @@ try {
   const realStaffEmail = `puf-realstaff-${Date.now()}@example.com`;
   await upgradePage.goto(staffUpgradeUrl);
   await upgradePage.click("text=アカウントを作成して参加する");
-  await upgradePage.fill("#name", "本アカ連携確認スタッフ本人");
+  await fillPersonName(upgradePage, "本アカ連携確認スタッフ本人");
   await upgradePage.fill("#email", realStaffEmail);
   await upgradePage.click("button[type=submit]");
   await upgradePage.waitForTimeout(400);

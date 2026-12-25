@@ -1,6 +1,7 @@
 import { chromium } from "playwright-core";
 import { execSync } from "node:child_process";
 import { extractMagicLinkFromLog } from "./_lib/magicLinkAuth.mjs";
+import { fillPersonName } from "./_lib/personName.mjs";
 
 // スタッフの業務報告の画面で、会社が付けた手当が分かる：
 // ・会社だけが付ける手当（スタッフが選べない）も「会社が付けた手当：帯同手当 1,000円」と読むだけで出る（自分で付け直さないように）
@@ -26,7 +27,7 @@ const suffix = Date.now();
 
 try {
   await admin.goto("http://localhost:3000/register");
-  await admin.fill("#name", "手当表示担当");
+  await fillPersonName(admin, "手当表示担当");
   await admin.fill("#email", `sca-admin-${suffix}@example.com`);
   await admin.click("button[type=submit]");
   await admin.waitForTimeout(400);
@@ -45,7 +46,7 @@ try {
   const inviteUrl = await admin.locator("input[readonly]").inputValue();
   await staff.goto(inviteUrl);
   await staff.click("text=アカウントを作成して参加する");
-  await staff.fill("#name", "手当表示スタッフ");
+  await fillPersonName(staff, "手当表示スタッフ");
   await staff.fill("#email", `sca-staff-${suffix}@example.com`);
   await staff.click("button[type=submit]");
   await staff.waitForTimeout(400);

@@ -12,6 +12,29 @@ import {
   type NoteAttachmentView,
 } from "@/lib/noteAttachments";
 
+// 保管庫は公開設定なので、ブラウザで暗号化してから送り、鍵はサーバーに預ける。
+// 並びは lib/domain/privateFiles.ts と同じ：初期化ベクトル(12) + 認証タグ(16) + 暗号文
+async function uploadEncrypted(file: File): Promise<string> {
+  const rawKey = crypto.getRandomValues(new Uint8Array(32));
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const key = await crypto.subtle.importKey("raw", rawKey, "AES-GCM", false, ["encrypt"]);
+  const sealed = new Uint8Array(await crypto.subtle.encrypt({ name: "AES-GCM", iv }, key, await file.arrayBuffer()));
+  const body = new Blob([iv, sealed.slice(-16), sealed.slice(0, -16)], { type: "application/octet-stream" });
+
+  const blob = await upload(`${NOTE_ATTACHMENT_PATH_PREFIX}${Date.now()}.bin`, body, {
+    access: "public",
+    handleUploadUrl: "/api/note-attachments/upload",
+    contentType: "application/octet-stream",
+  });
+  const res = await fetch("/api/note-attachments/register", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ blobUrl: blob.url, key: btoa(String.fromCharCode(...rawKey)), contentType: file.type }),
+  });
+  if (!res.ok) throw new Error("register_failed");
+  return ((await res.json()) as { url: string }).url;
+}
+
 // メモ作成画面の「画像・PDFを添付」。選んだファイルはその場でアップロードし、
 // 終わったものをvalueに入れる（メモの保存はアップロードが終わってから）。
 export function NoteAttachmentPicker({
@@ -52,13 +75,8 @@ export function NoteAttachmentPicker({
     const uploaded: NoteAttachmentInput[] = [];
     for (const file of accepted) {
       try {
-        const ext = file.name.match(/\.[A-Za-z0-9]{1,5}$/)?.[0]?.toLowerCase() ?? "";
-        const blob = await upload(`${NOTE_ATTACHMENT_PATH_PREFIX}${Date.now()}${ext}`, file, {
-          access: "public",
-          handleUploadUrl: "/api/note-attachments/upload",
-          contentType: file.type,
-        });
-        uploaded.push({ url: blob.url, fileName: file.name, contentType: file.type, size: file.size });
+        const url = await uploadEncrypted(file);
+        uploaded.push({ url, fileName: file.name, contentType: file.type, size: file.size });
       } catch {
         setError("アップロードできませんでした。もう一度お試しください。");
       }

@@ -1,6 +1,7 @@
 import { chromium } from "playwright-core";
 import { execSync } from "node:child_process";
 import { extractMagicLinkFromLog } from "./_lib/magicLinkAuth.mjs";
+import { fillPersonName } from "./_lib/personName.mjs";
 
 function log(label, ok) {
   console.log(`${ok ? "OK  " : "FAIL"} ${label}`);
@@ -29,7 +30,7 @@ try {
   // ownerCompanyIdはこのclient会社になる — 派遣会社(agencyCompanyId)側では
   // ないオーナーのケースを再現する。
   await client.goto("http://localhost:3000/register");
-  await client.fill("#name", "権限確認依頼主担当者");
+  await fillPersonName(client, "権限確認依頼主担当者");
   await client.fill("#email", clientEmail);
   await client.click("button[type=submit]");
   await client.waitForTimeout(400);
@@ -53,7 +54,7 @@ try {
 
   await agency.goto(relInviteUrl);
   await agency.click("text=アカウントを作成して参加する");
-  await agency.fill("#name", "権限確認派遣元担当者");
+  await fillPersonName(agency, "権限確認派遣元担当者");
   await agency.fill("#email", agencyEmail);
   await agency.click("button[type=submit]");
   await agency.waitForTimeout(400);
@@ -80,7 +81,7 @@ try {
   await agency.goto("http://localhost:3000/company/roster");
   await agency.click("text=＋スタッフを追加");
   await agency.click("text=仮アカウントを作成");
-  await agency.fill('input[placeholder="名称を入力"]', "権限確認スタッフ");
+  await fillPersonName(agency, "権限確認スタッフ");
   await agency.getByRole("button", { name: "作成", exact: true }).click();
   await agency.waitForTimeout(600);
 

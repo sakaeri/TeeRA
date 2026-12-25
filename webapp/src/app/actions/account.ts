@@ -1,5 +1,6 @@
 "use server";
 
+import { joinPersonName, type PersonNameInput } from "@/lib/personName";
 import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { signOut } from "@/auth";
@@ -150,6 +151,15 @@ export async function confirmEmailChangeAction(token: string) {
     redirect("/account?emailChange=error");
   }
   redirect("/account?emailChange=success");
+}
+
+// 本人が自分の氏名を直す。掛け持ちしている全部の会社の名簿に反映される
+export async function updateMyNameAction(input: PersonNameInput) {
+  const { userId } = await verifySession();
+  const name = joinPersonName(input);
+  if (!name) throw new Error("invalid_name");
+  await prisma.user.update({ where: { id: userId }, data: { name } });
+  revalidatePath("/", "layout");
 }
 
 // カレンダーの週の始まり（日曜／月曜）を本人が選ぶ。全ページのカレンダーに効くので、レイアウトごと読み直す

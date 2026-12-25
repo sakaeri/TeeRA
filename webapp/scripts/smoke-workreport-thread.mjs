@@ -1,6 +1,7 @@
 import { chromium } from "playwright-core";
 import { execSync } from "node:child_process";
 import { extractMagicLinkFromLog } from "./_lib/magicLinkAuth.mjs";
+import { fillPersonName } from "./_lib/personName.mjs";
 
 // 業務報告の差し戻しのやりとり：
 // ・会社が差し戻す → スタッフが出し直す → 会社が内容を直す（キャディ→作業）→ スタッフが確認、が起きた順に残る
@@ -29,7 +30,7 @@ const suffix = Date.now();
 
 try {
   await admin.goto("http://localhost:3000/register");
-  await admin.fill("#name", "やりとり管理者");
+  await fillPersonName(admin, "やりとり管理者");
   await admin.fill("#email", `thread-admin-${suffix}@example.com`);
   await admin.click("button[type=submit]");
   await admin.waitForTimeout(400);
@@ -48,7 +49,7 @@ try {
   const inviteUrl = await admin.locator("input[readonly]").inputValue();
   await staff.goto(inviteUrl);
   await staff.click("text=アカウントを作成して参加する");
-  await staff.fill("#name", "やりとり太郎");
+  await fillPersonName(staff, "やりとり太郎");
   await staff.fill("#email", `thread-staff-${suffix}@example.com`);
   await staff.click("button[type=submit]");
   await staff.waitForTimeout(400);

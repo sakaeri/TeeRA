@@ -1,6 +1,7 @@
 import { chromium } from "playwright-core";
 import { execSync } from "node:child_process";
 import { extractMagicLinkFromLog } from "./_lib/magicLinkAuth.mjs";
+import { fillPersonName } from "./_lib/personName.mjs";
 
 // カレンダー：
 // ・PCの幅では、絞り込み・PDF・画像のボタンに文字も出る（スマホはアイコンだけ）
@@ -34,7 +35,7 @@ const day = `${y}-${String(m).padStart(2, "0")}-${d}`;
 
 try {
   await page.goto("http://localhost:3000/register");
-  await page.fill("#name", "削除オーダー本部");
+  await fillPersonName(page, "削除オーダー本部");
   await page.fill("#email", `deleted-order-${suffix}@example.com`);
   await page.click("button[type=submit]");
   await page.waitForTimeout(400);

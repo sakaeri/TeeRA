@@ -8,6 +8,7 @@ import {
   runWorkReportDigests,
 } from "@/lib/domain/emailNotifications";
 import { protectLegacyFiles } from "@/lib/domain/privateFiles";
+import { cleanUpOrphanFiles } from "@/lib/domain/orphanFiles";
 
 // 以前のファイルの置き換え（protectLegacyFiles）は40秒で区切る
 export const maxDuration = 60;
@@ -53,6 +54,11 @@ export async function GET(request: Request) {
       break;
     case "protect-legacy-files":
       return Response.json({ ok: true, job, ...(await protectLegacyFiles()) });
+    // どこにも保存されていない昔の公開ファイル。まず数え、確かめてから消す
+    case "count-orphan-files":
+      return Response.json({ ok: true, job, ...(await cleanUpOrphanFiles(false)) });
+    case "delete-orphan-files":
+      return Response.json({ ok: true, job, ...(await cleanUpOrphanFiles(true)) });
     case "weekly-digest":
       await runUnsubmittedWorkReportReminders();
       await runContractConsentReminders();

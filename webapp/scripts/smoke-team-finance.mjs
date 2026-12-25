@@ -1,6 +1,7 @@
 import { chromium } from "playwright-core";
 import { execSync } from "node:child_process";
 import { extractMagicLinkFromLog } from "./_lib/magicLinkAuth.mjs";
+import { fillPersonName } from "./_lib/personName.mjs";
 
 function log(label, ok, extra = "") {
   console.log(`${ok ? "OK  " : "FAIL"} ${label}${ok ? "" : ` ${extra}`}`);
@@ -43,7 +44,7 @@ const companyName = `収支確認株式会社${stamp}`;
 
 try {
   await page.goto("http://localhost:3000/register");
-  await page.fill("#name", "収支確認管理者");
+  await fillPersonName(page, "収支確認管理者");
   await page.fill("#email", `tf-admin-${stamp}@example.com`);
   await page.click("button[type=submit]");
   await page.waitForTimeout(400);

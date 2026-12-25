@@ -3,6 +3,7 @@ import { execSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { extractMagicLinkFromLog } from "./_lib/magicLinkAuth.mjs";
 import { loginViaEmail } from "./_lib/login.mjs";
+import { fillPersonName } from "./_lib/personName.mjs";
 
 // 募集の「追加のお知らせ」を検証する：
 // ・募集を出した会社が、作った後にお知らせを書き足せる
@@ -43,7 +44,7 @@ const staffPage = await newPage();
 
 async function registerCompany(page, person, email, companyName) {
   await page.goto("http://localhost:3000/register");
-  await page.fill("#name", person);
+  await fillPersonName(page, person);
   await page.fill("#email", email);
   await page.click("button[type=submit]");
   await page.waitForTimeout(400);

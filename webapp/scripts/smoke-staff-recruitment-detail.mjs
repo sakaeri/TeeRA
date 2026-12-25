@@ -2,6 +2,7 @@ import { chromium } from "playwright-core";
 import { execSync } from "node:child_process";
 import { extractMagicLinkFromLog } from "./_lib/magicLinkAuth.mjs";
 import { openRecruitmentDay } from "./_lib/recruitmentCalendar.mjs";
+import { fillPersonName } from "./_lib/personName.mjs";
 
 // スタッフの募集一覧の中身：
 // ・公開募集を所属していないスタッフが開くと、時間（未定）・給与・その他の項目・備考・追加のお知らせが出る
@@ -30,7 +31,7 @@ const suffix = Date.now();
 
 async function registerCompany(page, who, slug, name) {
   await page.goto("http://localhost:3000/register");
-  await page.fill("#name", who);
+  await fillPersonName(page, who);
   await page.fill("#email", `recdet-${slug}-${suffix}@example.com`);
   await page.click("button[type=submit]");
   await page.waitForTimeout(400);
@@ -50,7 +51,7 @@ async function inviteStaff(admin, staff, slug, name) {
   const inviteUrl = await admin.locator("input[readonly]").inputValue();
   await staff.goto(inviteUrl);
   await staff.click("text=アカウントを作成して参加する");
-  await staff.fill("#name", name);
+  await fillPersonName(staff, name);
   await staff.fill("#email", `recdet-${slug}-${suffix}@example.com`);
   await staff.click("button[type=submit]");
   await staff.waitForTimeout(400);

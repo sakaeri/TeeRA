@@ -1,6 +1,7 @@
 import { chromium } from "playwright-core";
 import { execSync } from "node:child_process";
 import { extractMagicLinkFromLog } from "./_lib/magicLinkAuth.mjs";
+import { fillPersonName } from "./_lib/personName.mjs";
 
 function log(label, ok) {
   console.log(`${ok ? "OK  " : "FAIL"} ${label}`);
@@ -78,7 +79,7 @@ async function switchTo(page, companyName) {
 try {
   // --- setup: two companies, each run by their own admin ---
   await adminA.goto("http://localhost:3000/register");
-  await adminA.fill("#name", "絞込確認管理者A");
+  await fillPersonName(adminA, "絞込確認管理者A");
   await adminA.fill("#email", adminAEmail);
   await adminA.click("button[type=submit]");
   await adminA.waitForTimeout(400);
@@ -90,7 +91,7 @@ try {
   const companyAId = psql(`select id from "Company" where name='${companyAName}';`);
 
   await adminB.goto("http://localhost:3000/register");
-  await adminB.fill("#name", "絞込確認管理者B");
+  await fillPersonName(adminB, "絞込確認管理者B");
   await adminB.fill("#email", adminBEmail);
   await adminB.click("button[type=submit]");
   await adminB.waitForTimeout(400);
@@ -111,7 +112,7 @@ try {
 
   await staff.goto(inviteAUrl);
   await staff.click("text=アカウントを作成して参加する");
-  await staff.fill("#name", "絞込確認スタッフ");
+  await fillPersonName(staff, "絞込確認スタッフ");
   await staff.fill("#email", staffEmail);
   await staff.click("button[type=submit]");
   await staff.waitForTimeout(400);

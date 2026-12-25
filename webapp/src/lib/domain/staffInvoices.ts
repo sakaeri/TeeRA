@@ -273,7 +273,7 @@ export async function getStaffInvoiceForStaff(
     expenses,
     note: existing?.note ?? "",
     issuerName: existing?.issuerName ?? previous?.issuerName ?? latestContract?.partyName ?? user.name,
-    issuerAddress: existing?.issuerAddress ?? previous?.issuerAddress ?? latestContract?.partyAddress ?? user.address ?? "",
+    issuerAddress: existing?.issuerAddress ?? previous?.issuerAddress ?? latestContract?.partyAddress ?? membership.address ?? "",
     registrationNumber: existing?.registrationNumber ?? user.invoiceRegistrationNumber ?? "",
     bank: editable || issuerEditable
       ? {
@@ -790,8 +790,9 @@ export async function changeStaffInvoiceMonth(params: { invoiceId: string; compa
 
 // 請求する人の名前・住所の最初の値（前に出した請求書 → 契約書 → 登録した名前・住所）
 async function issuerDefaults(companyId: string, staffUserId: string, targetMonth: string) {
-  const [user, latestContract, previous] = await Promise.all([
-    prisma.user.findUniqueOrThrow({ where: { id: staffUserId }, select: { name: true, address: true, invoiceRegistrationNumber: true } }),
+  const [user, membership, latestContract, previous] = await Promise.all([
+    prisma.user.findUniqueOrThrow({ where: { id: staffUserId }, select: { name: true, invoiceRegistrationNumber: true } }),
+    prisma.companyMembership.findUnique({ where: { userId_companyId: { userId: staffUserId, companyId } }, select: { address: true } }),
     prisma.staffContract.findFirst({
       where: { staffUserId, status: { not: "PENDING_CONSENT" }, template: { companyId } },
       orderBy: { createdAt: "desc" },
@@ -805,7 +806,7 @@ async function issuerDefaults(companyId: string, staffUserId: string, targetMont
   ]);
   return {
     issuerName: previous?.issuerName ?? latestContract?.partyName ?? user.name,
-    issuerAddress: previous?.issuerAddress ?? latestContract?.partyAddress ?? user.address ?? null,
+    issuerAddress: previous?.issuerAddress ?? latestContract?.partyAddress ?? membership?.address ?? null,
     registrationNumber: user.invoiceRegistrationNumber ?? null,
   };
 }

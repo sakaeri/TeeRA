@@ -2,6 +2,7 @@ import { chromium } from "playwright-core";
 import { loginViaEmail } from "./_lib/login.mjs";
 import { execSync } from "node:child_process";
 import { extractMagicLinkFromLog } from "./_lib/magicLinkAuth.mjs";
+import { fillPersonName } from "./_lib/personName.mjs";
 
 // 会社がシフトを解除した・勤務先を振り替えた時に、スタッフ側で黙って消えないこと：
 // ・「休みにする」＋通知ありで、スタッフのお知らせに「…のシフトはなくなりました（休み）」が残る
@@ -29,7 +30,7 @@ const staffPage = await (await browser.newContext({ viewport: { width: 390, heig
 const s = Date.now();
 try {
   await page.goto("http://localhost:3000/register");
-  await page.fill("#name", "担当者");
+  await fillPersonName(page, "担当者");
   await page.fill("#email", `srn-${s}@example.com`);
   await page.click("button[type=submit]");
   await page.waitForTimeout(400);

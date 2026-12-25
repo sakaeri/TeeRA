@@ -1,5 +1,6 @@
 import { chromium } from "playwright-core";
 import { extractMagicLinkFromLog } from "./_lib/magicLinkAuth.mjs";
+import { fillPersonName } from "./_lib/personName.mjs";
 
 function log(label, ok) {
   console.log(`${ok ? "OK  " : "FAIL"} ${label}`);
@@ -13,7 +14,7 @@ const email = `dash-admin-${Date.now()}@example.com`;
 
 try {
   await page.goto("http://localhost:3000/register");
-  await page.fill("#name", "ダッシュボード管理者");
+  await fillPersonName(page, "ダッシュボード管理者");
   await page.fill("#email", email);
   await page.click("button[type=submit]");
   await page.waitForTimeout(400);
@@ -36,7 +37,7 @@ try {
   await page.click("text=スタッフ名簿");
   await page.click("text=＋スタッフを追加");
   await page.click("text=仮アカウントを作成");
-  await page.fill('input[placeholder="名称を入力"]', "一般スタッフ");
+  await fillPersonName(page, "一般スタッフ");
   await page.getByRole("button", { name: "作成", exact: true }).click();
   await page.waitForTimeout(600);
 

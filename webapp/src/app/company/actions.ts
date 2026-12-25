@@ -28,6 +28,7 @@ import {
 import { getWorkReportDetail } from "@/lib/domain/workReports";
 import { listClients } from "@/lib/domain/relationships";
 import { prisma } from "@/lib/prisma";
+import { joinPersonName, type PersonNameInput } from "@/lib/personName";
 import { attachPrivateFile } from "@/lib/domain/privateFiles";
 import { assertTeamsOwnedByCompany, assertUserInCompany } from "@/lib/domain/ownership";
 import {
@@ -43,6 +44,7 @@ import {
   updateMembershipIdDocument,
   updateMembershipBankInfo,
   updateStaffAgencyTag,
+  canCompanyEditStaffName,
   updateStaffProfile,
   updateStaffAddressPhone,
 } from "@/lib/domain/roster";
@@ -130,7 +132,9 @@ export async function inviteAgencyTaggedStaffAction(viaAgencyRelationshipId: str
   return absoluteInviteUrl(invite.token);
 }
 
-export async function createProxyStaffAction(name: string, teamId?: string) {
+export async function createProxyStaffAction(input: PersonNameInput, teamId?: string) {
+  const name = joinPersonName(input);
+  if (!name) throw new Error("invalid_name");
   const { userId, membership } = await requireCompanyAdminOrEditor();
   if (!canManage(membership, teamId)) throw new Error("forbidden");
   await assertTeamsOwnedByCompany(membership.companyId, [teamId]);
@@ -687,13 +691,15 @@ export async function deleteStaffNoteAction(noteId: string) {
   revalidatePath("/company/roster");
 }
 
-export async function updateStaffProfileAction(membershipId: string, input: { name: string }) {
+export async function updateStaffProfileAction(membershipId: string, input: PersonNameInput) {
+  const name = joinPersonName(input);
   const { membership } = await requireCompanyAdminOrEditor();
   if (!canManageCompanySettings(membership)) throw new Error("forbidden");
-  if (!input.name.trim()) throw new Error("invalid_name");
+  if (!name) throw new Error("invalid_name");
   const target = await assertMembershipOwnedByCompany(membershipId, membership.companyId);
 
-  await updateStaffProfile({ userId: target.userId, name: input.name });
+  if (!(await canCompanyEditStaffName(target.userId, membership.companyId))) throw new Error("forbidden");
+  await updateStaffProfile({ userId: target.userId, name });
   revalidatePath("/company/roster");
 }
 
@@ -994,20 +1000,21 @@ export async function createCompanyAnnouncementAction(input: {
 }
 
 async function assertCanEditAnnouncement(announcementId: string) {
-  const { membership } = await requireCompanyAdminOrEditor();
+  const { userId, membership } = await requireCompanyAdminOrEditor();
   const announcement = await prisma.companyAnnouncement.findFirstOrThrow({
     where: { id: announcementId, companyId: membership.companyId },
   });
   await assertCanPostAnnouncement(announcement.audience as AnnouncementAudience, (announcement.teamIds as string[]) ?? []);
-  return { membership };
+  return { userId, membership };
 }
 
 export async function updateCompanyAnnouncementAction(
   announcementId: string,
   input: { title: string; body: string; attachments: NoteAttachmentInput[]; pinned?: boolean },
 ) {
-  const { membership } = await assertCanEditAnnouncement(announcementId);
+  const { userId, membership } = await assertCanEditAnnouncement(announcementId);
   await updateCompanyAnnouncement({
+    userId,
     companyId: membership.companyId,
     announcementId,
     title: String(input.title ?? ""),

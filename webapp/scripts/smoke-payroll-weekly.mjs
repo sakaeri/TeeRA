@@ -2,6 +2,7 @@ import { chromium } from "playwright-core";
 import { execSync } from "node:child_process";
 import { extractMagicLinkFromLog } from "./_lib/magicLinkAuth.mjs";
 import { requestSlipToStaff } from "./_lib/companyStaffInvoice.mjs";
+import { fillPersonName } from "./_lib/personName.mjs";
 
 // 週払い（業務委託の人）：
 // ・支払明細の「〜◯/◯までの勤務 ▾」で最後の日を選ぶと、それより後の勤務は入らない
@@ -49,7 +50,7 @@ const mm0 = Number(m0.slice(5, 7));
 
 try {
   await admin.goto("http://localhost:3000/register");
-  await admin.fill("#name", "給与担当");
+  await fillPersonName(admin, "給与担当");
   await admin.fill("#email", `weekly-admin-${suffix}@example.com`);
   await admin.click("button[type=submit]");
   await admin.waitForTimeout(400);

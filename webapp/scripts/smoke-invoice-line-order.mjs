@@ -1,6 +1,7 @@
 import { chromium } from "playwright-core";
 import { execSync } from "node:child_process";
 import { extractMagicLinkFromLog } from "./_lib/magicLinkAuth.mjs";
+import { fillPersonName } from "./_lib/personName.mjs";
 
 // 請求書の明細の順番を手で変える：
 // ・明細の一覧はPDFと同じ行（業務ごとにまとめた行）で並び、行を開くと1件ずつ出る
@@ -47,7 +48,7 @@ const day = (m, d) => `${m}-${String(d).padStart(2, "0")}`;
 
 try {
   await page.goto("http://localhost:3000/register");
-  await page.fill("#name", "並び替え管理者");
+  await fillPersonName(page, "並び替え管理者");
   await page.fill("#email", `order-admin-${suffix}@example.com`);
   await page.click("button[type=submit]");
   await page.waitForTimeout(400);

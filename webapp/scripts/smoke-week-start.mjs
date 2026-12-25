@@ -1,6 +1,7 @@
 import { chromium } from "playwright-core";
 import { execSync } from "node:child_process";
 import { extractMagicLinkFromLog } from "./_lib/magicLinkAuth.mjs";
+import { fillPersonName } from "./_lib/personName.mjs";
 
 // カレンダーの週の始まり（日曜／月曜）を、アカウント設定で人ごとに選べる。
 // 選ぶと、シフトカレンダー・ダッシュボードの申請カレンダー・シフト作成の日付選択が月曜始まりになる
@@ -25,7 +26,7 @@ const s = Date.now();
 const headerOf = async (root) => (await root.locator("div.grid.grid-cols-7").first().innerText()).replace(/\s+/g, "");
 try {
   await page.goto("http://localhost:3000/register");
-  await page.fill("#name", "担当者");
+  await fillPersonName(page, "担当者");
   await page.fill("#email", `wstart-${s}@example.com`);
   await page.click("button[type=submit]");
   await page.waitForTimeout(400);

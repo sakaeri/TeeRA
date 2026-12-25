@@ -1,6 +1,7 @@
 import { chromium } from "playwright-core";
 import { execSync } from "node:child_process";
 import { extractMagicLinkFromLog } from "./_lib/magicLinkAuth.mjs";
+import { fillPersonName } from "./_lib/personName.mjs";
 
 // 2つの不具合を検証する：
 // ①日別詳細の「変更履歴」が、同じ会社・同じ業務内容の枠変更/キャンセル
@@ -46,7 +47,7 @@ const companyName = `変更履歴確認株式会社${suffix}`;
 
 try {
   await page.goto("http://localhost:3000/register");
-  await page.fill("#name", "変更履歴確認管理者");
+  await fillPersonName(page, "変更履歴確認管理者");
   await page.fill("#email", adminEmail);
   await page.click("button[type=submit]");
   await page.waitForTimeout(400);

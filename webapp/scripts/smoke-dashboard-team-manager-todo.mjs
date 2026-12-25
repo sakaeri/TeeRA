@@ -1,6 +1,7 @@
 import { chromium } from "playwright-core";
 import { execSync } from "node:child_process";
 import { extractMagicLinkFromLog } from "./_lib/magicLinkAuth.mjs";
+import { fillPersonName } from "./_lib/personName.mjs";
 
 function log(label, ok) {
   console.log(`${ok ? "OK  " : "FAIL"} ${label}`);
@@ -32,7 +33,7 @@ const companyName = `やることリスト対象確認株式会社${Date.now()}`
 
 try {
   await admin.goto("http://localhost:3000/register");
-  await admin.fill("#name", "やることリスト確認管理者");
+  await fillPersonName(admin, "やることリスト確認管理者");
   await admin.fill("#email", adminEmail);
   await admin.click("button[type=submit]");
   await admin.waitForTimeout(400);
@@ -64,7 +65,7 @@ try {
 
   await manager.goto(managerInviteUrl);
   await manager.click("text=アカウントを作成して参加する");
-  await manager.fill("#name", "Aチームマネージャー");
+  await fillPersonName(manager, "Aチームマネージャー");
   await manager.fill("#email", managerEmail);
   await manager.click("button[type=submit]");
   await manager.waitForTimeout(400);

@@ -1,6 +1,7 @@
 import { chromium } from "playwright-core";
 import { execSync } from "node:child_process";
 import { extractMagicLinkFromLog } from "./_lib/magicLinkAuth.mjs";
+import { fillPersonName } from "./_lib/personName.mjs";
 
 // 月給の人の給料明細と、手当・控除の✕：
 // ・月給の人は「月給」の行が自動で入る（前の月から0円で引き継いだ「月給」の行は置き換える）。勤務ごとには払わない
@@ -28,7 +29,7 @@ const suffix = Date.now();
 
 try {
   await admin.goto("http://localhost:3000/register");
-  await admin.fill("#name", "給与担当");
+  await fillPersonName(admin, "給与担当");
   await admin.fill("#email", `mon-admin-${suffix}@example.com`);
   await admin.click("button[type=submit]");
   await admin.waitForTimeout(400);

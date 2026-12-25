@@ -1,5 +1,6 @@
 import { chromium } from "playwright-core";
 import { extractMagicLinkFromLog } from "./_lib/magicLinkAuth.mjs";
+import { fillPersonName } from "./_lib/personName.mjs";
 
 // ホームの「よく使う操作」を検証する（スマホ幅）：
 // ・スマホは先頭の3つが並び、見出しの「一覧で見る →」で12個全部が縦に並んだポップアップが出る
@@ -20,7 +21,7 @@ const suffix = Date.now();
 
 try {
   await page.goto("http://localhost:3000/register");
-  await page.fill("#name", "よく使う操作確認");
+  await fillPersonName(page, "よく使う操作確認");
   await page.fill("#email", `quick-${suffix}@example.com`);
   await page.click("button[type=submit]");
   await page.waitForTimeout(400);

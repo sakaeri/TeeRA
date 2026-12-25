@@ -2,7 +2,7 @@ import "server-only";
 import { prisma } from "@/lib/prisma";
 import { isLeaderOnly } from "@/lib/auth/permissions";
 import type { ActiveMembership } from "@/lib/auth/session";
-import { validateNoteAttachments, deleteNoteAttachmentFiles } from "@/lib/domain/noteAttachments";
+import { claimNoteAttachments, deleteNoteAttachmentFiles } from "@/lib/domain/noteAttachments";
 import { normalizeNoteTitle, noteAttachmentView, type NoteAttachmentInput } from "@/lib/noteAttachments";
 
 // 管理メモ：本部の管理者・編集者とチームのマネージャーだけが見る・書く会社内の情報共有。
@@ -41,8 +41,8 @@ export async function addManagerNote(params: {
   attachments?: NoteAttachmentInput[];
 }) {
   const content = params.content.trim();
-  const attachments = validateNoteAttachments(params.attachments);
-  if (!content && attachments.length === 0) throw new Error("empty_content");
+  if (!content && !params.attachments?.length) throw new Error("empty_content");
+  const attachments = await claimNoteAttachments(params.attachments, { userId: params.authorUserId, companyId: params.companyId });
   const title = normalizeNoteTitle(params.title);
   return prisma.managerNote.create({
     data: { companyId: params.companyId, authorUserId: params.authorUserId, title, content, attachments: { create: attachments } },

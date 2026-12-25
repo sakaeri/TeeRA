@@ -2,6 +2,7 @@ import { chromium } from "playwright-core";
 import { execSync } from "node:child_process";
 import { extractMagicLinkFromLog } from "./_lib/magicLinkAuth.mjs";
 import { loginViaEmail } from "./_lib/login.mjs";
+import { fillPersonName } from "./_lib/personName.mjs";
 
 // スタッフのシフト希望申請で、日付を選ぶカレンダーの月を前後に切り替えられることを検証する：
 // ・開いた時はカレンダーで見ていた月
@@ -29,7 +30,7 @@ const companyName = `申請月切替確認株式会社${suffix}`;
 
 try {
   await admin.goto("http://localhost:3000/register");
-  await admin.fill("#name", "申請月切替管理者");
+  await fillPersonName(admin, "申請月切替管理者");
   await admin.fill("#email", `reqmonth-admin-${suffix}@example.com`);
   await admin.click("button[type=submit]");
   await admin.waitForTimeout(400);

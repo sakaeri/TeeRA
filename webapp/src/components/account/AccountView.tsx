@@ -11,6 +11,7 @@ import {
   setWeekStartAction,
 } from "@/app/actions/account";
 import type { FormState } from "@/app/actions/auth";
+import { NameForm } from "@/components/account/NameForm";
 import { PushNotificationToggle } from "@/components/account/PushNotificationToggle";
 import { ShiftReminderToggle } from "@/components/account/ShiftReminderToggle";
 import { InfoPopupButton } from "@/components/InfoPopupButton";
@@ -368,8 +369,9 @@ export function AccountView({
     <div className="flex flex-col gap-6">
       <div>
         <h1 className="mb-1 font-serif-jp text-2xl font-bold">アカウント設定</h1>
-        <p className="text-sm text-muted">{userName}さん</p>
       </div>
+
+      <NameForm currentName={userName} />
 
       {emailChangeNotice === "success" ? (
         <p className="rounded-lg bg-green-50 px-3 py-2 text-sm text-green-700">

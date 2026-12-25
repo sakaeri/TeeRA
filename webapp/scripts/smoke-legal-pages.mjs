@@ -1,6 +1,7 @@
 import { chromium } from "playwright-core";
 import { execSync } from "node:child_process";
 import { extractMagicLinkFromLog } from "./_lib/magicLinkAuth.mjs";
+import { fillPersonName } from "./_lib/personName.mjs";
 
 // 利用規約・プライバシーポリシー・特定商取引法に基づく表記：
 // ・ログインしなくても見られる
@@ -43,7 +44,7 @@ try {
   log("登録画面に「押すと利用規約とプライバシーポリシーに同意」が出る", (await terms.textContent()).includes("同意したものとします"));
   log("登録画面から利用規約・プライバシーポリシーを開ける", (await terms.getByRole("link", { name: "利用規約" }).getAttribute("href")) === "/terms" && (await terms.getByRole("link", { name: "プライバシーポリシー" }).getAttribute("href")) === "/privacy");
   const email = `legal-${suffix}@example.com`;
-  await page.fill("#name", "規約確認");
+  await fillPersonName(page, "規約確認");
   await page.fill("#email", email);
   await page.click("button[type=submit]");
   await page.getByText("確認メールを送信しました").waitFor({ timeout: 30000 });

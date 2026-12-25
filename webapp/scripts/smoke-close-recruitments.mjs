@@ -1,6 +1,7 @@
 import { chromium } from "playwright-core";
 import { execSync } from "node:child_process";
 import { extractMagicLinkFromLog } from "./_lib/magicLinkAuth.mjs";
+import { fillPersonName } from "./_lib/personName.mjs";
 
 // 募集を締め切る：
 // ・オーダーの編集から「募集を締め切る」→ 同じオーダー（業務名・時間が同じ）の他の日も並び、まとめて締め切れる
@@ -43,7 +44,7 @@ const m = base.getUTCMonth() + 1;
 
 try {
   await page.goto("http://localhost:3000/register");
-  await page.fill("#name", "締め切り本部");
+  await fillPersonName(page, "締め切り本部");
   await page.fill("#email", `close-rec-${suffix}@example.com`);
   await page.click("button[type=submit]");
   await page.waitForTimeout(400);

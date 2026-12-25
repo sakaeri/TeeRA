@@ -2,6 +2,7 @@ import { chromium } from "playwright-core";
 import { execSync } from "node:child_process";
 import { extractMagicLinkFromLog } from "./_lib/magicLinkAuth.mjs";
 import { expandSalaryGroups } from "./_lib/salarySlip.mjs";
+import { fillPersonName } from "./_lib/personName.mjs";
 
 // 時給の時間の丸め：
 // ・設定＞会社情報で「15分単位・切り捨て」にすると、給料明細の時給の行は実働7時間53分→7時間45分で計算され、元の実働も出る
@@ -27,7 +28,7 @@ const suffix = Date.now();
 
 try {
   await admin.goto("http://localhost:3000/register");
-  await admin.fill("#name", "丸め担当");
+  await fillPersonName(admin, "丸め担当");
   await admin.fill("#email", `hr-admin-${suffix}@example.com`);
   await admin.click("button[type=submit]");
   await admin.waitForTimeout(400);

@@ -3,6 +3,7 @@ import { execSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import Stripe from "stripe";
 import { extractMagicLinkFromLog } from "./_lib/magicLinkAuth.mjs";
+import { fillPersonName } from "./_lib/personName.mjs";
 
 function log(label, ok) {
   console.log(`${ok ? "OK  " : "FAIL"} ${label}`);
@@ -32,7 +33,7 @@ const companyName = `サブスク確認株式会社${Date.now()}`;
 
 try {
   await page.goto("http://localhost:3000/register");
-  await page.fill("#name", "サブスク確認管理者");
+  await fillPersonName(page, "サブスク確認管理者");
   await page.fill("#email", email);
   await page.click("button[type=submit]");
   await page.waitForTimeout(400);

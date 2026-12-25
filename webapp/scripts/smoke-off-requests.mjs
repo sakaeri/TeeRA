@@ -1,6 +1,7 @@
 import { chromium } from "playwright-core";
 import { execSync } from "node:child_process";
 import { extractMagicLinkFromLog } from "./_lib/magicLinkAuth.mjs";
+import { fillPersonName } from "./_lib/personName.mjs";
 
 // 休み希望を会社側でも見えるようにする：
 // ・ダッシュボードの「未確定シフト」に休み希望のカードが出て、「休みで確定」で消える（休み希望自体は有効なまま）
@@ -26,7 +27,7 @@ const page = await (await browser.newContext({ viewport: { width: 390, height: 8
 const s = Date.now();
 try {
   await page.goto("http://localhost:3000/register");
-  await page.fill("#name", "担当者");
+  await fillPersonName(page, "担当者");
   await page.fill("#email", `offreq-${s}@example.com`);
   await page.click("button[type=submit]");
   await page.waitForTimeout(400);

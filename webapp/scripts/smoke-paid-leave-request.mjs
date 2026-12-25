@@ -2,6 +2,7 @@ import { chromium } from "playwright-core";
 import { execSync } from "node:child_process";
 import { extractMagicLinkFromLog } from "./_lib/magicLinkAuth.mjs";
 import { loginViaEmail } from "./_lib/login.mjs";
+import { fillPersonName } from "./_lib/personName.mjs";
 
 // 有給休暇の申請：休み希望で「有給休暇を使う」を選べるのは、雇用の人で有給が付与されて残りがある時だけ。
 // 申請中の分も含めて残日数を超えられない。会社は「有給休暇で確定」し、給料明細に確定した日数が出る
@@ -28,7 +29,7 @@ const SHOT = process.env.SHOT_DIR ?? "/tmp";
 
 try {
   await admin.goto("http://localhost:3000/register");
-  await admin.fill("#name", "有給申請管理者");
+  await fillPersonName(admin, "有給申請管理者");
   await admin.fill("#email", `paidreq-admin-${suffix}@example.com`);
   await admin.click("button[type=submit]");
   await admin.waitForTimeout(400);

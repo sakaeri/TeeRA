@@ -2,6 +2,7 @@ import { chromium } from "playwright-core";
 import { execSync } from "node:child_process";
 import { extractMagicLinkFromLog } from "./_lib/magicLinkAuth.mjs";
 import { loginViaEmail } from "./_lib/login.mjs";
+import { fillPersonName } from "./_lib/personName.mjs";
 
 // ・有料プランから「無料プランに戻す」：ほかのプランと同じく「このプランにする」で選べ、
 //   今の期間の終わりに解約する予約になる（取り消しもできる）。履歴に残る
@@ -34,7 +35,7 @@ const companyName = `プラン解約確認株式会社${suffix}`;
 
 try {
   await admin.goto("http://localhost:3000/register");
-  await admin.fill("#name", "解約本部");
+  await fillPersonName(admin, "解約本部");
   await admin.fill("#email", `pc-admin-${suffix}@example.com`);
   await admin.click("button[type=submit]");
   await admin.waitForTimeout(400);

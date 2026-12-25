@@ -2,6 +2,7 @@
 
 import { InfoPopupButton } from "@/components/InfoPopupButton";
 import { useEffect, useState, useTransition } from "react";
+import { EMPTY_NAME, NameFields, isNameComplete } from "@/components/NameFields";
 import {
   inviteStaffAction,
   createProxyStaffAction,
@@ -174,6 +175,7 @@ export function RosterView({
     "client" | "agency" | "staff" | null
   >(null);
   const [proxyNameInput, setProxyNameInput] = useState("");
+  const [proxyPersonName, setProxyPersonName] = useState(EMPTY_NAME);
   const [proxyTeamId, setProxyTeamId] = useState("");
   const addMenuRef = useClickOutside<HTMLDivElement>(showAddMenu, () => setShowAddMenu(false));
 
@@ -199,11 +201,11 @@ export function RosterView({
   }
 
   function handleCreateProxy(kind: "client" | "agency" | "staff") {
-    if (!proxyNameInput.trim()) return;
+    if (!(kind === "staff" ? isNameComplete(proxyPersonName) : proxyNameInput.trim())) return;
     if (kind === "staff" && needsProxyTeamChoice && !proxyTeamId) return;
     startTransition(async () => {
       if (kind === "staff") {
-        await createProxyStaffAction(proxyNameInput.trim(), proxyStaffTeamId);
+        await createProxyStaffAction(proxyPersonName, proxyStaffTeamId);
       } else if (kind === "client") {
         await addClientAction(proxyNameInput.trim(), proxyTeamId || undefined, proxyApprovalTiming);
         setProxyApprovalTiming("EACH");
@@ -215,6 +217,7 @@ export function RosterView({
       setProxyTeamId("");
       setProxyNamePromptFor(null);
       setProxyNameInput("");
+      setProxyPersonName(EMPTY_NAME);
     });
   }
 
@@ -398,14 +401,20 @@ export function RosterView({
                 ✕
               </button>
             </div>
-            <input
-              type="text"
-              autoFocus
-              value={proxyNameInput}
-              onChange={(e) => setProxyNameInput(e.target.value)}
-              placeholder="名称を入力"
-              className="mb-4 w-full rounded-lg border border-border px-3 py-2 text-sm"
-            />
+            {proxyNamePromptFor === "staff" ? (
+              <div className="mb-4">
+                <NameFields value={proxyPersonName} onChange={setProxyPersonName} autoFocus />
+              </div>
+            ) : (
+              <input
+                type="text"
+                autoFocus
+                value={proxyNameInput}
+                onChange={(e) => setProxyNameInput(e.target.value)}
+                placeholder="名称を入力"
+                className="mb-4 w-full rounded-lg border border-border px-3 py-2 text-sm"
+              />
+            )}
             {proxyNamePromptFor === "staff" && needsProxyTeamChoice ? (
               <div className="mb-4">
                 <label className="mb-1 block text-xs text-muted">どのチームに追加しますか？</label>
@@ -457,7 +466,7 @@ export function RosterView({
               type="button"
               disabled={
                 pending ||
-                !proxyNameInput.trim() ||
+                !(proxyNamePromptFor === "staff" ? isNameComplete(proxyPersonName) : proxyNameInput.trim()) ||
                 (proxyNamePromptFor === "staff" && needsProxyTeamChoice && !proxyTeamId)
               }
               onClick={() => handleCreateProxy(proxyNamePromptFor)}

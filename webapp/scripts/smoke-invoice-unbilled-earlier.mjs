@@ -2,6 +2,7 @@ import { chromium } from "playwright-core";
 import * as pdfjs from "pdfjs-dist/legacy/build/pdf.mjs";
 import { execSync } from "node:child_process";
 import { extractMagicLinkFromLog } from "./_lib/magicLinkAuth.mjs";
+import { fillPersonName } from "./_lib/personName.mjs";
 
 // 依頼主への請求書：前の月に請求していなかったシフトは、勝手には入れず
 // 「前の月以前に請求していない分が◯件あります」→「この請求書に入れる」で入れる。
@@ -27,7 +28,7 @@ const companyName = `前月未請求確認株式会社${suffix}`;
 
 try {
   await page.goto("http://localhost:3000/register");
-  await page.fill("#name", "未請求本部");
+  await fillPersonName(page, "未請求本部");
   await page.fill("#email", `unbilled-${suffix}@example.com`);
   await page.click("button[type=submit]");
   await page.waitForTimeout(400);

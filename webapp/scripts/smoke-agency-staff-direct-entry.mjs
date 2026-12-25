@@ -3,6 +3,7 @@ import { execSync } from "node:child_process";
 import { extractMagicLinkFromLog } from "./_lib/magicLinkAuth.mjs";
 import { loginViaEmail } from "./_lib/login.mjs";
 import { openRecruitmentDay } from "./_lib/recruitmentCalendar.mjs";
+import { fillPersonName } from "./_lib/personName.mjs";
 
 // 派遣会社から依頼主に配属されているスタッフが、依頼主のオーダーに自分でエントリーしたとき：
 // ・シフトは派遣会社名義（派遣会社がアサインしたときと同じ）で作られ、
@@ -36,7 +37,7 @@ const staffPage = await newPage();
 
 async function registerCompany(page, person, email, companyName) {
   await page.goto("http://localhost:3000/register");
-  await page.fill("#name", person);
+  await fillPersonName(page, person);
   await page.fill("#email", email);
   await page.click("button[type=submit]");
   await page.waitForTimeout(400);

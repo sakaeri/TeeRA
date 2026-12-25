@@ -1,6 +1,7 @@
 import { chromium } from "playwright-core";
 import { execSync } from "node:child_process";
 import { extractMagicLinkFromLog } from "./_lib/magicLinkAuth.mjs";
+import { fillPersonName } from "./_lib/personName.mjs";
 
 // 給料明細：
 // ・手で足した行の数量・単価を直しても、▲▼で決めた位置から動かない（開き直しても同じ順番）
@@ -27,7 +28,7 @@ const suffix = Date.now();
 
 try {
   await admin.goto("http://localhost:3000/register");
-  await admin.fill("#name", "給与担当");
+  await fillPersonName(admin, "給与担当");
   await admin.fill("#email", `ord-admin-${suffix}@example.com`);
   await admin.click("button[type=submit]");
   await admin.waitForTimeout(400);

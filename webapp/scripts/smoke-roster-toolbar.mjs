@@ -1,6 +1,7 @@
 import { chromium } from "playwright-core";
 import { execSync } from "node:child_process";
 import { extractMagicLinkFromLog } from "./_lib/magicLinkAuth.mjs";
+import { fillPersonName } from "./_lib/personName.mjs";
 
 // スタッフ名簿の上の並びを検証する：
 // ・タブの下に「登録数 ◯件」と、検索・チーム絞り込み・追加ボタンが1行に並ぶ
@@ -27,7 +28,7 @@ const email = `roster-toolbar-${suffix}@example.com`;
 
 try {
   await page.goto("http://localhost:3000/register");
-  await page.fill("#name", "名簿並び確認");
+  await fillPersonName(page, "名簿並び確認");
   await page.fill("#email", email);
   await page.click("button[type=submit]");
   await page.waitForTimeout(400);

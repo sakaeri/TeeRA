@@ -1,6 +1,7 @@
 import { chromium } from "playwright-core";
 import { execSync } from "node:child_process";
 import { extractMagicLinkFromLog } from "./_lib/magicLinkAuth.mjs";
+import { fillPersonName } from "./_lib/personName.mjs";
 
 function log(label, ok) {
   console.log(`${ok ? "OK  " : "FAIL"} ${label}`);
@@ -26,7 +27,7 @@ const staffEmail = `sdel-staff-${runId}@example.com`;
 
 try {
   await admin.goto("http://localhost:3000/register");
-  await admin.fill("#name", "削除確認管理者");
+  await fillPersonName(admin, "削除確認管理者");
   await admin.fill("#email", adminEmail);
   await admin.click("button[type=submit]");
   await admin.waitForTimeout(400);
@@ -41,12 +42,12 @@ try {
   await admin.goto("http://localhost:3000/company/roster");
   await admin.click("text=＋スタッフを追加");
   await admin.click("text=仮アカウントを作成");
-  await admin.fill('input[placeholder="名称を入力"]', "重複太郎");
+  await fillPersonName(admin, "重複太郎");
   await admin.getByRole("button", { name: "作成", exact: true }).click();
   await admin.waitForTimeout(600);
   await admin.click("text=＋スタッフを追加");
   await admin.click("text=仮アカウントを作成");
-  await admin.fill('input[placeholder="名称を入力"]', "重複太郎");
+  await fillPersonName(admin, "重複太郎");
   await admin.getByRole("button", { name: "作成", exact: true }).click();
   await admin.waitForTimeout(600);
 
@@ -91,7 +92,7 @@ try {
   const inviteUrl = await admin.locator('input[readonly]').inputValue();
   await staff.goto(inviteUrl);
   await staff.click("text=アカウントを作成して参加する");
-  await staff.fill("#name", "稼働確認スタッフ");
+  await fillPersonName(staff, "稼働確認スタッフ");
   await staff.fill("#email", staffEmail);
   await staff.click("button[type=submit]");
   await staff.waitForTimeout(400);
@@ -110,7 +111,7 @@ try {
   await admin.goto("http://localhost:3000/company/roster");
   await admin.click("text=＋スタッフを追加");
   await admin.click("text=仮アカウントを作成");
-  await admin.fill('input[placeholder="名称を入力"]', "稼働あり仮太郎");
+  await fillPersonName(admin, "稼働あり仮太郎");
   await admin.getByRole("button", { name: "作成", exact: true }).click();
   await admin.waitForTimeout(600);
   const workedProxyId = psql(`select id from "User" where name='稼働あり仮太郎' order by "createdAt" desc limit 1;`);
@@ -137,7 +138,7 @@ try {
   await admin.goto("http://localhost:3000/company/roster");
   await admin.click("text=＋スタッフを追加");
   await admin.click("text=仮アカウントを作成");
-  await admin.fill('input[placeholder="名称を入力"]', "配属あり仮太郎");
+  await fillPersonName(admin, "配属あり仮太郎");
   await admin.getByRole("button", { name: "作成", exact: true }).click();
   await admin.waitForTimeout(600);
   const placedProxyId = psql(`select id from "User" where name='配属あり仮太郎' order by "createdAt" desc limit 1;`);

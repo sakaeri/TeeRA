@@ -1,5 +1,6 @@
 "use client";
 
+import { EMPTY_NAME, NameFields, isNameComplete } from "@/components/NameFields";
 import { RoundingSelect, rateRoundingLabel, roundingValue } from "@/components/company/RateRoundingPicker";
 import { setFollowsBaseWageAction } from "@/app/company/payroll/actions";
 import { OvertimeFields, overtimeDraft, overtimeFromDraft, type OvertimeDraft } from "@/components/company/RateOvertimeEditor";
@@ -143,6 +144,7 @@ type StaffMonthDetail = {
   membershipId: string;
   name: string;
   isProxy: boolean;
+  canEditName: boolean;
   allowedRequestDesire: string;
   viaAgencyRelationshipId: string | null;
   viaAgencyRelationshipName: string | null;
@@ -366,20 +368,20 @@ export function StaffDetailPanel({
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
   const [deleteError, setDeleteError] = useState<string | null>(null);
   const [editingProfile, setEditingProfile] = useState(false);
-  const [profileNameDraft, setProfileNameDraft] = useState("");
+  const [profileNameDraft, setProfileNameDraft] = useState(EMPTY_NAME);
   const [profileError, setProfileError] = useState<string | null>(null);
 
   function startEditProfile() {
-    setProfileNameDraft(data?.name ?? "");
+    setProfileNameDraft(EMPTY_NAME);
     setProfileError(null);
     setEditingProfile(true);
   }
 
   function submitProfile(membershipId: string) {
-    if (!profileNameDraft.trim()) return;
+    if (!isNameComplete(profileNameDraft)) return;
     startTransition(async () => {
       try {
-        await updateStaffProfileAction(membershipId, { name: profileNameDraft });
+        await updateStaffProfileAction(membershipId, profileNameDraft);
         setEditingProfile(false);
         await refresh();
       } catch {
@@ -646,17 +648,13 @@ export function StaffDetailPanel({
           <>
             {editingProfile ? (
               <div className="mb-3 flex flex-col gap-2 rounded-lg border border-border bg-background/40 p-3">
-                <input
-                  type="text"
-                  value={profileNameDraft}
-                  onChange={(e) => setProfileNameDraft(e.target.value)}
-                  className="rounded-lg border border-border px-2 py-1.5 text-lg font-bold"
-                />
+                <p className="text-xs text-muted">今の氏名：{data.name}</p>
+                <NameFields value={profileNameDraft} onChange={setProfileNameDraft} autoFocus />
                 {profileError ? <p className="text-xs text-red-600">{profileError}</p> : null}
                 <div className="flex gap-2">
                   <button
                     type="button"
-                    disabled={pending || !profileNameDraft.trim()}
+                    disabled={pending || !isNameComplete(profileNameDraft)}
                     onClick={() => submitProfile(data.membershipId)}
                     className="rounded-lg bg-primary px-3 py-1.5 text-xs font-semibold text-primary-foreground disabled:opacity-60"
                   >
@@ -675,14 +673,18 @@ export function StaffDetailPanel({
               <div className="mb-3 flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
                 <div className="flex items-center gap-1.5">
                   <h2 className="font-serif-jp text-xl font-bold">{data.name}</h2>
-                  <button
-                    type="button"
-                    onClick={startEditProfile}
-                    aria-label="氏名・連絡先を編集"
-                    className="text-xs text-muted hover:text-primary"
-                  >
-                    <span className="inline-block scale-x-[-1]">✎</span>
-                  </button>
+                  {data.canEditName ? (
+                    <button
+                      type="button"
+                      onClick={startEditProfile}
+                      aria-label="氏名・連絡先を編集"
+                      className="text-xs text-muted hover:text-primary"
+                    >
+                      <span className="inline-block scale-x-[-1]">✎</span>
+                    </button>
+                  ) : (
+                    <span className="text-xs text-muted">氏名は本人がアカウント設定で変更できます</span>
+                  )}
                 </div>
                 {data.isProxy ? (
                   <button

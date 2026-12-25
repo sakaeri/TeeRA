@@ -2,6 +2,7 @@ import { chromium } from "playwright-core";
 import { execSync } from "node:child_process";
 import { extractMagicLinkFromLog } from "./_lib/magicLinkAuth.mjs";
 import { requestLoginLink } from "./_lib/login.mjs";
+import { fillPersonName } from "./_lib/personName.mjs";
 
 function log(label, ok) {
   console.log(`${ok ? "OK  " : "FAIL"} ${label}`);
@@ -33,7 +34,7 @@ try {
   const hasPasswordField = await page.locator("#password").count();
   log("登録フォームにパスワード欄が無い", hasPasswordField === 0);
 
-  await page.fill("#name", "マジックリンク太郎");
+  await fillPersonName(page, "マジックリンク太郎");
   await page.fill("#email", email);
   await page.click("button[type=submit]");
   await page.waitForTimeout(500);

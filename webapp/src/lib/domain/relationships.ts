@@ -2,7 +2,7 @@ import "server-only";
 import { normalizeRounding } from "@/lib/timeRounding";
 import { overtimeRuleFrom } from "@/lib/overtime";
 import { normalizeClosingDay } from "@/lib/closingPeriod";
-import { deleteNoteAttachmentFiles, validateNoteAttachments } from "@/lib/domain/noteAttachments";
+import { deleteNoteAttachmentFiles, claimNoteAttachments } from "@/lib/domain/noteAttachments";
 import { normalizeNoteTitle, noteAttachmentView, type NoteAttachmentInput } from "@/lib/noteAttachments";
 import { randomBytes } from "node:crypto";
 import { prisma } from "@/lib/prisma";
@@ -657,8 +657,8 @@ export async function addRelationshipNote(params: {
   attachments?: NoteAttachmentInput[];
 }) {
   const content = params.content.trim();
-  const attachments = validateNoteAttachments(params.attachments);
-  if (!content && attachments.length === 0) throw new Error("empty_content");
+  if (!content && !params.attachments?.length) throw new Error("empty_content");
+  const attachments = await claimNoteAttachments(params.attachments, { userId: params.authorUserId, companyId: params.companyId });
   return prisma.relationshipNote.create({
     data: {
       companyRelationshipId: params.companyRelationshipId,
@@ -713,8 +713,7 @@ export async function addStaffRelationshipNote(params: {
   attachments?: NoteAttachmentInput[];
 }) {
   const content = params.content.trim();
-  const attachments = validateNoteAttachments(params.attachments);
-  if (!content && attachments.length === 0) throw new Error("empty_content");
+  if (!content && !params.attachments?.length) throw new Error("empty_content");
   const relationship = await prisma.companyRelationship.findFirstOrThrow({
     where: { id: params.companyRelationshipId, agencyCompanyId: { not: null } },
   });
@@ -722,6 +721,10 @@ export async function addStaffRelationshipNote(params: {
     where: { companyRelationshipId: params.companyRelationshipId, staffUserId: params.staffUserId, active: true },
   });
   if (!placement) throw new Error("forbidden");
+  const attachments = await claimNoteAttachments(params.attachments, {
+    userId: params.staffUserId,
+    companyId: relationship.agencyCompanyId!,
+  });
   return prisma.relationshipNote.create({
     data: {
       companyRelationshipId: params.companyRelationshipId,

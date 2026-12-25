@@ -1,6 +1,7 @@
 import { chromium } from "playwright-core";
 import { execSync } from "node:child_process";
 import { extractMagicLinkFromLog } from "./_lib/magicLinkAuth.mjs";
+import { fillPersonName } from "./_lib/personName.mjs";
 
 // スタッフが「勤務先キャンセル」と報告した依頼主の現場のシフト：
 // ・承認すると、キャンセルとして記録する（請求書にはまだ入らない。請求書の「この月のキャンセル」で入れるか決める）
@@ -28,7 +29,7 @@ const today = new Date(Date.now() + 9 * 3600e3).toISOString().slice(0, 10);
 
 try {
   await page.goto("http://localhost:3000/register");
-  await page.fill("#name", "キャンセル料管理者");
+  await fillPersonName(page, "キャンセル料管理者");
   await page.fill("#email", `cancel-fee-admin-${suffix}@example.com`);
   await page.click("button[type=submit]");
   await page.waitForTimeout(400);

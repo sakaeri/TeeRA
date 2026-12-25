@@ -2,6 +2,7 @@ import { chromium } from "playwright-core";
 import { execSync } from "node:child_process";
 import { extractMagicLinkFromLog } from "./_lib/magicLinkAuth.mjs";
 import { openSlip, requestSlipToStaff, issueAsStaff } from "./_lib/companyStaffInvoice.mjs";
+import { fillPersonName } from "./_lib/personName.mjs";
 
 // 業務委託の人の支払明細の「控除」（家賃控除など）→ スタッフに確認を依頼して請求書にする：
 // ・控除は請求書でマイナスの行として入り、合計から引かれる
@@ -36,7 +37,7 @@ function prevMonth() {
 
 async function registerCompany(page, name, email) {
   await page.goto("http://localhost:3000/register");
-  await page.fill("#name", "請求本部");
+  await fillPersonName(page, "請求本部");
   await page.fill("#email", email);
   await page.click("button[type=submit]");
   await page.waitForTimeout(400);
@@ -69,7 +70,7 @@ try {
   const inviteUrl = await admin.locator("input[readonly]").inputValue();
   await staff.goto(inviteUrl);
   await staff.click("text=アカウントを作成して参加する");
-  await staff.fill("#name", "委託太郎");
+  await fillPersonName(staff, "委託太郎");
   await staff.fill("#email", `sinv-staff-${suffix}@example.com`);
   await staff.click("button[type=submit]");
   await staff.waitForTimeout(400);

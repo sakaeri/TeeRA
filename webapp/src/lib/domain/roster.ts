@@ -1,7 +1,7 @@
 import { paidLeaveSuggestion } from "@/lib/domain/paidLeaveStatutory";
 import "server-only";
 import { overtimeRuleFrom } from "@/lib/overtime";
-import { deleteNoteAttachmentFiles, validateNoteAttachments } from "@/lib/domain/noteAttachments";
+import { deleteNoteAttachmentFiles, claimNoteAttachments } from "@/lib/domain/noteAttachments";
 import { normalizeNoteTitle, noteAttachmentView, type NoteAttachmentInput } from "@/lib/noteAttachments";
 import { randomBytes } from "node:crypto";
 import bcrypt from "bcryptjs";
@@ -407,6 +407,7 @@ export async function getStaffMonthDetail(params: {
     scheduledDate: paidLeave.nextGrantDate,
   });
   const idDocumentHistory = await listIdDocumentUploadHistory(membership.id);
+  const canEditName = await canCompanyEditStaffName(params.userId, params.companyId);
 
   return {
     membershipId: membership.id,
@@ -415,8 +416,9 @@ export async function getStaffMonthDetail(params: {
     allowedRequestDesire: membership.allowedRequestDesire,
     viaAgencyRelationshipId: membership.viaAgencyRelationshipId,
     viaAgencyRelationshipName: membership.viaAgencyRelationship?.proxyName ?? null,
-    currentAddress: membership.user.address,
-    currentPhoneNumber: membership.user.phoneNumber,
+    canEditName,
+    currentAddress: membership.address,
+    currentPhoneNumber: membership.phoneNumber,
     staffNotes: staffNotes.map((n) => ({
       id: n.id,
       title: n.title,
@@ -660,8 +662,9 @@ export async function addStaffNote(params: {
   attachments?: NoteAttachmentInput[];
 }) {
   const content = params.content.trim();
-  const attachments = validateNoteAttachments(params.attachments);
-  if (!content && attachments.length === 0) throw new Error("empty_content");
+  if (!content && !params.attachments?.length) throw new Error("empty_content");
+  const { companyId } = await prisma.companyMembership.findUniqueOrThrow({ where: { id: params.membershipId }, select: { companyId: true } });
+  const attachments = await claimNoteAttachments(params.attachments, { userId: params.authorUserId, companyId });
   return prisma.staffNote.create({
     data: {
       membershipId: params.membershipId,
@@ -685,10 +688,9 @@ export async function deleteStaffNote(id: string) {
   return deleted;
 }
 
-// 社内メモ欄の先頭に出す「現在の」住所・電話番号。実体はUser.address/
-// phoneNumber（販促品の配送先と共用）だが、ここで上書きすると変更前の値を
-// 普通のメモとして履歴に積んでから更新する — 契約同意・アップロード時の
-// 自動反映も含め、「特別枠を書き換える」操作は常にこの関数を通す。
+// 社内メモ欄の先頭に出す「現在の」住所・電話番号。会社ごとに持つ
+// （CompanyMembership.address/phoneNumber）。上書きすると変更前の値を忘れて
+// しまうため、変わる時は変更前の値を普通のメモとして残してから更新する。
 export async function updateStaffAddressPhone(params: {
   userId: string;
   membershipId: string;
@@ -698,28 +700,41 @@ export async function updateStaffAddressPhone(params: {
 }) {
   const address = params.address.trim();
   const phoneNumber = params.phoneNumber.trim();
-  const user = await prisma.user.findUniqueOrThrow({ where: { id: params.userId } });
+  const current = await prisma.companyMembership.findUniqueOrThrow({
+    where: { id: params.membershipId },
+    select: { address: true, phoneNumber: true },
+  });
 
-  const changed = (user.address ?? "") !== address || (user.phoneNumber ?? "") !== phoneNumber;
-  if (changed && (user.address || user.phoneNumber)) {
+  const changed = (current.address ?? "") !== address || (current.phoneNumber ?? "") !== phoneNumber;
+  if (changed && (current.address || current.phoneNumber)) {
     await prisma.staffNote.create({
       data: {
         membershipId: params.membershipId,
         authorUserId: params.authorUserId,
-        content: `（変更前の住所・電話番号）住所：${user.address || "未設定"}／電話番号：${user.phoneNumber || "未設定"}`,
+        content: `（変更前の住所・電話番号）住所：${current.address || "未設定"}／電話番号：${current.phoneNumber || "未設定"}`,
       },
     });
   }
 
-  if (changed) {
-    await prisma.user.update({
-      where: { id: params.userId },
-      data: { address: address || null, phoneNumber: phoneNumber || null },
-    });
+  const data = { address: address || null, phoneNumber: phoneNumber || null };
+  if (changed) await prisma.companyMembership.update({ where: { id: params.membershipId }, data });
+  // 本人が入れた時は、次に別の会社や販促品の交換で入力する手間を省く控え（本人にしか見せない）も新しくする
+  if (params.authorUserId === params.userId && (address || phoneNumber)) {
+    await prisma.user.update({ where: { id: params.userId }, data });
   }
 }
 
-// 氏名・住所・電話番号はUser単位（会社をまたいで共有）。本人が名字だけ
+// 氏名はUser単位（会社をまたいで共有）なので、会社が直せるのは、仮アカウントか、
+// その会社にだけ所属している人に限る。掛け持ちの人は本人がアカウント設定で直す。
+export async function canCompanyEditStaffName(userId: string, companyId: string) {
+  const [user, others] = await Promise.all([
+    prisma.user.findUniqueOrThrow({ where: { id: userId }, select: { isProxy: true } }),
+    prisma.companyMembership.count({ where: { userId, companyId: { not: companyId } } }),
+  ]);
+  return user.isProxy || others === 0;
+}
+
+// 本人が名字だけ
 // 入力してしまう等の誤入力を本部側で直せるようにするためのもの。
 // 住所・電話番号はここでは扱わない — 契約書の甲乙欄にはStaffContract側の
 // スナップショット（本人が契約同意時に入力、またはアップロードのみ等の
@@ -727,7 +742,7 @@ export async function updateStaffAddressPhone(params: {
 export async function updateStaffProfile(params: { userId: string; name: string }) {
   return prisma.user.update({
     where: { id: params.userId },
-    data: { name: params.name.trim() },
+    data: { name: params.name },
   });
 }
 

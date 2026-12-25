@@ -2,6 +2,7 @@ import { chromium } from "playwright-core";
 import { execSync } from "node:child_process";
 import { createRecruitmentViaWizard } from "./_lib/recruitmentWizard.mjs";
 import { extractMagicLinkFromLog } from "./_lib/magicLinkAuth.mjs";
+import { fillPersonName } from "./_lib/personName.mjs";
 
 function log(label, ok) {
   console.log(`${ok ? "OK  " : "FAIL"} ${label}`);
@@ -30,7 +31,7 @@ const staffEmail = `crf-staff-${Date.now()}@example.com`;
 try {
   // --- client company: register, will post a PUBLIC recruitment with its own wage ---
   await client.goto("http://localhost:3000/register");
-  await client.fill("#name", "依頼主担当者");
+  await fillPersonName(client, "依頼主担当者");
   await client.fill("#email", clientEmail);
   await client.click("button[type=submit]");
   await client.waitForTimeout(400);
@@ -43,7 +44,7 @@ try {
 
   // --- agency company: register ---
   await agency.goto("http://localhost:3000/register");
-  await agency.fill("#name", "派遣元担当者");
+  await fillPersonName(agency, "派遣元担当者");
   await agency.fill("#email", agencyEmail);
   await agency.click("button[type=submit]");
   await agency.waitForTimeout(400);
@@ -71,7 +72,7 @@ try {
   const inviteUrl = await agency.locator('input[readonly]').inputValue();
   await staff.goto(inviteUrl);
   await staff.click("text=アカウントを作成して参加する");
-  await staff.fill("#name", "派遣スタッフ");
+  await fillPersonName(staff, "派遣スタッフ");
   await staff.fill("#email", staffEmail);
   await staff.click("button[type=submit]");
   await staff.waitForTimeout(400);

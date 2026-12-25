@@ -2,6 +2,7 @@ import { chromium } from "playwright-core";
 import { execSync } from "node:child_process";
 import { extractMagicLinkFromLog } from "./_lib/magicLinkAuth.mjs";
 import * as pdfjs from "pdfjs-dist/legacy/build/pdf.mjs";
+import { fillPersonName } from "./_lib/personName.mjs";
 
 async function pdfText(buffer) {
   const doc = await pdfjs.getDocument({ data: new Uint8Array(buffer) }).promise;
@@ -36,7 +37,7 @@ const companyName = `上部確認株式会社${suffix}`;
 
 try {
   await page.goto("http://localhost:3000/register");
-  await page.fill("#name", "上部本部");
+  await fillPersonName(page, "上部本部");
   await page.fill("#email", `toolbar-${suffix}@example.com`);
   await page.click("button[type=submit]");
   await page.waitForTimeout(400);

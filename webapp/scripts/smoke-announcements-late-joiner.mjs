@@ -1,6 +1,7 @@
 import { chromium } from "playwright-core";
 import { execSync } from "node:child_process";
 import { extractMagicLinkFromLog } from "./_lib/magicLinkAuth.mjs";
+import { fillPersonName } from "./_lib/personName.mjs";
 
 // あとから入ったスタッフにも、過去のお知らせが届く：
 // ・宛先が全スタッフ／自社スタッフのみ／自分のチームのものは、お知らせに未読で並ぶ（日付は元のまま）
@@ -29,7 +30,7 @@ const staffEmail = `late-staff-${suffix}@example.com`;
 
 try {
   await admin.goto("http://localhost:3000/register");
-  await admin.fill("#name", "後入り本部");
+  await fillPersonName(admin, "後入り本部");
   await admin.fill("#email", `late-admin-${suffix}@example.com`);
   await admin.click("button[type=submit]");
   await admin.waitForTimeout(400);
@@ -65,7 +66,7 @@ try {
   const inviteUrl = await admin.locator("input[readonly]").inputValue();
   await staff.goto(inviteUrl);
   await staff.click("text=アカウントを作成して参加する");
-  await staff.fill("#name", "後入りスタッフ");
+  await fillPersonName(staff, "後入りスタッフ");
   await staff.fill("#email", staffEmail);
   await staff.click("button[type=submit]");
   await staff.waitForTimeout(400);

@@ -1,6 +1,7 @@
 import { chromium } from "playwright-core";
 import { execSync } from "node:child_process";
 import { extractMagicLinkFromLog } from "./_lib/magicLinkAuth.mjs";
+import { fillPersonName } from "./_lib/personName.mjs";
 
 // 業務報告の業務内容は、選んでいる勤務先に紐付いているものだけ候補に出す
 // ・候補は勤務先の単価に登録されている業務内容だけ（取引先の項目名に合わせる）
@@ -31,7 +32,7 @@ const companyName = `業務内容候補確認株式会社${suffix}`;
 
 try {
   await admin.goto("http://localhost:3000/register");
-  await admin.fill("#name", "業務内容候補管理者");
+  await fillPersonName(admin, "業務内容候補管理者");
   await admin.fill("#email", adminEmail);
   await admin.click("button[type=submit]");
   await admin.waitForTimeout(400);
@@ -51,7 +52,7 @@ try {
 
   await staff.goto(inviteUrl);
   await staff.click("text=アカウントを作成して参加する");
-  await staff.fill("#name", "業務内容候補スタッフ");
+  await fillPersonName(staff, "業務内容候補スタッフ");
   await staff.fill("#email", staffEmail);
   await staff.click("button[type=submit]");
   await staff.waitForTimeout(400);

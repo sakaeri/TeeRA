@@ -2,6 +2,7 @@ import { chromium } from "playwright-core";
 import { execSync } from "node:child_process";
 import { extractMagicLinkFromLog } from "./_lib/magicLinkAuth.mjs";
 import { insertUploadedFile } from "./_lib/privateFile.mjs";
+import { fillPersonName } from "./_lib/personName.mjs";
 
 function log(label, ok) {
   console.log(`${ok ? "OK  " : "FAIL"} ${label}`);
@@ -29,7 +30,7 @@ const companyName = `プロフィール確認株式会社${Date.now()}`;
 
 try {
   await admin.goto("http://localhost:3000/register");
-  await admin.fill("#name", "プロフィール確認管理者");
+  await fillPersonName(admin, "プロフィール確認管理者");
   await admin.fill("#email", adminEmail);
   await admin.click("button[type=submit]");
   await admin.waitForTimeout(400);
@@ -98,7 +99,7 @@ try {
   await admin.goto("http://localhost:3000/company/roster");
   await admin.click("text=＋スタッフを追加");
   await admin.click("text=仮アカウントを作成");
-  await admin.fill('input[placeholder="名称を入力"]', "田中");
+  await fillPersonName(admin, "田中");
   await admin.getByRole("button", { name: "作成", exact: true }).click();
   await admin.waitForTimeout(600);
   const staffUserId = psql(
@@ -112,17 +113,16 @@ try {
   const staffPanel = admin.locator("div.fixed.inset-0").last();
   await staffPanel.getByRole("button", { name: "氏名・連絡先を編集" }).click();
   await admin.waitForTimeout(200);
-  const profileInputs = staffPanel.locator("input[type=text]");
-  await profileInputs.nth(0).fill("田中 太郎");
+  await fillPersonName(staffPanel, "田中太郎");
   // 住所・電話番号の編集欄はここには無い（契約同意時に本人が入力する
   // 方式に変更したため、本部側の構造化フィールドは廃止した）。
   log("住所・電話番号の編集欄は表示されない（契約同意時に本人が入力する方式のため）", (await staffPanel.getByLabel("住所").count()) === 0);
   await staffPanel.getByRole("button", { name: "保存", exact: true }).click();
   await admin.waitForTimeout(600);
   bodyText = await admin.textContent("body");
-  log("本部が編集した氏名がUIに反映される", bodyText.includes("田中 太郎"));
+  log("本部が編集した氏名がUIに反映される", bodyText.includes("田中太郎"));
   const updatedName = psql(`select name from "User" where id='${staffUserId}';`);
-  log("本部が編集した氏名がDBに反映される", updatedName === "田中 太郎");
+  log("本部が編集した氏名がDBに反映される", updatedName === "田中太郎");
 
   // --- ①本人確認書類のアップロード履歴（差し替え前の画像が履歴に退避される） ---
   const membershipId = psql(
@@ -140,7 +140,7 @@ try {
   );
 
   await admin.goto("http://localhost:3000/company/roster");
-  await admin.click("text=田中 太郎");
+  await admin.click("text=田中太郎");
   await admin.waitForTimeout(400);
   const staffPanel2 = admin.locator("div.fixed.inset-0").last();
   await staffPanel2.getByRole("button", { name: "契約書管理" }).click();
@@ -173,7 +173,7 @@ try {
   log("履歴に残るのは差し替え前（古い方）のURL", historyUrl === "https://example.com/old-id-front.jpg");
 
   await admin.goto("http://localhost:3000/company/roster");
-  await admin.click("text=田中 太郎");
+  await admin.click("text=田中太郎");
   await admin.waitForTimeout(400);
   await admin.getByRole("button", { name: "契約書管理" }).click();
   await admin.waitForTimeout(300);

@@ -1,6 +1,7 @@
 import { chromium } from "playwright-core";
 import { execSync } from "node:child_process";
 import { extractMagicLinkFromLog } from "./_lib/magicLinkAuth.mjs";
+import { fillPersonName } from "./_lib/personName.mjs";
 
 function log(label, ok) {
   console.log(`${ok ? "OK  " : "FAIL"} ${label}`);
@@ -31,7 +32,7 @@ const companyName = `ログイン導線確認株式会社${Date.now()}`;
 
 try {
   await admin.goto("http://localhost:3000/register");
-  await admin.fill("#name", "ログイン導線確認管理者");
+  await fillPersonName(admin, "ログイン導線確認管理者");
   await admin.fill("#email", adminEmail);
   await admin.click("button[type=submit]");
   await admin.waitForTimeout(400);
@@ -44,7 +45,7 @@ try {
   // スタッフ役の人は、招待を受ける前に別ルートで先に自分のアカウントだけ
   // 作っておく（招待とは無関係に既にアカウントを持っている状態を再現）。
   await staff.goto("http://localhost:3000/register");
-  await staff.fill("#name", "ログイン導線確認スタッフ");
+  await fillPersonName(staff, "ログイン導線確認スタッフ");
   await staff.fill("#email", staffEmail);
   await staff.click("button[type=submit]");
   await staff.waitForTimeout(400);

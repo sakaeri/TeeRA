@@ -1,5 +1,6 @@
 import { verifySession, getActiveMembership } from "@/lib/auth/session";
 import { canManage, canManageCompanySettings, hasAnyTeamManagementRole, isCompanyScopeAdmin, isLeaderOnly } from "@/lib/auth/permissions";
+import { privateFileIdFromUrl, readPrivateFile } from "@/lib/domain/privateFiles";
 import { prisma } from "@/lib/prisma";
 
 // 社内メモの添付ファイル（画像・PDF）を返す。メモを見られる人にだけ返す：
@@ -58,9 +59,9 @@ export async function GET(_request: Request, { params }: RouteContext<"/api/note
   }
   if (!allowed) return new Response("forbidden", { status: 403 });
 
-  const upstream = await fetch(attachment.url);
-  if (!upstream.ok || !upstream.body) return new Response("not found", { status: 404 });
-  return new Response(upstream.body, {
+  const body = await readAttachment(attachment.url);
+  if (!body) return new Response("not found", { status: 404 });
+  return new Response(body, {
     headers: {
       "Content-Type": attachment.contentType,
       "Content-Disposition": `inline; filename*=UTF-8''${encodeURIComponent(attachment.fileName)}`,
@@ -68,4 +69,16 @@ export async function GET(_request: Request, { params }: RouteContext<"/api/note
       "X-Content-Type-Options": "nosniff",
     },
   });
+}
+
+async function readAttachment(url: string) {
+  const fileId = privateFileIdFromUrl(url);
+  if (fileId) {
+    const file = await prisma.privateFile.findUnique({ where: { id: fileId } });
+    const data = file ? await readPrivateFile(file) : null;
+    return data ? new Blob([new Uint8Array(data)]).stream() : null;
+  }
+  // 公開で置いていた頃のファイルのうち、まだ置き換えていないもの
+  const upstream = await fetch(url);
+  return upstream.ok ? upstream.body : null;
 }

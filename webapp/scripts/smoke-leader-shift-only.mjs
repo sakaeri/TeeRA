@@ -1,6 +1,7 @@
 import { chromium } from "playwright-core";
 import { execSync } from "node:child_process";
 import { extractMagicLinkFromLog } from "./_lib/magicLinkAuth.mjs";
+import { fillPersonName } from "./_lib/personName.mjs";
 
 function log(label, ok) {
   console.log(`${ok ? "OK  " : "FAIL"} ${label}`);
@@ -26,7 +27,7 @@ const thisMonth = new Date().toISOString().slice(0, 7);
 
 try {
   await admin.goto("http://localhost:3000/register");
-  await admin.fill("#name", "リーダー確認管理者");
+  await fillPersonName(admin, "リーダー確認管理者");
   await admin.fill("#email", adminEmail);
   await admin.click("button[type=submit]");
   await admin.waitForTimeout(400);
@@ -57,7 +58,7 @@ try {
   const inviteUrl = await admin.locator('input[readonly]').inputValue();
   await leader.goto(inviteUrl);
   await leader.click("text=アカウントを作成して参加する");
-  await leader.fill("#name", "Aチームリーダー");
+  await fillPersonName(leader, "Aチームリーダー");
   await leader.fill("#email", leaderEmail);
   await leader.click("button[type=submit]");
   await leader.waitForTimeout(400);
@@ -72,7 +73,7 @@ try {
   await admin.goto("http://localhost:3000/company/roster");
   await admin.click("text=＋スタッフを追加");
   await admin.click("text=仮アカウントを作成");
-  await admin.fill('input[placeholder="名称を入力"]', "Aチームスタッフ");
+  await fillPersonName(admin, "Aチームスタッフ");
   await admin.getByRole("button", { name: "作成", exact: true }).click();
   await admin.waitForTimeout(500);
   const plainStaffId = psql(`select id from "User" where name='Aチームスタッフ' order by "createdAt" desc limit 1;`);

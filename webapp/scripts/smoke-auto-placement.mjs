@@ -1,6 +1,7 @@
 import { chromium } from "playwright-core";
 import { execSync } from "node:child_process";
 import { extractMagicLinkFromLog } from "./_lib/magicLinkAuth.mjs";
+import { fillPersonName } from "./_lib/personName.mjs";
 
 function log(label, ok) {
   console.log(`${ok ? "OK  " : "FAIL"} ${label}`);
@@ -33,7 +34,7 @@ const publicClientEmail = `autopl-public-${Date.now()}@example.com`;
 try {
   // --- agency company + 1 team + a real staff + a proxy client (for the manual-assign test) ---
   await agency.goto("http://localhost:3000/register");
-  await agency.fill("#name", "配属確認派遣元");
+  await fillPersonName(agency, "配属確認派遣元");
   await agency.fill("#email", agencyEmail);
   await agency.click("button[type=submit]");
   await agency.waitForTimeout(400);
@@ -53,7 +54,7 @@ try {
   const inviteUrl = await agency.locator('input[readonly]').inputValue();
   await staff.goto(inviteUrl);
   await staff.click("text=アカウントを作成して参加する");
-  await staff.fill("#name", "配属確認スタッフ");
+  await fillPersonName(staff, "配属確認スタッフ");
   await staff.fill("#email", staffEmail);
   await staff.click("button[type=submit]");
   await staff.waitForTimeout(400);
@@ -124,7 +125,7 @@ try {
 
   // --- ② オーダー（限定募集）へのアサイン → 配属記録が自動登録される ---
   await client.goto("http://localhost:3000/register");
-  await client.fill("#name", "配属確認オーダー元担当者");
+  await fillPersonName(client, "配属確認オーダー元担当者");
   await client.fill("#email", clientEmail);
   await client.click("button[type=submit]");
   await client.waitForTimeout(400);
@@ -182,7 +183,7 @@ try {
 
   // --- ③ 公開募集(PUBLIC)への自己応募 → 配属記録は作られない（フリー） ---
   await publicClient.goto("http://localhost:3000/register");
-  await publicClient.fill("#name", "配属確認公開募集元担当者");
+  await fillPersonName(publicClient, "配属確認公開募集元担当者");
   await publicClient.fill("#email", publicClientEmail);
   await publicClient.click("button[type=submit]");
   await publicClient.waitForTimeout(400);

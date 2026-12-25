@@ -2,6 +2,7 @@ import { execSync } from "node:child_process";
 import { chromium } from "playwright-core";
 import { extractMagicLinkFromLog } from "./_lib/magicLinkAuth.mjs";
 import { openContractSignStep, submitContractConsent } from "./_lib/contractConsent.mjs";
+import { fillPersonName } from "./_lib/personName.mjs";
 
 // 身分証・振込先の必須化（既定でオン）とは関係ない確認なので、この確認で作った会社では必須を外す
 // （外すと、以前と同じく「契約内容の確認 → 身分証 → 振込先」の順になる）
@@ -29,7 +30,7 @@ const staffEmail = `ct-staff-${Date.now()}@example.com`;
 
 try {
   await admin.goto("http://localhost:3000/register");
-  await admin.fill("#name", "契約管理者");
+  await fillPersonName(admin, "契約管理者");
   await admin.fill("#email", adminEmail);
   await admin.click("button[type=submit]");
   await admin.waitForTimeout(400);
@@ -48,7 +49,7 @@ try {
 
   await staff.goto(inviteUrl);
   await staff.click("text=アカウントを作成して参加する");
-  await staff.fill("#name", "契約スタッフ");
+  await fillPersonName(staff, "契約スタッフ");
   await staff.fill("#email", staffEmail);
   await staff.click("button[type=submit]");
   await staff.waitForTimeout(400);

@@ -120,8 +120,8 @@ export default async function StaffCompanyContractsPage({ params }: PageProps<"/
         companyId={companyId}
         companyName={company.name}
         myName={myMembership.user.name}
-        currentAddress={myMembership.user.address}
-        currentPhoneNumber={myMembership.user.phoneNumber}
+        currentAddress={myMembership.address}
+        currentPhoneNumber={myMembership.phoneNumber}
         myContracts={myContracts.map((c) => ({
           id: c.id,
           title: contractDisplayTitle(c.template.employmentType, c.template.jobDescription),

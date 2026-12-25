@@ -1,6 +1,7 @@
 import { chromium } from "playwright-core";
 import { execSync } from "node:child_process";
 import { extractMagicLinkFromLog } from "./_lib/magicLinkAuth.mjs";
+import { fillPersonName } from "./_lib/personName.mjs";
 
 // 依頼主の詳細の「スタッフ一覧」（配属中スタッフ）でスタッフを押すと、
 // 後ろの一覧がスタッフ一覧に切り替わり、そのスタッフの詳細が開く（配属解除の履歴からも開ける）
@@ -25,7 +26,7 @@ const staffEmail = `placement-open-staff-${suffix}@example.com`;
 
 try {
   await admin.goto("http://localhost:3000/register");
-  await admin.fill("#name", "配属本部");
+  await fillPersonName(admin, "配属本部");
   await admin.fill("#email", `placement-open-admin-${suffix}@example.com`);
   await admin.click("button[type=submit]");
   await admin.waitForTimeout(400);
@@ -44,7 +45,7 @@ try {
   const inviteUrl = await admin.locator("input[readonly]").inputValue();
   await staff.goto(inviteUrl);
   await staff.click("text=アカウントを作成して参加する");
-  await staff.fill("#name", "配属太郎");
+  await fillPersonName(staff, "配属太郎");
   await staff.fill("#email", staffEmail);
   await staff.click("button[type=submit]");
   await staff.waitForTimeout(400);

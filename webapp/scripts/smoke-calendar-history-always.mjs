@@ -1,6 +1,7 @@
 import { chromium } from "playwright-core";
 import { execSync } from "node:child_process";
 import { extractMagicLinkFromLog } from "./_lib/magicLinkAuth.mjs";
+import { fillPersonName } from "./_lib/personName.mjs";
 
 // 会社カレンダー：取り消したシフトの「変更履歴」は「キャンセル済みも表示」に関係なく日の詳細に出る
 function log(label, ok) {
@@ -17,7 +18,7 @@ const page = await (await browser.newContext({ viewport: { width: 420, height: 9
 const suffix = Date.now();
 try {
   await page.goto("http://localhost:3000/register");
-  await page.fill("#name", "履歴担当");
+  await fillPersonName(page, "履歴担当");
   await page.fill("#email", `ch-admin-${suffix}@example.com`);
   await page.click("button[type=submit]");
   await page.waitForTimeout(400);

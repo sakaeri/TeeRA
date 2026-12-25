@@ -2,6 +2,7 @@ import { chromium } from "playwright-core";
 import { execSync } from "node:child_process";
 import { extractMagicLinkFromLog } from "./_lib/magicLinkAuth.mjs";
 import { expandSalaryGroups } from "./_lib/salarySlip.mjs";
+import { fillPersonName } from "./_lib/personName.mjs";
 
 // 給与明細PDFの「勤務内訳」グループ化を検証する:
 // - 時給制のシフトは「勤務先（業務内容）」でまとめて1行に合算される
@@ -49,7 +50,7 @@ const thisMonth = today.slice(0, 7);
 
 try {
   await admin.goto("http://localhost:3000/register");
-  await admin.fill("#name", "グループ化確認管理者");
+  await fillPersonName(admin, "グループ化確認管理者");
   await admin.fill("#email", adminEmail);
   await admin.click("button[type=submit]");
   await admin.waitForTimeout(400);
@@ -70,7 +71,7 @@ try {
 
   await staff.goto(inviteUrl);
   await staff.click("text=アカウントを作成して参加する");
-  await staff.fill("#name", "グループ化確認スタッフ");
+  await fillPersonName(staff, "グループ化確認スタッフ");
   await staff.fill("#email", staffEmail);
   await staff.click("button[type=submit]");
   await staff.waitForTimeout(400);

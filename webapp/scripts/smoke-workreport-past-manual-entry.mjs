@@ -1,6 +1,7 @@
 import { chromium } from "playwright-core";
 import { execSync } from "node:child_process";
 import { extractMagicLinkFromLog } from "./_lib/magicLinkAuth.mjs";
+import { fillPersonName } from "./_lib/personName.mjs";
 
 // 提出し忘れた過去のシフトを後日まとめて報告するケースの不具合を検証する：
 // 「勤務開始/勤務終了」ボタンしか無く、押すとその場の"今日"の日付が打刻の
@@ -37,7 +38,7 @@ const companyName = `過去報告確認株式会社${suffix}`;
 
 try {
   await admin.goto("http://localhost:3000/register");
-  await admin.fill("#name", "過去報告確認管理者");
+  await fillPersonName(admin, "過去報告確認管理者");
   await admin.fill("#email", adminEmail);
   await admin.click("button[type=submit]");
   await admin.waitForTimeout(400);
@@ -57,7 +58,7 @@ try {
 
   await staff.goto(inviteUrl);
   await staff.click("text=アカウントを作成して参加する");
-  await staff.fill("#name", "過去報告確認スタッフ");
+  await fillPersonName(staff, "過去報告確認スタッフ");
   await staff.fill("#email", staffEmail);
   await staff.click("button[type=submit]");
   await staff.waitForTimeout(400);

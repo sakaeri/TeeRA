@@ -1,6 +1,7 @@
 import { chromium } from "playwright-core";
 import { execSync } from "node:child_process";
 import { extractMagicLinkFromLog } from "./_lib/magicLinkAuth.mjs";
+import { fillPersonName } from "./_lib/personName.mjs";
 
 function log(label, ok) {
   console.log(`${ok ? "OK  " : "FAIL"} ${label}`);
@@ -24,7 +25,7 @@ const staffEmail = `inhousetask-staff-${Date.now()}@example.com`;
 
 try {
   await admin.goto("http://localhost:3000/register");
-  await admin.fill("#name", "自社業務内容確認管理者");
+  await fillPersonName(admin, "自社業務内容確認管理者");
   await admin.fill("#email", adminEmail);
   await admin.click("button[type=submit]");
   await admin.waitForTimeout(400);
@@ -44,7 +45,7 @@ try {
   const inviteUrl = await admin.locator("input[readonly]").inputValue();
   await staff.goto(inviteUrl);
   await staff.click("text=アカウントを作成して参加する");
-  await staff.fill("#name", "自社確認花子");
+  await fillPersonName(staff, "自社確認花子");
   await staff.fill("#email", staffEmail);
   await staff.click("button[type=submit]");
   await staff.waitForTimeout(400);
@@ -243,7 +244,7 @@ try {
   const inviteUrl2 = await admin.locator("input[readonly]").inputValue();
   await staff2.goto(inviteUrl2);
   await staff2.click("text=アカウントを作成して参加する");
-  await staff2.fill("#name", "月給確認次郎");
+  await fillPersonName(staff2, "月給確認次郎");
   await staff2.fill("#email", staffEmail2);
   await staff2.click("button[type=submit]");
   await staff2.waitForTimeout(400);

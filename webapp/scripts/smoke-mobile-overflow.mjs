@@ -1,6 +1,7 @@
 import { chromium, devices } from "playwright-core";
 import { execSync } from "node:child_process";
 import { extractMagicLinkFromLog } from "./_lib/magicLinkAuth.mjs";
+import { fillPersonName } from "./_lib/personName.mjs";
 
 // スマホの幅で、長いメモ（URL・英数字の続く文字・長い名前）を入れても横にはみ出さない
 // （依頼主の社内メモ・スタッフの社内メモ・スタッフ側の共有メモ・カレンダーの勤務・業務報告の詳細）
@@ -69,7 +70,7 @@ async function overflowing(label) {
 
 try {
   await page.goto("http://localhost:3000/register");
-  await page.fill("#name", "はみ出し担当");
+  await fillPersonName(page, "はみ出し担当");
   await page.fill("#email", `mo-admin-${suffix}@example.com`);
   await page.click("button[type=submit]");
   await page.waitForTimeout(400);
@@ -90,7 +91,7 @@ try {
   const inviteUrl = await page.locator("input[readonly]").inputValue();
   await staffPage.goto(inviteUrl);
   await staffPage.click("text=アカウントを作成して参加する");
-  await staffPage.fill("#name", "はみ出しスタッフ");
+  await fillPersonName(staffPage, "はみ出しスタッフ");
   await staffPage.fill("#email", `mo-staff-${suffix}@example.com`);
   await staffPage.click("button[type=submit]");
   await staffPage.waitForTimeout(400);

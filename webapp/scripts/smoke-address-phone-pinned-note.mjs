@@ -2,6 +2,7 @@ import { chromium } from "playwright-core";
 import { execSync } from "node:child_process";
 import { extractMagicLinkFromLog } from "./_lib/magicLinkAuth.mjs";
 import { openContractSignStep, submitContractConsent } from "./_lib/contractConsent.mjs";
+import { fillPersonName } from "./_lib/personName.mjs";
 
 // 身分証・振込先の必須化（既定でオン）とは関係ない確認なので、この確認で作った会社では必須を外す
 // （外すと、以前と同じく「契約内容の確認 → 身分証 → 振込先」の順になる）
@@ -34,7 +35,7 @@ const staffEmail = `pinned-note-staff-${Date.now()}@example.com`;
 try {
   // --- setup: company + template + real staff invite ---
   await admin.goto("http://localhost:3000/register");
-  await admin.fill("#name", "ピン留め管理者");
+  await fillPersonName(admin, "ピン留め管理者");
   await admin.fill("#email", adminEmail);
   await admin.click("button[type=submit]");
   await admin.waitForTimeout(400);
@@ -62,7 +63,7 @@ try {
 
   await staff.goto(inviteUrl);
   await staff.click("text=アカウントを作成して参加する");
-  await staff.fill("#name", "ピン留め花子");
+  await fillPersonName(staff, "ピン留め花子");
   await staff.fill("#email", staffEmail);
   await staff.click("button[type=submit]");
   await staff.waitForTimeout(400);
@@ -148,8 +149,10 @@ try {
     noteAfterEdit.includes("東京都渋谷区1-1-1") && noteAfterEdit.includes("090-1111-2222"),
   );
 
-  const currentUser = psql(`select coalesce(address,'') || '|' || coalesce("phoneNumber",'') from "User" where id='${staffUserId}';`);
-  log("❷ User.address/phoneNumberが新しい値に更新される", currentUser === "大阪府大阪市2-2-2|06-3333-4444");
+  const currentContact = psql(`select coalesce(address,'') || '|' || coalesce("phoneNumber",'') from "CompanyMembership" where "userId"='${staffUserId}';`);
+  log("❷ この会社に届け出ている住所・電話番号が新しい値に更新される", currentContact === "大阪府大阪市2-2-2|06-3333-4444");
+  const ownCopy = psql(`select coalesce(address,'') from "User" where id='${staffUserId}';`);
+  log("❷ 会社が直しても、本人の控えは書き換わらない", ownCopy === "東京都渋谷区1-1-1");
 
   await admin.reload();
   await admin.waitForTimeout(500);
