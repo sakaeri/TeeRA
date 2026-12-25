@@ -535,11 +535,15 @@ export async function runEveningUnsubmittedReminders(now = new Date()) {
   if (nowJstMinutesOfDay < 20 * 60) return;
   const nowHHMM = `${String(Math.floor(nowJstMinutesOfDay / 60)).padStart(2, "0")}:${String(nowJstMinutesOfDay % 60).padStart(2, "0")}`;
   const todayStr = new Date(now.getTime() + JST_OFFSET_MS).toISOString().slice(0, 10);
+  const today = new Date(`${todayStr}T00:00:00.000Z`);
+  // 日をまたぐ夜勤は終わるのが次の日なので、始まった日ではなく、終わった日の20時に知らせる
+  const isOvernight = (s: { startTime: string | null; endTime: string | null; isAllDay: boolean; isUndecided: boolean }) =>
+    Boolean(s.startTime && s.endTime && !s.isAllDay && !s.isUndecided && s.endTime < s.startTime);
 
   const shifts = await prisma.shift.findMany({
     where: {
       status: "CONFIRMED",
-      date: new Date(`${todayStr}T00:00:00.000Z`),
+      date: { in: [new Date(today.getTime() - 24 * 3600e3), today] },
       reportReminderSentAt: null,
       staff: { isProxy: false },
       OR: [{ workReport: null }, { workReport: { submittedAt: null } }],
@@ -549,6 +553,8 @@ export async function runEveningUnsubmittedReminders(now = new Date()) {
 
   const byStaff = new Map<string, { companyNames: Set<string>; shiftIds: string[] }>();
   for (const shift of shifts) {
+    const startedToday = shift.date.getTime() === today.getTime();
+    if (startedToday === isOvernight(shift)) continue;
     if (shift.endTime && !shift.isAllDay && !shift.isUndecided && shift.endTime > nowHHMM) continue;
     const entry = byStaff.get(shift.staffUserId) ?? { companyNames: new Set<string>(), shiftIds: [] };
     entry.companyNames.add(shift.company.name);

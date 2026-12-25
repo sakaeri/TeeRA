@@ -12,6 +12,7 @@ import { WorkReportThread, type WorkReportThreadMessage } from "@/components/Wor
 import { applyLineOrder } from "@/lib/invoiceLineGrouping";
 import { isFixedAmountRow } from "@/lib/quantityUnit";
 import { useEffect, useState, useTransition } from "react";
+import { isWholeDays } from "@/lib/paidLeaveDays";
 import {
   addCustomLineAction,
   updateLineAction,
@@ -185,6 +186,14 @@ export function SalarySlipEditor({
     if (slip.unresolved.length > 0) {
       const names = [...new Set(slip.unresolved.map((u) => `${u.workplaceName ? `${u.workplaceName}の` : ""}${u.taskName}`))].join("・");
       if (!confirm(`${names}の単価が未確認です。基本給で計算したまま発行しますか？`)) return;
+    }
+    // 確定した有給の入れ忘れ・日額0円のままの発行（払い忘れになる）
+    const confirmedLeave = slip.paidLeaveConfirmedDates.length;
+    if (!slip.hidePaidLeave && confirmedLeave > slip.paidLeaveDaysUsed) {
+      if (!confirm(`有給で確定した休みが${confirmedLeave}日ありますが、明細の使用日数は${slip.paidLeaveDaysUsed}日です。このまま発行しますか？`)) return;
+    }
+    if (slip.paidLeaveDaysUsed > 0 && slip.paidLeaveDailyRate <= 0) {
+      if (!confirm(`有給${slip.paidLeaveDaysUsed}日の日額が0円です。このまま発行しますか？`)) return;
     }
     if (slip.issues.length > 0 || willUseFreeQuota) {
       issue();
@@ -852,6 +861,14 @@ function PaidLeaveSection({
 }) {
   const [daysUsed, setDaysUsed] = useState(slip.paidLeaveDaysUsed);
   const [dailyRate, setDailyRate] = useState(slip.paidLeaveDailyRate);
+  const valid = isWholeDays(daysUsed) && Number.isInteger(dailyRate) && dailyRate >= 0;
+  // この明細で使える日数（残日数と、この明細でもう使った分）
+  const usable = slip.paidLeaveBalance + slip.paidLeaveDaysUsed;
+  function saveDays(days: number) {
+    if (days > slip.paidLeaveDaysUsed && days > usable && !confirm(`使える有給は${Math.max(0, usable)}日です。${days}日で保存しますか？`)) return;
+    setDaysUsed(days);
+    startTransition(() => updatePaidLeaveAction(slip.id, { paidLeaveDaysUsed: days, paidLeaveDailyRate: dailyRate }));
+  }
 
   return (
     <section className="rounded-2xl border border-border bg-white/60 p-6">
@@ -870,13 +887,9 @@ function PaidLeaveSection({
           {isEditable && slip.paidLeaveDaysUsed !== slip.paidLeaveConfirmedDates.length ? (
             <button
               type="button"
-              disabled={pending}
+              disabled={pending || !(Number.isInteger(dailyRate) && dailyRate >= 0)}
               data-testid="paid-leave-apply-confirmed"
-              onClick={() => {
-                const n = slip.paidLeaveConfirmedDates.length;
-                setDaysUsed(n);
-                startTransition(() => updatePaidLeaveAction(slip.id, { paidLeaveDaysUsed: n, paidLeaveDailyRate: dailyRate }));
-              }}
+              onClick={() => saveDays(slip.paidLeaveConfirmedDates.length)}
               className="shrink-0 rounded-md border border-amber-400 bg-white px-2 py-1 font-semibold text-amber-900 hover:bg-amber-100 disabled:opacity-60"
             >
               使用日数を{slip.paidLeaveConfirmedDates.length}日にする
@@ -889,6 +902,8 @@ function PaidLeaveSection({
           使用日数
           <input
             type="number"
+            min={0}
+            step={1}
             value={daysUsed}
             disabled={!isEditable}
             onChange={(e) => setDaysUsed(Number(e.target.value))}
@@ -899,6 +914,8 @@ function PaidLeaveSection({
           日額
           <input
             type="number"
+            min={0}
+            step={1}
             value={dailyRate}
             disabled={!isEditable}
             onChange={(e) => setDailyRate(Number(e.target.value))}
@@ -908,21 +925,19 @@ function PaidLeaveSection({
         {isEditable ? (
           <button
             type="button"
-            disabled={pending}
-            onClick={() =>
-              startTransition(() =>
-                updatePaidLeaveAction(slip.id, {
-                  paidLeaveDaysUsed: daysUsed,
-                  paidLeaveDailyRate: dailyRate,
-                }),
-              )
-            }
+            disabled={pending || !valid}
+            onClick={() => saveDays(daysUsed)}
             className="rounded-lg border border-primary px-3 py-1.5 text-sm text-primary disabled:opacity-60"
           >
             保存
           </button>
         ) : null}
       </div>
+      {isEditable && !valid ? (
+        <p className="mt-2 text-xs text-red-600" data-testid="paid-leave-error">
+          {isWholeDays(daysUsed) ? "日額は0円以上の整数で入れてください" : "有給は1日単位で入れてください"}
+        </p>
+      ) : null}
     </section>
   );
 }

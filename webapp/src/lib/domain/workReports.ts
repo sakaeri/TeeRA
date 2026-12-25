@@ -967,8 +967,6 @@ export async function submitUnscheduledWorkReport(params: {
   }
 
   const date = new Date(`${params.date}T00:00:00.000Z`);
-  // 深夜をまたぐ勤務（退勤が出勤より前の時刻）は、重複判定では当日の終わりまでとみなす
-  const overlapEnd = params.clockOutTime > params.clockInTime ? params.clockOutTime : "23:59";
 
   const shift = await prisma.$transaction(async (tx) => {
     await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${params.staffUserId} || ':' || ${date.toISOString()}))`;
@@ -977,7 +975,7 @@ export async function submitUnscheduledWorkReport(params: {
     });
     const overlapping = sameDay.filter((s) =>
       timeRangesOverlap(
-        { startTime: params.clockInTime, endTime: overlapEnd, isAllDay: false, isUndecided: false },
+        { startTime: params.clockInTime, endTime: params.clockOutTime, isAllDay: false, isUndecided: false },
         s,
       ),
     );

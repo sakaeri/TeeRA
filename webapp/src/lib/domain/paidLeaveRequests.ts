@@ -14,9 +14,53 @@ import { expiringSoon, paidLeaveLotsAfterReserved, type PaidLeaveLot } from "@/l
 async function paidLeaveRequestDates(companyId: string, staffUserId: string) {
   const rows = await prisma.shiftRequest.findMany({
     where: { companyId, staffUserId, desire: "OFF", usePaidLeave: true, status: "PENDING" },
-    select: { dates: true },
+    select: { dates: true, acknowledgedAt: true },
   });
-  return rows.flatMap((r) => r.dates.map((d) => d.toISOString().slice(0, 10)));
+  return (await withoutWorkedDates(companyId, staffUserId, rows)).map((d) => d.toISOString().slice(0, 10));
+}
+
+// 有給の日のうち、結局出勤にした日を除く（出勤の報告が出ている日と、確定した後にシフトを入れた日）。
+// 出勤の給料と有給の両方を払わないように
+async function withoutWorkedDates(companyId: string, staffUserId: string, rows: { dates: Date[]; acknowledgedAt: Date | null }[]) {
+  const all = rows.flatMap((r) => r.dates);
+  if (all.length === 0) return [];
+  const shifts = await prisma.shift.findMany({
+    where: { companyId, staffUserId, status: "CONFIRMED", date: { in: all } },
+    select: { date: true, createdAt: true, workReport: { select: { outcome: true, submittedAt: true } } },
+  });
+  return rows.flatMap((r) =>
+    r.dates.filter(
+      (d) =>
+        !shifts.some((s) => {
+          if (s.date.getTime() !== d.getTime()) return false;
+          if (s.workReport?.submittedAt) return s.workReport.outcome === "WORKED";
+          return r.acknowledgedAt !== null && s.createdAt > r.acknowledgedAt;
+        }),
+    ),
+  );
+}
+
+// 有給の希望がある日に、会社が確かめたうえでシフトを入れた時：その日の有給は見送りにする
+// （スタッフには「有給休暇は見送られました」と出る）。ほかの日はそのまま
+export async function dismissPaidLeaveOnShiftDates(companyId: string, staffUserId: string, dates: Date[]) {
+  for (const date of dates) {
+    await prisma.$transaction(async (tx) => {
+      const requests = await tx.shiftRequest.findMany({
+        where: { companyId, staffUserId, desire: "OFF", usePaidLeave: true, status: "PENDING", dates: { has: date } },
+      });
+      for (const r of requests) {
+        const rest = r.dates.filter((d) => d.getTime() !== date.getTime());
+        if (rest.length === 0) {
+          await tx.shiftRequest.update({ where: { id: r.id }, data: { status: "DISMISSED" } });
+          continue;
+        }
+        await tx.shiftRequest.update({ where: { id: r.id }, data: { dates: rest } });
+        await tx.shiftRequest.create({
+          data: { staffUserId, companyId, teamId: r.teamId, desire: "OFF", usePaidLeave: true, dates: [date], note: r.note, status: "DISMISSED" },
+        });
+      }
+    });
+  }
 }
 
 // 有給で休む申請に、いま使える日数（0なら「有給を使う」は出さない）
@@ -69,10 +113,9 @@ export async function confirmedPaidLeaveDatesForMonth(companyId: string, staffUs
   const { start, end } = await payrollPeriod(companyId, targetMonth);
   const rows = await prisma.shiftRequest.findMany({
     where: { companyId, staffUserId, desire: "OFF", usePaidLeave: true, status: "PENDING", acknowledgedAt: { not: null } },
-    select: { dates: true },
+    select: { dates: true, acknowledgedAt: true },
   });
-  return rows
-    .flatMap((r) => r.dates)
+  return (await withoutWorkedDates(companyId, staffUserId, rows))
     .filter((d) => d >= start && d < end)
     .map((d) => d.toISOString().slice(0, 10))
     .sort();

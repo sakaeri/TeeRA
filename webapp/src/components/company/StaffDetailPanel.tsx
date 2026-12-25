@@ -52,6 +52,7 @@ import {
   endStaffContractAction,
   listPlacementTaskNamesByWorkplaceAction,
 } from "@/app/company/contracts/actions";
+import { isWholeDays } from "@/lib/paidLeaveDays";
 import { todayJstParts, todayJst } from "@/lib/date";
 import { lastUsableDay, twoYearsAfter } from "@/lib/paidLeaveLots";
 import { ALLOWED_REQUEST_DESIRE_OPTIONS, normalizeAllowedRequestDesire } from "@/lib/requestDesire";
@@ -583,9 +584,15 @@ export function StaffDetailPanel({
     });
   }
 
+  // 訂正の日数：1日単位で、減らす時は残日数まで
+  function adjustDaysValid(balance: number) {
+    const days = Number(adjustDeltaInput);
+    return isWholeDays(days) && (adjustDirection === "plus" || days <= balance);
+  }
+
   function submitGrant(membershipId: string) {
     const days = Number(grantDaysInput);
-    if (!days || days <= 0) return;
+    if (!days || !isWholeDays(days)) return;
     startTransition(async () => {
       await grantStaffPaidLeaveAction(membershipId, days, grantNextDateInput || null);
       setGrantDaysInput("");
@@ -1587,6 +1594,7 @@ export function StaffDetailPanel({
               <label className="flex flex-col gap-1 text-xs">
                 付与日数
                 <ClearableInput type="number" value={grantDaysInput} onChange={setGrantDaysInput} placeholder="日数を入力" testId="grant-days" />
+                {grantDaysInput && !isWholeDays(Number(grantDaysInput)) ? <span className="text-[11px] text-red-600">1日単位で入れてください</span> : null}
               </label>
               <label className="flex flex-col gap-1 text-xs">
                 {data.paidLeave.nextGrantDate || data.paidLeave.suggestion ? "その次の付与予定日（自動で提案・変更可）" : "次回付与予定日（変更可）"}
@@ -1595,7 +1603,7 @@ export function StaffDetailPanel({
             </div>
             <button
               type="button"
-              disabled={pending || !grantDaysInput}
+              disabled={pending || !(Number(grantDaysInput) > 0 && isWholeDays(Number(grantDaysInput)))}
               onClick={() => submitGrant(data.membershipId)}
               className="mt-3 w-full rounded-lg bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground disabled:opacity-60"
             >
@@ -1646,8 +1654,9 @@ export function StaffDetailPanel({
                 日数
                 <input
                   type="number"
-                  inputMode="decimal"
+                  inputMode="numeric"
                   min={0}
+                  step={1}
                   value={adjustDeltaInput}
                   onChange={(e) => setAdjustDeltaInput(e.target.value.replace("-", ""))}
                   placeholder="例: 1"
@@ -1657,6 +1666,11 @@ export function StaffDetailPanel({
               {Number(adjustDeltaInput) > 0 ? (
                 <p className="text-xs text-muted" data-testid="adjust-preview">
                   残 {data.paidLeave.balance}日 → {data.paidLeave.balance + (adjustDirection === "minus" ? -1 : 1) * Math.abs(Number(adjustDeltaInput))}日
+                </p>
+              ) : null}
+              {adjustDeltaInput && !adjustDaysValid(data.paidLeave.balance) ? (
+                <p className="text-xs text-red-600" data-testid="adjust-error">
+                  {isWholeDays(Number(adjustDeltaInput)) ? "残日数より多くは減らせません" : "1日単位で入れてください"}
                 </p>
               ) : null}
               {adjustDirection === "plus" ? (
@@ -1685,7 +1699,7 @@ export function StaffDetailPanel({
             </div>
             <button
               type="button"
-              disabled={pending || !(Math.abs(Number(adjustDeltaInput)) > 0) || (adjustDirection === "plus" && adjustLastDay !== "" && adjustLastDay < todayJst())}
+              disabled={pending || !(Number(adjustDeltaInput) > 0) || !adjustDaysValid(data.paidLeave.balance) || (adjustDirection === "plus" && adjustLastDay !== "" && adjustLastDay < todayJst())}
               onClick={() => submitAdjust(data.membershipId)}
               className="mt-3 w-full rounded-lg bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground disabled:opacity-60"
             >

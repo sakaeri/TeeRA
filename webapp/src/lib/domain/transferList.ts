@@ -60,7 +60,7 @@ export async function buildTransferList(params: {
   const [slips, invoices, memberships] = await Promise.all([
     prisma.salarySlip.findMany({
       where: { companyId, staffUserId: { in: ids }, targetMonth: { lte: targetMonth } },
-      select: { id: true, staffUserId: true, targetMonth: true, status: true, staff: { select: { name: true } }, issues: { select: { snapshot: true, issuedAt: true } } },
+      select: { id: true, staffUserId: true, targetMonth: true, sequence: true, status: true, staff: { select: { name: true } }, issues: { select: { snapshot: true, issuedAt: true } } },
     }),
     prisma.staffInvoice.findMany({
       where: { companyId, staffUserId: { in: ids }, targetMonth: { lte: targetMonth }, status: { in: ["APPROVED", "SUBMITTED", "RETURNED"] } },
@@ -92,7 +92,7 @@ export async function buildTransferList(params: {
   for (const s of slips) {
     if (s.status !== "ISSUED" || s.issues.length === 0) continue;
     const latest = s.issues.reduce((a, b) => (b.issuedAt > a.issuedAt ? b : a));
-    records.push({ staffUserId: s.staffUserId, targetMonth: s.targetMonth, order: 0, bank: bankOfSnapshot(latest.snapshot) });
+    records.push({ staffUserId: s.staffUserId, targetMonth: s.targetMonth, order: s.sequence, bank: bankOfSnapshot(latest.snapshot) });
   }
   for (const inv of invoices) {
     if (inv.status !== "APPROVED") continue;
@@ -119,6 +119,8 @@ export async function buildTransferList(params: {
   const pending = new Set<string>();
   for (const s of slips) {
     if (s.targetMonth !== targetMonth) continue;
+    // スタッフが請求書として発行した支払明細は、下の請求書の行に出る
+    if (s.status === "INVOICED") continue;
     if (s.status !== "ISSUED" || s.issues.length === 0) {
       pending.add(s.staff.name);
       continue;
@@ -128,11 +130,11 @@ export async function buildTransferList(params: {
     rows.push({
       staffUserId: s.staffUserId,
       // 名前は発行した時ではなく今の名前（画面の一覧と見比べやすいように）
-      name: s.staff.name,
+      name: `${s.staff.name}${s.sequence > 1 ? `（${s.sequence}枚目）` : ""}`,
       kind: "SALARY",
       amount: snap.net ?? 0,
       paymentDay: snap.paymentDay ?? null,
-      bankNote: noteFor(s.staffUserId, 0, bankOfSnapshot(latest.snapshot)),
+      bankNote: noteFor(s.staffUserId, s.sequence, bankOfSnapshot(latest.snapshot)),
     });
   }
   for (const inv of invoices) {

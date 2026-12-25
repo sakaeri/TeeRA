@@ -4,6 +4,7 @@ import { clientTaskRounding } from "@/lib/domain/invoicing";
 import { overtimeHourlyRate, overtimeHours, overtimeRuleFrom } from "@/lib/overtime";
 import { closingPeriod } from "@/lib/closingPeriod";
 import { applyLineOrder } from "@/lib/invoiceLineGrouping";
+import { isWholeDays } from "@/lib/paidLeaveDays";
 import { prisma } from "@/lib/prisma";
 import { postLedgerEntry } from "@/lib/domain/wallet";
 import { resolveRateVersion, resolveContractWageVersion, pickStaffTaskRate, isRateEndedAt, firstPricedEffectiveFrom } from "@/lib/domain/contracts";
@@ -1322,6 +1323,8 @@ export async function updatePaidLeave(
   changes: { paidLeaveDaysUsed?: number; paidLeaveDailyRate?: number },
   createdByUserId: string,
 ) {
+  if (changes.paidLeaveDaysUsed !== undefined && !isWholeDays(changes.paidLeaveDaysUsed)) throw new Error("invalid_days");
+  if (changes.paidLeaveDailyRate !== undefined && !(Number.isInteger(changes.paidLeaveDailyRate) && changes.paidLeaveDailyRate >= 0)) throw new Error("invalid_rate");
   return prisma.$transaction(async (tx) => {
     const slip = await tx.salarySlip.findUniqueOrThrow({ where: { id: salarySlipId } });
     if (changes.paidLeaveDaysUsed !== undefined && changes.paidLeaveDaysUsed !== slip.paidLeaveDaysUsed) {

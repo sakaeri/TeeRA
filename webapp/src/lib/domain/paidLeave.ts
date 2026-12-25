@@ -1,4 +1,5 @@
 import "server-only";
+import { isWholeDays } from "@/lib/paidLeaveDays";
 import { prisma } from "@/lib/prisma";
 import type { Prisma } from "@/generated/prisma/client";
 import { todayJst } from "@/lib/date";
@@ -230,7 +231,7 @@ export async function grantPaidLeave(params: {
   createdByUserId: string;
   note?: string;
 }) {
-  if (params.days <= 0) throw new Error("invalid_days");
+  if (params.days === 0 || !isWholeDays(params.days)) throw new Error("invalid_days");
   return prisma.$transaction(async (tx) => {
     await lockMembership(tx, params.membershipId);
     const membership = await tx.companyMembership.findUniqueOrThrow({ where: { id: params.membershipId } });
@@ -292,11 +293,14 @@ export async function adjustPaidLeaveBalance(params: {
   expiresOn?: Date | null;
 }) {
   if (params.delta === 0) return null;
+  if (!isWholeDays(Math.abs(params.delta))) throw new Error("invalid_days");
   if (params.expiresOn && params.expiresOn <= todayDate()) throw new Error("invalid_expiry");
   return prisma.$transaction(async (tx) => {
     await lockMembership(tx, params.membershipId);
     const membership = await tx.companyMembership.findUniqueOrThrow({ where: { id: params.membershipId } });
     const balanceAfter = membership.paidLeaveBalance + params.delta;
+    // 減らす訂正で残日数をマイナスにはしない
+    if (params.delta < 0 && balanceAfter < 0) throw new Error("below_zero");
     await tx.companyMembership.update({
       where: { id: params.membershipId },
       data: { paidLeaveBalance: balanceAfter },

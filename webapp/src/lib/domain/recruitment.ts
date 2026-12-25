@@ -281,6 +281,28 @@ export async function deleteRecruitment(params: { recruitmentId: string; updated
       throw new Error("recruitment_in_past");
     }
 
+    // 出勤の報告が出ている勤務があれば消さない（給料には残るのに、依頼主への請求から外れてしまう。解除と同じ）
+    const entered = await tx.recruitmentEntry.findMany({
+      where: { publicRecruitmentId: recruitment.id, status: { not: "REJECTED" }, resultingShiftId: { not: null } },
+      select: { resultingShiftId: true },
+    });
+    const enteredShiftIds = entered.map((e) => e.resultingShiftId!);
+    const worked = await tx.workReport.findFirst({
+      where: { shiftId: { in: enteredShiftIds }, shift: { status: "CONFIRMED" }, outcome: "WORKED", submittedAt: { not: null } },
+      select: { id: true },
+    });
+    if (worked) throw new Error("report_submitted");
+    // 自社のスタッフのシフト（なくなったことを本人に知らせる）
+    const releasedOwnShifts = await tx.shift.findMany({
+      where: { id: { in: enteredShiftIds }, status: "CONFIRMED", companyId: recruitment.companyId },
+      select: {
+        staffUserId: true,
+        companyId: true,
+        date: true,
+        companyRelationship: { select: { proxyName: true, clientCompany: { select: { name: true } } } },
+      },
+    });
+
     const impacts = await listRecruitmentCancelImpacts(tx, recruitment.id);
     for (const impact of impacts) {
       await tx.shiftCancellation.create({
@@ -319,7 +341,7 @@ export async function deleteRecruitment(params: { recruitmentId: string; updated
         where: { id: recruitment.id },
         data: { status: "DELETED" },
       });
-      return { recruitment, cancelledAgencyShifts: impacts };
+      return { recruitment, cancelledAgencyShifts: impacts, releasedOwnShifts };
     }
 
     if (recruitment.lockedTee > 0) {
@@ -336,7 +358,7 @@ export async function deleteRecruitment(params: { recruitmentId: string; updated
       where: { id: recruitment.id },
       data: { status: "DELETED", lockedTee: 0 },
     });
-    return { recruitment, cancelledAgencyShifts: impacts };
+    return { recruitment, cancelledAgencyShifts: impacts, releasedOwnShifts };
   });
 }
 
@@ -814,12 +836,16 @@ export async function applyToRecruitment(params: { recruitmentId: string; staffU
     }
     // 一覧では重なる募集を隠しているが、開いたままの古い画面から応募すると同じ時間に2つ入ってしまうので、ここでも確かめる
     await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${params.staffUserId} || ':' || ${recruitment.date.toISOString()}))`;
-    const sameDay = await tx.shift.findMany({
-      where: { staffUserId: params.staffUserId, date: recruitment.date, status: "CONFIRMED" },
-      select: { startTime: true, endTime: true, isAllDay: true, isUndecided: true },
+    const overlapping = await findConflictingShifts(tx, {
+      staffUserId: params.staffUserId,
+      date: recruitment.date,
+      startTime: recruitment.startTime,
+      endTime: recruitment.endTime,
+      isAllDay: false,
+      isUndecided: recruitment.isUndecided,
+      bufferMinutes: 0,
     });
-    const wanted = { startTime: recruitment.startTime, endTime: recruitment.endTime, isAllDay: false, isUndecided: recruitment.isUndecided };
-    if (sameDay.some((s) => timeRangesOverlap(wanted, s))) throw new Error("shift_conflict");
+    if (overlapping.length > 0) throw new Error("shift_conflict");
 
     // 応募では新たに配属記録を作らないので、この時点で判定してよい。
     const alreadyKnown = await isStaffAlreadyKnownToCompany(recruitment.companyId, params.staffUserId);

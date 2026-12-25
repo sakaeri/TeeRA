@@ -7,6 +7,7 @@ import { requireCompanyAdminOrEditor, type ActiveMembership } from "@/lib/auth/s
 import { canManageShifts, isCompanyScopeAdmin } from "@/lib/auth/permissions";
 import { prisma } from "@/lib/prisma";
 import { assertClientOfCompany, assertTeamsOwnedByCompany, assertUserInCompany } from "@/lib/domain/ownership";
+import { dismissPaidLeaveOnShiftDates } from "@/lib/domain/paidLeaveRequests";
 import {
   createAssignedShift,
   findConflictingShifts,
@@ -121,7 +122,7 @@ export async function createAssignedShiftAction(input: {
         isAllDay: input.isAllDay,
         isUndecided: input.isUndecided,
       });
-      if (conflicts.length > 0) conflictsByDate.push({ date, conflicts: conflicts.map((c) => toConflictView(c, replaceScope)) });
+      if (conflicts.length > 0) conflictsByDate.push({ date, conflicts: conflicts.map((c) => toConflictView(c, replaceScope, new Date(`${date}T00:00:00.000Z`))) });
     }
   }
   if (offRequestDates.length > 0) return { status: "off_request" as const, offRequestDates };
@@ -149,7 +150,7 @@ export async function createAssignedShiftAction(input: {
     if (result.status === "off_request") {
       offRequestDates.push(date);
     } else if (result.status === "conflict") {
-      conflictsByDate.push({ date, conflicts: result.conflicts.map((c) => toConflictView(c, replaceScope)) });
+      conflictsByDate.push({ date, conflicts: result.conflicts.map((c) => toConflictView(c, replaceScope, new Date(`${date}T00:00:00.000Z`))) });
     } else {
       createdShiftIds.push(result.shift.id);
     }
@@ -173,6 +174,8 @@ export async function createAssignedShiftAction(input: {
     }
     return { status: "conflict" as const, conflictsByDate };
   }
+
+  await dismissPaidLeaveOnShiftDates(shiftCompanyId, input.staffUserId, input.dates.map((d) => new Date(`${d}T00:00:00.000Z`)));
 
   if (shiftCompanyId === membership.companyId && Array.isArray(input.allowances) && input.allowances.length > 0) {
     for (const id of createdShiftIds) {
@@ -335,6 +338,7 @@ export async function closeRecruitmentsAction(recruitmentIds: string[]) {
 // かを見せるための確認用。取り消せない分・キャンセル料がかかる分を返す。
 const DELETE_RECRUITMENT_ERROR_LABEL: Record<string, string> = {
   recruitment_in_past: "日付が過ぎた募集は削除できません。",
+  report_submitted: "出勤の報告が出ているので削除できません。残りの枠をやめる時は「締め切る」を使ってください。",
   forbidden: "権限がありません。",
 };
 
@@ -346,6 +350,14 @@ export async function deleteRecruitmentAction(recruitmentId: string) {
 
   try {
     const result = await deleteRecruitment({ recruitmentId, updatedByUserId: userId });
+    for (const s of result.releasedOwnShifts) {
+      await notifyStaffShiftReleased({
+        staffUserId: s.staffUserId,
+        companyId: s.companyId,
+        date: s.date,
+        workplaceName: s.companyRelationship?.clientCompany?.name ?? s.companyRelationship?.proxyName ?? null,
+      }).catch((err) => console.error("[notify] shift released failed", err));
+    }
     if (result.cancelledAgencyShifts.length > 0) {
       const company = await prisma.company.findUniqueOrThrow({ where: { id: membership.companyId } });
       await notifyAgencyOfClientCancellation({ clientName: company.name, impacts: result.cancelledAgencyShifts }).catch(
@@ -396,6 +408,7 @@ export async function assignStaffToRecruitmentAction(input: {
       confirmedDespiteOffRequest: input.confirmedDespiteOffRequest,
     });
     if (result.status === "created") {
+      await dismissPaidLeaveOnShiftDates(membership.companyId, input.staffUserId, [recruitment.date]);
       revalidatePath("/company/calendar");
       revalidatePath("/company");
       return { status: "created" as const };
@@ -404,7 +417,7 @@ export async function assignStaffToRecruitmentAction(input: {
     if (result.status === "conflict") {
       return {
         status: "conflict" as const,
-        conflicts: result.conflicts.map((c) => toConflictView(c, { companyId: membership.companyId })),
+        conflicts: result.conflicts.map((c) => toConflictView(c, { companyId: membership.companyId }, recruitment.date)),
       };
     }
     return { status: "off_request" as const };
@@ -662,11 +675,12 @@ async function applyShiftTimeChange(membership: Awaited<ReturnType<typeof requir
   }
 
   if (result.status === "conflict") {
+    const conflictDate = shift.date.getTime();
     return {
       status: "conflict" as const,
       conflicts: result.conflicts.map((c) => ({
         id: c.id,
-        label: c.isAllDay ? "終日" : c.isUndecided ? "時間未定" : timeRangeLabel(c.startTime, c.endTime),
+        label: `${c.date.getTime() === conflictDate ? "" : `${c.date.getUTCMonth() + 1}/${c.date.getUTCDate()} `}${c.isAllDay ? "終日" : c.isUndecided ? "時間未定" : timeRangeLabel(c.startTime, c.endTime)}`,
       })),
     };
   }
@@ -806,15 +820,55 @@ async function canHandleStaffRequests(membership: ActiveMembership, staffUserId:
 }
 
 // 休み希望を「休みで確定」（ダッシュボードの未確定シフトから消す。休み希望自体は有効なまま、
-// カレンダーやシフト作成の日付選択には引き続き出る）
-export async function acknowledgeOffRequestAction(requestId: string) {
-  const { membership } = await requireCompanyAdminOrEditor();
+// カレンダーやシフト作成の日付選択には引き続き出る）。その日にシフトが入っていれば何もせずに日付を返し、
+// 「シフトを外して確定」（releaseShifts）で解除してから確定する
+export async function acknowledgeOffRequestAction(
+  requestId: string,
+  options: { releaseShifts?: boolean } = {},
+): Promise<{ status: "ok" } | { status: "has_shift"; dates: string[] } | { status: "error"; reason: string }> {
+  const { userId, membership } = await requireCompanyAdminOrEditor();
   const request = await prisma.shiftRequest.findUnique({ where: { id: requestId } });
   if (!request || request.companyId !== membership.companyId || request.desire !== "OFF") throw new Error("forbidden");
   if (!(await canHandleStaffRequests(membership, request.staffUserId))) throw new Error("forbidden");
-  await prisma.shiftRequest.update({ where: { id: requestId }, data: { acknowledgedAt: new Date() } });
+  // 別の画面でもう見送った・確定したものは変えない
+  if (request.status !== "PENDING" || request.acknowledgedAt) return { status: "ok" };
+
+  const shifts = await prisma.shift.findMany({
+    where: {
+      companyId: membership.companyId,
+      staffUserId: request.staffUserId,
+      status: { in: ["CONFIRMED", "ON_HOLD"] },
+      date: { in: request.dates, gte: new Date(`${todayJst()}T00:00:00.000Z`) },
+      // 出勤の報告が出ている日は、そのまま出勤として扱う
+      NOT: { workReport: { is: { outcome: "WORKED", submittedAt: { not: null } } } },
+    },
+    include: { companyRelationship: { include: { clientCompany: true } } },
+    orderBy: { date: "asc" },
+  });
+  if (shifts.length > 0) {
+    if (!options.releaseShifts) return { status: "has_shift", dates: [...new Set(shifts.map((s) => s.date.toISOString().slice(0, 10)))] };
+    if (shifts.some((s) => !canManageShifts(membership, s.teamId))) {
+      return { status: "error", reason: "ほかのチームのシフトが入っているため、外せません。" };
+    }
+    for (const s of shifts) {
+      try {
+        await cancelShift({ shiftId: s.id, actorCompanyId: membership.companyId, actorUserId: userId });
+      } catch (error) {
+        if (error instanceof Error) return { status: "error", reason: CANCEL_SHIFT_ERROR_LABEL[error.message] ?? "シフトを外せませんでした。" };
+        throw error;
+      }
+      await notifyStaffShiftReleased({
+        staffUserId: s.staffUserId,
+        companyId: s.companyId,
+        date: s.date,
+        workplaceName: s.companyRelationship?.clientCompany?.name ?? s.companyRelationship?.proxyName ?? null,
+      }).catch((err) => console.error("[notify] shift released failed", err));
+    }
+  }
+  await prisma.shiftRequest.updateMany({ where: { id: requestId, status: "PENDING" }, data: { acknowledgedAt: new Date() } });
   // ここでは画面を読み直さない（未確定シフトの一覧を開いたまま続けて確認できるように）。
   // 件数は一覧を閉じた時に読み直す（DashboardViewのclosePopup）
+  return { status: "ok" };
 }
 
 // 休み希望を「見送る」（休みにできない時）。未確定シフトから消え、スタッフ側には「休みは見送られました」と出る
@@ -823,7 +877,8 @@ export async function dismissOffRequestAction(requestId: string) {
   const request = await prisma.shiftRequest.findUnique({ where: { id: requestId } });
   if (!request || request.companyId !== membership.companyId || request.desire !== "OFF") throw new Error("forbidden");
   if (!(await canHandleStaffRequests(membership, request.staffUserId))) throw new Error("forbidden");
-  await prisma.shiftRequest.update({ where: { id: requestId }, data: { status: "DISMISSED" } });
+  // 別の画面でもう確定したものは、古い画面から見送りにしない
+  await prisma.shiftRequest.updateMany({ where: { id: requestId, status: "PENDING", acknowledgedAt: null }, data: { status: "DISMISSED" } });
 }
 
 export async function dismissShiftRequestAction(requestId: string, date: string) {
