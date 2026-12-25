@@ -141,6 +141,7 @@ export function SalarySlipEditor({
   const [showAddLineModal, setShowAddLineModal] = useState(false);
   const [showIssueConfirm, setShowIssueConfirm] = useState(false);
   const [teeShortage, setTeeShortage] = useState(false);
+  const [paidElsewhere, setPaidElsewhere] = useState(false);
 
   const isEditable = slip.status === "DRAFT";
   const staffRequest = slip.staffRequest ?? null;
@@ -178,7 +179,8 @@ export function SalarySlipEditor({
   function issue() {
     startTransition(async () => {
       const result = await issueSalarySlipAction(slip.id);
-      setTeeShortage(!result.ok);
+      setTeeShortage(!result.ok && result.reason === "insufficient_tee");
+      setPaidElsewhere(!result.ok && result.reason === "paid_elsewhere");
       setShowIssueConfirm(false);
     });
   }
@@ -592,6 +594,11 @@ export function SalarySlipEditor({
         ) : null}
         {teeShortage ? (
           <TeeShortageNotice>発行には1Teeが必要です。給料明細は下書きのまま残っているので、チャージしてからもう一度発行してください。</TeeShortageNotice>
+        ) : null}
+        {paidElsewhere ? (
+          <p className="mt-3 rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-900" data-testid="paid-elsewhere">
+            ほかの明細や請求書に入っている勤務があったので、外しました。確かめて、もう一度発行してください。
+          </p>
         ) : null}
         {showIssueConfirm ? (
           <div className="mt-4 rounded-lg border border-accent bg-accent/10 p-4 text-sm">

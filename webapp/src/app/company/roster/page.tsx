@@ -4,7 +4,7 @@ import { isCompanyScopeAdmin, isLeaderOnly, myManagedOrLedTeamIds } from "@/lib/
 import { listStaffWithSummary } from "@/lib/domain/roster";
 import { listClients, listAgencies, countMonthlyShiftsByRelationship } from "@/lib/domain/relationships";
 import { listTeams } from "@/lib/domain/teams";
-import { listTemplates, sortTemplatesByUsage, listUploadOnlyTemplates, listKnownTaskNames } from "@/lib/domain/contracts";
+import { listTemplates, sortTemplatesByUsage, listUploadOnlyTemplates, listKnownTaskNames, contractedStaffNames } from "@/lib/domain/contracts";
 import { RosterView } from "@/components/company/RosterView";
 import { prisma } from "@/lib/prisma";
 
@@ -51,6 +51,7 @@ export default async function RosterPage({ searchParams }: PageProps<"/company/r
   ]);
 
   sortTemplatesByUsage(templates);
+  const visibleStaffIds = restrictToTeamIds ? new Set(staff.map((s) => s.userId)) : null;
 
   const monthlyShiftCounts = await countMonthlyShiftsByRelationship(
     membership.companyId,
@@ -144,7 +145,7 @@ export default async function RosterPage({ searchParams }: PageProps<"/company/r
             contractEndDate: t.contractEndDate ? t.contractEndDate.toISOString().slice(0, 10) : null,
             extraItems: (t.extraItems as { label: string; value: string }[] | null) ?? [],
             status: t.status,
-            contractedStaffNames: t.staffContracts.filter((sc) => sc.status !== "ENDED").map((sc) => sc.staff.name),
+            contractedStaffNames: contractedStaffNames(t, visibleStaffIds),
           }))}
         uploadOnlyTemplates={uploadOnlyTemplates.map((t) => ({
           id: t.id,

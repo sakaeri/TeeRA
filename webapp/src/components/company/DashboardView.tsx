@@ -619,6 +619,7 @@ export function DashboardView({
         promoOrders={promoOrders}
         onEditPromoItem={setEditingPromoItem}
         onAddPromoItem={() => setShowPromoModal(true)}
+        canManagePromo={canCreateTemplate}
         announcementsPanel={announcementsPanel}
         managerNotesPanel={managerNotesPanel}
       />
@@ -1756,10 +1757,12 @@ function TodoSection({
   promoOrders,
   onEditPromoItem,
   onAddPromoItem,
+  canManagePromo,
   announcementsPanel,
   managerNotesPanel,
 }: {
   onAddPromoItem: () => void;
+  canManagePromo: boolean;
   announcementsPanel?: ReactNode;
   managerNotesPanel?: ReactNode;
   tab: DashboardTab;
@@ -1977,8 +1980,8 @@ function TodoSection({
 
       {tab === "managerNotes" && managerNotesPanel ? managerNotesPanel : null}
 
-      {/* 販促品：「商品」と「注文履歴」を切り替える */}
-      {tab === "promoList" || tab === "promoOrders" ? (
+      {/* 販促品：「商品」と「注文履歴」を切り替える（注文は、発送できる本部の人だけ） */}
+      {canManagePromo && (tab === "promoList" || tab === "promoOrders") ? (
         <div className="mb-3 inline-flex rounded-lg border border-border p-0.5 text-xs" role="tablist" data-testid="promo-switch">
           {(
             [
