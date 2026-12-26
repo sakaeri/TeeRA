@@ -879,13 +879,15 @@ export async function regenerateShiftLines(params: { companyId: string; staffUse
   const invoiced = await staffInvoicedLineShiftIds(params.companyId, params.staffUserId);
   // 週払い：同じ月のほかの明細に入れた勤務は入れない。この明細の「◯日まで」より後の勤務は次の明細へ
   const otherSlips = await otherSlipsShiftIds(slip);
+  // ほかの月の、発行済みの明細に入れた勤務（前の月の分を入れた等）も入れない
+  const slipped = await slippedShiftIds(params.companyId, params.staffUserId, slip.id);
   const range = await salarySlipRange(slip);
   const { lines, unresolved, hasContract, deductionUses } = await computeApprovedWorkLines({
     companyId: params.companyId,
     staffUserId: params.staffUserId,
     targetMonth: params.targetMonth,
-    excludedShiftIds: new Set([...manuallyExcludedShiftIds, ...invoiced.work, ...otherSlips]),
-    excludedCancelPayShiftIds: new Set([...invoiced.cancelPay, ...otherSlips]),
+    excludedShiftIds: new Set([...manuallyExcludedShiftIds, ...invoiced.work, ...otherSlips, ...slipped.work]),
+    excludedCancelPayShiftIds: new Set([...invoiced.cancelPay, ...otherSlips, ...slipped.cancelPay]),
     includeCancelPay: true,
     range: { start: range.period.start, end: range.end },
     extraShiftIds: stringList(slip.includedShiftIds),
@@ -1049,8 +1051,8 @@ export async function setFollowsBaseWage(params: {
 // 業務委託のスタッフが請求書に入れた勤務（提出済み・承認済み。差し戻されたら外れる）。
 // 請求書どうしの二重請求と、支払明細との二重払いを防ぐのに使う
 // 勤務の行とキャンセル補償の行は別に数える（勤務を請求したあとでキャンセル補償を決めた時も、次の請求書・明細に出るように）
-export async function staffInvoicedLineShiftIds(companyId: string, staffUserId: string, excludeInvoiceId: string | null = null) {
-  const rows = await prisma.staffInvoice.findMany({
+export async function staffInvoicedLineShiftIds(companyId: string, staffUserId: string, excludeInvoiceId: string | null = null, db: Prisma.TransactionClient = prisma) {
+  const rows = await db.staffInvoice.findMany({
     where: {
       companyId,
       staffUserId,
@@ -1069,6 +1071,58 @@ export async function staffInvoicedLineShiftIds(companyId: string, staffUserId: 
     }
   }
   return { work, cancelPay };
+}
+
+// 発行した・確認を依頼した支払明細（修正中のものも）に入っている勤務。exceptSlipIdは、その明細だけ除く
+export async function slippedShiftIds(companyId: string, staffUserId: string, exceptSlipId: string | null = null, db: Prisma.TransactionClient = prisma) {
+  const lines = await db.salarySlipLine.findMany({
+    where: {
+      shiftId: { not: null },
+      salarySlip: {
+        companyId,
+        staffUserId,
+        ...(exceptSlipId ? { id: { not: exceptSlipId } } : {}),
+        OR: [{ status: { not: "DRAFT" } }, { issues: { some: {} } }, { staffInvoice: { isNot: null } }],
+      },
+    },
+    select: { shiftId: true, kind: true },
+  });
+  const work = new Set<string>();
+  const cancelPay = new Set<string>();
+  for (const l of lines) (l.kind === "CANCEL_PAY" ? cancelPay : work).add(l.shiftId!);
+  return { work, cancelPay };
+}
+
+// 同じ人への支払いの書類を1つずつ確定する（2つの画面からほぼ同時に出した時も、同じ勤務が両方に入らないように）
+export async function lockPayDocuments(tx: Prisma.TransactionClient, companyId: string, staffUserId: string) {
+  await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${"pay:" + companyId + ":" + staffUserId}))`;
+}
+
+type PaySlipRef = { id: string; companyId: string; staffUserId: string };
+type PayLine = { shiftId?: string | null; kind?: string | null };
+
+async function linesPaidElsewhere<T extends PayLine>(db: Prisma.TransactionClient, slip: PaySlipRef, lines: T[]): Promise<T[]> {
+  const own = await db.staffInvoice.findUnique({ where: { sourceSalarySlipId: slip.id }, select: { id: true } });
+  const invoiced = await staffInvoicedLineShiftIds(slip.companyId, slip.staffUserId, own?.id ?? null, db);
+  const slipped = await slippedShiftIds(slip.companyId, slip.staffUserId, slip.id, db);
+  return lines.filter((l) => {
+    if (!l.shiftId) return false;
+    return l.kind === "CANCEL_PAY" ? invoiced.cancelPay.has(l.shiftId) || slipped.cancelPay.has(l.shiftId) : invoiced.work.has(l.shiftId) || slipped.work.has(l.shiftId);
+  });
+}
+
+// 支払明細を確定する時：ほかの支払明細・請求書で払う勤務が入っていないか確かめる（二重払いを防ぐ）
+export async function assertNotPaidElsewhere(tx: Prisma.TransactionClient, slip: PaySlipRef, lines: PayLine[]) {
+  await lockPayDocuments(tx, slip.companyId, slip.staffUserId);
+  if ((await linesPaidElsewhere(tx, slip, lines)).length > 0) throw new Error("paid_elsewhere");
+}
+
+// ほかの支払明細・請求書で払う勤務の行を、この下書きから外す
+export async function dropLinesPaidElsewhere(salarySlipId: string) {
+  const slip = await prisma.salarySlip.findUniqueOrThrow({ where: { id: salarySlipId }, include: { lines: true } });
+  if (slip.status !== "DRAFT") return;
+  const paid = await linesPaidElsewhere(prisma, slip, slip.lines);
+  await prisma.salarySlipLine.deleteMany({ where: { id: { in: paid.map((l) => l.id) } } });
 }
 
 // 給与計算画面の「単価未設定」警告から、対象のシフトをまとめて選んで
@@ -1460,6 +1514,7 @@ export async function issueSalarySlip(params: { salarySlipId: string; issuedByUs
     // 別の画面などからほぼ同時に2回発行しても、課金と発行は1回だけ
     const claimed = await tx.salarySlip.updateMany({ where: { id: slip.id, status: "DRAFT" }, data: { status: "ISSUED" } });
     if (claimed.count === 0) throw new Error("already_issued");
+    await assertNotPaidElsewhere(tx, slip, slip.lines);
     let countsAgainstQuota = false;
     let chargedTee = false;
 
@@ -1732,6 +1787,8 @@ export async function cancelSalarySlipRevision(salarySlipId: string, userId: str
     paidLeaveDailyRate?: number;
   };
   await prisma.$transaction(async (tx) => {
+    // 修正中に、ほかの支払明細・請求書へ入れた勤務があれば戻さない（二重払いになる）
+    await assertNotPaidElsewhere(tx, slip, snap.lines ?? []);
     await returnPaidLeaveDays(tx, slip, {
       daysAfter: snap.paidLeaveDaysUsed ?? slip.paidLeaveDaysUsed,
       userId,

@@ -1244,7 +1244,7 @@ export function isLegacyRejectMessage(messageId: string, approvalStatus: string 
   return messageId.startsWith("wrm_rej_") && approvalStatus !== "REJECTED";
 }
 
-export async function getWorkReportDetail(shiftId: string) {
+export async function getWorkReportDetail(shiftId: string, viewerCompanyId: string) {
   const shift = await prisma.shift.findUniqueOrThrow({
     where: { id: shiftId },
     include: {
@@ -1371,7 +1371,8 @@ export async function getWorkReportDetail(shiftId: string) {
     timeCheck: r && submitted ? reportTimeCheck(r, shift) : { plannedLabel: null, warning: null },
     comment: r?.comment ?? null,
     // キャンセルの記録があるシフト：メモ（ここで書ける。キャンセル料・補償は請求書・給料明細を作る時に入れるか決める）
-    cancellation: shift.cancellation ? { note: shift.cancellation.note ?? "" } : null,
+    // 派遣会社が書いたメモなので、依頼主には渡さない
+    cancellation: shift.cancellation && shift.companyId === viewerCompanyId ? { note: shift.cancellation.note ?? "" } : null,
     timeline,
     messages,
     // 再提出されて承認待ちに戻った場合も、前回の差し戻し理由は参考に出す

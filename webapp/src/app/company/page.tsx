@@ -1,6 +1,6 @@
 import { redirect } from "next/navigation";
 import { requireCompanyAdminOrEditor } from "@/lib/auth/session";
-import { isCompanyScopeAdmin, isLeaderOnly, myManagedOrLedTeamIds } from "@/lib/auth/permissions";
+import { canManage, isCompanyScopeAdmin, isLeaderOnly, myManagedOrLedTeamIds } from "@/lib/auth/permissions";
 import {
   loadDashboardData,
   scopeDashboardDataToTeams,
@@ -13,7 +13,7 @@ import {
   listDashboardAudience,
 } from "@/lib/domain/dashboard";
 import { listPromoItems, listRedemptionsForCompany } from "@/lib/domain/promo";
-import { listTemplates, listUploadOnlyTemplates, sortTemplatesByUsage } from "@/lib/domain/contracts";
+import { listTemplates, listUploadOnlyTemplates, sortTemplatesByUsage, contractedStaffNames } from "@/lib/domain/contracts";
 import { listClients } from "@/lib/domain/relationships";
 import { prisma } from "@/lib/prisma";
 import { StartGuide, type StartGuideStep } from "@/components/company/StartGuide";
@@ -95,7 +95,8 @@ export default async function CompanyDashboardPage({ searchParams }: PageProps<"
     listManualTodos(membership.companyId, "RESOLVED"),
     listDashboardAudience(membership.companyId),
     listPromoItems(membership.companyId),
-    listRedemptionsForCompany(membership.companyId),
+    // 注文には送り先の住所・電話が入っているので、発送できる人（本部）にだけ出す
+    canManage(membership) ? listRedemptionsForCompany(membership.companyId) : [],
     listTemplates(membership.companyId),
     listUploadOnlyTemplates(membership.companyId),
     prisma.company.findUniqueOrThrow({ where: { id: membership.companyId } }),
@@ -149,6 +150,9 @@ export default async function CompanyDashboardPage({ searchParams }: PageProps<"
   // スタッフへのお知らせ：本部は全部、チームのマネージャーは自分のチーム宛ての分だけ
   const canPostToAll = isCompanyScopeAdmin(membership);
   const managedTeamIds = membership.teamMemberships.filter((tm) => tm.role === "TEAM_MANAGER").map((tm) => tm.teamId);
+  const visibleStaffIds = canPostToAll
+    ? null
+    : new Set((await prisma.teamMembership.findMany({ where: { teamId: { in: managedTeamIds } }, select: { userId: true } })).map((m) => m.userId));
   const [announcements, announcementTeams, announcementStaff] = await Promise.all([
     listCompanyAnnouncements(membership.companyId, canPostToAll ? null : managedTeamIds),
     prisma.team.findMany({
@@ -260,7 +264,7 @@ export default async function CompanyDashboardPage({ searchParams }: PageProps<"
             contractEndDate: t.contractEndDate ? t.contractEndDate.toISOString().slice(0, 10) : null,
             extraItems: (t.extraItems as { label: string; value: string }[] | null) ?? [],
             status: t.status,
-            contractedStaffNames: t.staffContracts.filter((sc) => sc.status !== "ENDED").map((sc) => sc.staff.name),
+            contractedStaffNames: contractedStaffNames(t, visibleStaffIds),
           }))}
         uploadOnlyTemplates={uploadOnlyTemplates.map((t) => ({
           id: t.id,

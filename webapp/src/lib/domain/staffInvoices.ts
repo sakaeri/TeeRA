@@ -1,6 +1,7 @@
 import "server-only";
 import { prisma } from "@/lib/prisma";
-import { computeApprovedWorkLines, getEmploymentType, payrollPeriod, salarySlipRange, staffInvoicedLineShiftIds, type ComputedWorkLine } from "@/lib/domain/payroll";
+import type { Prisma } from "@/generated/prisma/client";
+import { assertNotPaidElsewhere, computeApprovedWorkLines, getEmploymentType, payrollPeriod, lockPayDocuments, salarySlipRange, slippedShiftIds, staffInvoicedLineShiftIds, type ComputedWorkLine } from "@/lib/domain/payroll";
 import { hasRemainingPdfQuota } from "@/lib/domain/plans";
 import { postLedgerEntry } from "@/lib/domain/wallet";
 import { monthContaining } from "@/lib/closingPeriod";
@@ -112,8 +113,11 @@ async function countPendingReports(companyId: string, staffUserId: string, targe
 
 // 一度請求に使った勤務は、二度と請求書に入れない（週払いで何枚出しても、前の月の分を後から付けても二重にならない）。
 // 「使った」は、提出済み・承認済みの請求書に入っていること（差し戻されたら外れて、出し直しに使える）。
-async function usedShiftIds(companyId: string, staffUserId: string, excludeInvoiceId: string | null) {
-  return staffInvoicedLineShiftIds(companyId, staffUserId, excludeInvoiceId);
+// 会社が支払明細で払う（発行した・確認を依頼した）勤務も入れない（差し戻している間に、会社が明細で払った時など）
+async function usedShiftIds(companyId: string, staffUserId: string, excludeInvoiceId: string | null, db: Prisma.TransactionClient = prisma) {
+  const invoiced = await staffInvoicedLineShiftIds(companyId, staffUserId, excludeInvoiceId, db);
+  const slipped = await slippedShiftIds(companyId, staffUserId, null, db);
+  return { work: new Set([...invoiced.work, ...slipped.work]), cancelPay: new Set([...invoiced.cancelPay, ...slipped.cancelPay]) };
 }
 
 // 前の月以前の未請求の分は、どこまでさかのぼって入れるか
@@ -442,6 +446,13 @@ export async function saveStaffInvoice(params: {
       : null;
 
   const saved = await prisma.$transaction(async (tx) => {
+    if (params.submit) {
+      await lockPayDocuments(tx, companyId, staffUserId);
+      const used = await usedShiftIds(companyId, staffUserId, existing?.id ?? null, tx);
+      if (workLines.some((l) => (l.kind === "CANCEL_PAY" ? used.cancelPay : used.work).has(l.shiftId))) {
+        throw new StaffInvoiceError("ほかの書類に入った勤務があります。画面を更新して、もう一度確かめてください。");
+      }
+    }
     // 登録番号は本人の情報として覚えておき、次の請求書（他の会社宛ても）に自動で入れる
     await tx.user.update({ where: { id: staffUserId }, data: { invoiceRegistrationNumber: registrationNumber || null } });
     const row = existing
@@ -971,6 +982,7 @@ export async function requestSalarySlipToStaff(params: { companyId: string; sala
     returnReason: null,
   };
   return prisma.$transaction(async (tx) => {
+    await assertNotPaidElsewhere(tx, slip, slip.lines);
     let row;
     if (existing) {
       row = await tx.staffInvoice.update({ where: { id: existing.id }, data });

@@ -953,7 +953,7 @@ export async function getWorkReportDetailAction(shiftId: string) {
       ? canManageShifts(membership, shift.teamId)
       : isClientSiteShiftOf(shift, membership.companyId) && isCompanyScopeAdmin(membership);
   if (!allowed) throw new Error("forbidden");
-  const detail = await getWorkReportDetail(shiftId);
+  const detail = await getWorkReportDetail(shiftId, membership.companyId);
   // 未承認ならこの画面から承認・修正できるようにする（時間・勤務先を直すときの勤務先の選択肢も渡す）
   const ownShift = detail.shiftCompanyId === membership.companyId;
   const workplaceOptions =

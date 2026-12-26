@@ -66,6 +66,18 @@ export async function listTemplates(companyId: string) {
   return templates.map((t) => ({ ...t, status: t.staffContracts.length > 0 ? ("LOCKED" as const) : t.status }));
 }
 
+// このテンプレートで契約中の人の名前。チームのマネージャーには、自分のチームの人の名前だけ出し、
+// ほかは人数だけにする（テンプレートには賃金が載っているので、名前があると別チームの人の給料が分かってしまう）
+export function contractedStaffNames(
+  template: { staffContracts: { status: string; staffUserId: string; staff: { name: string } }[] },
+  visibleStaffIds: Set<string> | null,
+) {
+  const live = template.staffContracts.filter((c) => c.status !== "ENDED");
+  const visible = live.filter((c) => !visibleStaffIds || visibleStaffIds.has(c.staffUserId));
+  const others = live.length - visible.length;
+  return [...visible.map((c) => c.staff.name), ...(others > 0 ? [`ほかのチーム${others}人`] : [])];
+}
+
 // テンプレートの選択肢の並び：契約中（確認待ちを含む）の人数が多い順 → 最近使った順 → 新しい順
 export function sortTemplatesByUsage<
   T extends { createdAt: Date; staffContracts: { status: string; createdAt: Date }[] },

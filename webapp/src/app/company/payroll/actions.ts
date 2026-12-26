@@ -45,6 +45,7 @@ import {
   setSalarySlipLineOrder,
   skipPayrollCancellation,
   deleteDraftSalarySlip,
+  dropLinesPaidElsewhere,
   cancelSalarySlipRevision,
 } from "@/lib/domain/payroll";
 
@@ -196,13 +197,19 @@ export async function updatePaidLeaveAction(
   revalidatePath("/company/payroll");
 }
 
-export async function issueSalarySlipAction(salarySlipId: string): Promise<TeeSpendResult> {
+export async function issueSalarySlipAction(salarySlipId: string): Promise<TeeSpendResult | { ok: false; reason: "paid_elsewhere" }> {
   const { userId } = await requireCompanyAdminOrEditor();
   await assertAccess(salarySlipId);
   try {
     await issueSalarySlip({ salarySlipId, issuedByUserId: userId });
   } catch (e) {
     if (isTeeShortage(e)) return { ok: false, reason: "insufficient_tee" };
+    // 載せていた勤務が、ほかの明細・スタッフの請求書に入っていた：外して、確かめてからもう一度発行してもらう
+    if (e instanceof Error && e.message === "paid_elsewhere") {
+      await dropLinesPaidElsewhere(salarySlipId);
+      revalidatePath("/company/payroll");
+      return { ok: false, reason: "paid_elsewhere" };
+    }
     // もう発行されている（2回押した時など）
     if (e instanceof Error && e.message === "already_issued") {
       revalidatePath("/company/payroll");
@@ -229,8 +236,15 @@ export async function deleteDraftSalarySlipAction(salarySlipId: string) {
 // 修正をやめる（最後に発行した内容に戻して発行済みにする）
 export async function cancelSalarySlipRevisionAction(salarySlipId: string) {
   const { userId } = await assertAccess(salarySlipId);
-  await cancelSalarySlipRevision(salarySlipId, userId);
+  try {
+    await cancelSalarySlipRevision(salarySlipId, userId);
+  } catch (e) {
+    // 前に発行した時の勤務が、ほかの明細・スタッフの請求書に入っている（戻すと二重払いになる）
+    if (e instanceof Error && e.message === "paid_elsewhere") return { ok: false as const };
+    throw e;
+  }
   revalidatePath("/company/payroll");
+  return { ok: true as const };
 }
 
 export async function reopenSalarySlipAction(salarySlipId: string) {
@@ -429,6 +443,11 @@ export async function requestSalarySlipToStaffAction(salarySlipId: string): Prom
     if (e instanceof StaffInvoiceError) return { ok: false, message: e.message };
     if (e instanceof Error && e.message === "insufficient_tee_balance") {
       return { ok: false, message: "Teeが足りません。チャージしてから確認を依頼してください。" };
+    }
+    if (e instanceof Error && e.message === "paid_elsewhere") {
+      await dropLinesPaidElsewhere(salarySlipId);
+      revalidatePath("/company/payroll");
+      return { ok: false, message: "ほかの明細や請求書に入っている勤務があったので、外しました。確かめて、もう一度依頼してください。" };
     }
     throw e;
   }

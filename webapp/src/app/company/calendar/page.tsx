@@ -182,8 +182,9 @@ export default async function CompanyCalendarPage({
           // 時間だけ変えた時だけ出す（それ以外は、どこに移ったかが分かれば足りる）。取り消しでは出さない。
           ...supersededLabels(s, membership.companyId),
           reasonLabel: historyReasonLabel(s.cancellation),
-          // キャンセルのメモ（変更履歴から書ける。請求書・給料明細の「この月のキャンセル」に出る）
-          cancellationNote: s.cancellation ? (s.cancellation.note ?? "") : null,
+          // キャンセルのメモ（変更履歴から書ける。請求書・給料明細の「この月のキャンセル」に出る）。
+          // 派遣会社が入れたシフトのメモは派遣会社のものなので、依頼主には渡さない
+          cancellationNote: s.cancellation && s.companyId === membership.companyId ? (s.cancellation.note ?? "") : null,
         })).concat(
           // ［削除する］で消したシフト（依頼主で絞り込み中は出さない。チームで絞り込み中・チームの人はそのチームのスタッフの分だけ）
           relationshipId

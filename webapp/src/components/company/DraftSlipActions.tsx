@@ -15,7 +15,10 @@ export function DraftSlipActions({ slipId, staffName, revising }: { slipId: stri
           disabled={pending}
           onClick={() => {
             if (!confirm(`${staffName}さんの給料明細の修正をやめて、前に発行した内容に戻します。よろしいですか？`)) return;
-            startTransition(() => cancelSalarySlipRevisionAction(slipId));
+            startTransition(async () => {
+              const result = await cancelSalarySlipRevisionAction(slipId);
+              if (!result.ok) window.alert("ほかの明細や請求書に入れた勤務があるため、元に戻せません。今の内容で発行してください。");
+            });
           }}
           className="shrink-0 whitespace-nowrap rounded-lg border border-border bg-white px-2 py-1.5 text-xs text-muted hover:text-primary disabled:opacity-60"
           data-testid="cancel-revision"

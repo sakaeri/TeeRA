@@ -1,0 +1,58 @@
+name: Guards
+
+# 給料・請求の二重や抜け、他社の情報が見えないか、権限の無い人が変更できないかを、
+# 変更のたびに確かめる（webapp/scripts/guards/README.md）。
+# 中で作ったDBだけを使い、本番のDBや鍵には触らない。
+on:
+  pull_request:
+    paths: ["webapp/**", ".github/workflows/guards.yml"]
+  push:
+    branches: [main]
+    paths: ["webapp/**", ".github/workflows/guards.yml"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: guards-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  guard:
+    name: ${{ matrix.name }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: "権限の確認 1", run: "access.mjs --part 1/2" }
+          - { name: "権限の確認 2", run: "access.mjs --part 2/2" }
+          - { name: "見える範囲の確認", run: "leak.mjs" }
+          - { name: "お金の確認 1", run: "money.mjs --from 1 --runs 20" }
+          - { name: "お金の確認 2", run: "money.mjs --from 21 --runs 20" }
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: guard
+          POSTGRES_DB: teera_guard
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd pg_isready --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      DATABASE_URL: postgresql://postgres:guard@localhost:5432/teera_guard
+      TZ: UTC
+    defaults:
+      run:
+        working-directory: webapp
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: webapp/package-lock.json
+      - run: npm ci
+      - run: npx prisma migrate deploy
+      - run: npm run guard -- scripts/guards/${{ matrix.run }}
