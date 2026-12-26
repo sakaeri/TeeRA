@@ -39,6 +39,11 @@ cleanup() {
 }
 trap cleanup EXIT
 
+mkdir "$WORK/fonts"
+for url in $(grep -rhoE 'https://fonts\.gstatic\.com/[^"]+' src/lib/pdf | sort -u); do
+  curl -sSf --retry 3 -o "$WORK/fonts/$(basename "$url")" "$url"
+done
+
 export TZ=UTC
 as_pg "$PG/initdb" -D "$WORK/db" -U postgres -A trust >/dev/null
 fake=(env "LD_PRELOAD=$FAKE" "FAKETIME=${OFFSET}s" FAKETIME_DONT_FAKE_MONOTONIC=1)
@@ -49,14 +54,14 @@ as_pg "${fake[@]}" "$PG/pg_ctl" -D "$WORK/db" -o "-c listen_addresses=127.0.0.1 
 export DATABASE_URL=postgresql://postgres@localhost:5432/teera AUTH_SECRET=calc-check AUTH_TRUST_HOST=true
 npx prisma migrate deploy >/dev/null
 # 登録のメールは送られず、このログに出る。テストはここからリンクを拾う
-setsid "${fake[@]}" npx next dev >/tmp/nextdev.log 2>&1 &
+setsid env GUARD_FONTS="$WORK/fonts" NODE_OPTIONS="--require $PWD/scripts/guards/_fonts.cjs" "${fake[@]}" npx next dev >/tmp/nextdev.log 2>&1 &
 APP=$!
 for _ in $(seq 60); do curl -sf -o /dev/null localhost:3000/login && break; sleep 1; done
 
 failed=0
 for t in $TESTS; do
   start=$SECONDS
-  if GUARD_CLOCK_OFFSET=$OFFSET timeout 240 "${fake[@]}" node --import ./scripts/guards/_browser-clock.mjs "scripts/smoke-$t.mjs" >"$WORK/$t.log" 2>&1; then
+  if GUARD_CLOCK_OFFSET=$OFFSET timeout 240 "${fake[@]}" node --import ./scripts/guards/_browser.mjs "scripts/smoke-$t.mjs" >"$WORK/$t.log" 2>&1; then
     echo "OK   $t（$(grep -c '^OK' "$WORK/$t.log")件・$((SECONDS - start))秒）"
   else
     failed=$((failed + 1))
