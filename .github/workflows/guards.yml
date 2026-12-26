@@ -1,6 +1,6 @@
 name: Guards
 
-# 給料・請求の二重や抜け、他社の情報が見えないか、権限の無い人が変更できないかを、
+# 給料・請求の計算と、二重や抜け、他社の情報が見えないか、権限の無い人が変更できないかを、
 # 変更のたびに確かめる（webapp/scripts/guards/README.md）。
 # 中で作ったDBだけを使い、本番のDBや鍵には触らない。
 on:
@@ -56,3 +56,34 @@ jobs:
       - run: npm ci
       - run: npx prisma migrate deploy
       - run: npm run guard -- scripts/guards/${{ matrix.run }}
+
+  calc:
+    name: 計算の答え合わせ ${{ matrix.group }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        group: ["給料", "契約と単価", "請求と手当"]
+    env:
+      NEXT_TELEMETRY_DISABLED: 1
+    defaults:
+      run:
+        working-directory: webapp
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: webapp/package-lock.json
+      - run: npm ci
+      - name: ブラウザ・DB・時計の準備
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq faketime postgresql postgresql-client >/dev/null
+          sudo systemctl stop postgresql || true
+          npx playwright-core install --with-deps chromium
+          sudo mkdir -p /opt/pw-browsers
+          sudo ln -s "$(node -p 'require("playwright-core").chromium.executablePath()')" /opt/pw-browsers/chromium
+      - run: bash scripts/guards/calc.sh "${{ matrix.group }}"

@@ -12,16 +12,24 @@ import { execSync } from "node:child_process";
 // だけ読むのではなく見つかるまでポーリングする。既存の全呼び出し側が
 // `await X.goto(extractMagicLinkFromLog())`という同期関数前提の形で
 // 一括置換済みのため、ここはasyncにせず（execSyncの）同期ループで待つ。
+//
+// メールの送信が遅れると、前のリンク（前のテスト・前の人の分）がログの最後に
+// 残っていることがある。使い終わったリンクは返さず、新しいものが出るまで待つ。
+// 10秒待っても出なければ、最後のリンクを返す（同じリンクをもう一度開くテストのため）。
+function lastTokenInLog() {
+  const logText = execSync("tail -c 200000 /tmp/nextdev.log 2>/dev/null || true", { maxBuffer: 1024 * 1024 }).toString();
+  return [...logText.matchAll(/\/magic-link\/([A-Za-z0-9_-]+)/g)].at(-1)?.[1];
+}
+const usedTokens = new Set([lastTokenInLog()]);
+
 export function extractMagicLinkFromLog() {
-  const re = /\/magic-link\/([A-Za-z0-9_-]+)/g;
   const deadline = Date.now() + 10000;
-  while (Date.now() < deadline) {
-    const logText = execSync("tail -c 200000 /tmp/nextdev.log").toString();
-    const matches = [...logText.matchAll(re)];
-    if (matches.length) {
-      return `http://localhost:3000/magic-link/${matches[matches.length - 1][1]}`;
-    }
+  let token = lastTokenInLog();
+  while ((!token || usedTokens.has(token)) && Date.now() < deadline) {
     execSync("sleep 0.2");
+    token = lastTokenInLog();
   }
-  throw new Error("devログにマジックリンクが見つかりません（10秒待っても見つからず）");
+  if (!token) throw new Error("devログにマジックリンクが見つかりません（10秒待っても見つからず）");
+  usedTokens.add(token);
+  return `http://localhost:3000/magic-link/${token}`;
 }
