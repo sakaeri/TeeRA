@@ -7,7 +7,7 @@ import { PayslipIcon, InvoiceIcon, HowtoIcon, CompanyIcon, SwitchIcon, ChevronIc
 import { usePathname, useRouter } from "next/navigation";
 import { loadContractConsentAction } from "@/app/staff/contracts/actions";
 import { ContractConsentWizard, type ContractConsentData } from "@/components/staff/ContractConsentWizard";
-import { logoutAction } from "@/app/actions/auth";
+import { LogoutForm } from "@/components/auth/LogoutForm";
 import { useClickOutside } from "@/lib/useClickOutside";
 import { PushNotificationPrompt } from "@/components/PushNotificationPrompt";
 
@@ -203,11 +203,11 @@ export function StaffShell({
                       </Link>
                     ))}
                 </nav>
-                <form action={logoutAction}>
+                <LogoutForm>
                   <button type="submit" className="w-full rounded-lg bg-red-50 px-4 py-2 text-sm text-red-700">
                     ログアウト
                   </button>
-                </form>
+                </LogoutForm>
               </div>
             ) : null}
           </div>

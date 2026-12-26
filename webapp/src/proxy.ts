@@ -12,7 +12,10 @@ export default auth((req) => {
 
   if (!isAuthed && !isPublic) {
     const loginUrl = new URL("/login", req.nextUrl);
-    loginUrl.searchParams.set("from", pathname);
+    // 月の指定なども残して、ログインの後に同じ画面へ戻す
+    const search = new URLSearchParams(req.nextUrl.search);
+    search.delete("_rsc");
+    loginUrl.searchParams.set("from", search.size > 0 ? `${pathname}?${search}` : pathname);
     return NextResponse.redirect(loginUrl);
   }
 

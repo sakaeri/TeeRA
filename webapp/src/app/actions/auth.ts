@@ -3,7 +3,7 @@
 import { joinPersonName } from "@/lib/personName";
 import { cookies, headers } from "next/headers";
 import { redirect } from "next/navigation";
-import { signIn, signOut } from "@/auth";
+import { auth, signIn, signOut } from "@/auth";
 import { prisma } from "@/lib/prisma";
 import {
   RegisterSchema,
@@ -22,6 +22,7 @@ import {
   revokeCompanySignup,
   setUserSignupCode,
 } from "@/lib/domain/signupCodes";
+import { safeRedirectPath } from "@/lib/safeRedirect";
 import { deleteOwnCompany } from "@/lib/domain/companyDeletion";
 import {
   requestPasswordReset,
@@ -227,9 +228,9 @@ async function redirectAfterLogin({
   inviteToken: string | null;
   redirectTo: string | null;
 }): Promise<never> {
-  if (redirectTo) {
-    redirect(redirectTo);
-  }
+  // 直す前に出したリンクもあるので、使う時にも確かめる
+  const safePath = safeRedirectPath(redirectTo);
+  if (safePath) redirect(safePath);
 
   if (inviteToken) {
     // CLIENT_UPGRADE/AGENCY_UPGRADE招待は会社同士を結びつけるものなので、
@@ -259,12 +260,15 @@ export async function requestLoginMagicLinkAction(
     return { errors: z_flatten(parsed) };
   }
 
-  const from = formData.get("from");
-  await sendLoginMagicLink(parsed.data.email, typeof from === "string" && from.length > 0 ? from : undefined);
+  await sendLoginMagicLink(parsed.data.email, safeRedirectPath(formData.get("from")));
   return { message: "sent" };
 }
 
-export async function logoutAction() {
+export async function logoutAction(pushEndpoint?: string) {
+  const session = await auth();
+  if (session?.user?.id && typeof pushEndpoint === "string") {
+    await prisma.pushSubscription.deleteMany({ where: { endpoint: pushEndpoint, userId: session.user.id } });
+  }
   await signOut({ redirect: false });
   redirect("/login");
 }

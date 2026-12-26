@@ -25,17 +25,46 @@ export async function subscribeToPush(vapidPublicKey: string): Promise<Subscribe
       userVisibleOnly: true,
       applicationServerKey: urlBase64ToUint8Array(vapidPublicKey),
     });
-    const json = sub.toJSON();
-    const res = await fetch("/api/push/subscribe", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ endpoint: json.endpoint, keys: json.keys }),
-    });
+    const res = await registerSubscription(sub);
     if (!res.ok) return { ok: false, reason: "server" };
     return { ok: true };
   } catch {
     return { ok: false, reason: "error" };
   }
+}
+
+function registerSubscription(sub: PushSubscription) {
+  const json = sub.toJSON();
+  return fetch("/api/push/subscribe", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ endpoint: json.endpoint, keys: json.keys }),
+  });
+}
+
+// ログアウトすると、この端末へのお知らせはサーバー側で止まる。通知をオンにしたままの端末なら、
+// 次にログインした人の分として届くように戻す（オフにした端末には購読が残っていないので、何もしない）
+export async function reattachPushToThisDevice() {
+  try {
+    if (!pushSupported() || Notification.permission !== "granted") return;
+    const sub = await (await navigator.serviceWorker.getRegistration())?.pushManager.getSubscription();
+    if (sub) await registerSubscription(sub);
+  } catch {
+    // 次に開いた時にまた試す
+  }
+}
+
+// この端末の通知の宛先。ログアウトする時に、サーバー側で止めるために渡す
+// （調べるのに時間がかかっても、ログアウトは止めない）
+export async function thisDevicePushEndpoint(): Promise<string | undefined> {
+  const find = async () => {
+    if (!pushSupported()) return undefined;
+    return (await (await navigator.serviceWorker.getRegistration())?.pushManager.getSubscription())?.endpoint;
+  };
+  return Promise.race([
+    find().catch(() => undefined),
+    new Promise<undefined>((resolve) => setTimeout(() => resolve(undefined), 2000)),
+  ]);
 }
 
 export async function unsubscribeFromPush(): Promise<boolean> {

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# 計算の答え合わせ：給料・請求の金額を確かめるテスト（scripts/smoke-*.mjs）を、まとめて動かす。
-#   bash scripts/guards/calc.sh 給料|契約と単価|請求と手当   （後ろにテストの名前を付けると、それだけ）
+# 計算の答え合わせとログイン周り：給料・請求の金額や、ログインの守りを確かめるテスト（scripts/smoke-*.mjs）を、まとめて動かす。
+#   bash scripts/guards/calc.sh 給料|契約と単価|請求と手当|ログイン   （後ろにテストの名前を付けると、それだけ）
 # ・DBは一時フォルダに新しく作り、終わったら消す（ポート5432と3000が空いている時だけ動く）
 # ・テストには日付を書いたものがあるので、DB・アプリ・ブラウザの「今日」を GUARD_TODAY に合わせる
 set -euo pipefail
@@ -10,7 +10,8 @@ case "${1:-}" in
   給料) TESTS="overtime holiday-rates hourly-rounding daily-payroll payroll payroll-weekly payroll-deductions payroll-missed-shifts payroll-monthly-remove workreport-overnight-shift paid-leave transfer-list" ;;
   契約と単価) TESTS="base-wage-follow closing-day rate-versioning rate-no-charge staff-rate-history staff-rate-versioning staff-task-rate-payroll staff-task-rate-end inhouse-task-and-wage-revision workplace-transfer task-name-rate-split" ;;
   請求と手当) TESTS="allowances allowance-deduction allowance-scope staff-company-allowances staff-cancel-fee invoice-unbilled-earlier invoice-missing-shifts invoice-grouping invoice-custom-lines-edit staff-invoices staff-invoice-deduction staff-invoice-month company-staff-invoices team-finance" ;;
-  *) echo "使い方：calc.sh 給料|契約と単価|請求と手当 [テストの名前…]"; exit 2 ;;
+  ログイン) TESTS="login-guards account-security magic-link-auth login-code signup-codes invite invite-login-flow" ;;
+  *) echo "使い方：calc.sh 給料|契約と単価|請求と手当|ログイン [テストの名前…]"; exit 2 ;;
 esac
 shift
 [ $# -gt 0 ] && TESTS="$*"
@@ -51,7 +52,7 @@ fake=(env "LD_PRELOAD=$FAKE" "FAKETIME=${OFFSET}s" FAKETIME_DONT_FAKE_MONOTONIC=
 as_pg "${fake[@]}" "$PG/pg_ctl" -D "$WORK/db" -o "-c listen_addresses=127.0.0.1 -c unix_socket_directories=$WORK -c fsync=off" -l "$WORK/pg.log" -w start >/dev/null
 "$PG/createdb" -h localhost -U postgres teera
 
-export DATABASE_URL=postgresql://postgres@localhost:5432/teera AUTH_SECRET=calc-check AUTH_TRUST_HOST=true
+export DATABASE_URL=postgresql://postgres@localhost:5432/teera AUTH_SECRET=calc-check CRON_SECRET=calc-check AUTH_TRUST_HOST=true
 npx prisma migrate deploy >/dev/null
 # 登録のメールは送られず、このログに出る。テストはここからリンクを拾う
 setsid env GUARD_FONTS="$WORK/fonts" NODE_OPTIONS="--require $PWD/scripts/guards/_fonts.cjs" "${fake[@]}" npx next dev >/tmp/nextdev.log 2>&1 &
@@ -69,4 +70,4 @@ for t in $TESTS; do
     grep -v '^OK' "$WORK/$t.log" | head -30 | sed 's/^/       /'
   fi
 done
-[ "$failed" = 0 ] && echo "計算の答え合わせ：全部合っています" || { echo "計算の答え合わせ：$failed 本が合いません"; exit 1; }
+[ "$failed" = 0 ] && echo "答え合わせ：全部合っています" || { echo "答え合わせ：$failed 本が合いません"; exit 1; }

@@ -1,3 +1,4 @@
+import { execSync } from "node:child_process";
 import { chromium } from "playwright-core";
 import { extractMagicLinkFromLog } from "./_lib/magicLinkAuth.mjs";
 import { fillPersonName } from "./_lib/personName.mjs";
@@ -58,8 +59,10 @@ try {
   await staff.waitForURL("http://localhost:3000/staff", { timeout: 10000 });
   console.log("landed on:", staff.url());
 
-  const staffPageText = await staff.textContent("body");
-  log("スタッフ画面に正しい会社名が表示される（サイドバー）", staffPageText.includes(companyName));
+  const joined = execSync("PGPASSWORD=postgres psql -h localhost -U postgres -d teera -t -A -q", {
+    input: `select c.name from "CompanyMembership" m join "User" u on u.id=m."userId" join "Company" c on c.id=m."companyId" where u.email='${staffEmail}' and m.role='STAFF';`,
+  }).toString().trim();
+  log("招待した会社のスタッフになっている", joined === companyName);
 
   console.log(process.exitCode ? "INVITE SMOKE TEST HAD FAILURES" : "INVITE SMOKE TEST PASSED");
 } catch (err) {

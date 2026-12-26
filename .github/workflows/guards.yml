@@ -64,7 +64,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        group: ["給料", "契約と単価", "請求と手当"]
+        group: ["給料", "契約と単価", "請求と手当", "ログイン"]
     env:
       NEXT_TELEMETRY_DISABLED: 1
     defaults:

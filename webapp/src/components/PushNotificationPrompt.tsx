@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { pushSupported, subscribeToPush } from "@/lib/pushClient";
+import { pushSupported, reattachPushToThisDevice, subscribeToPush } from "@/lib/pushClient";
 
 const DISMISSED_KEY = "teera-push-prompt-dismissed";
 
@@ -15,6 +15,10 @@ export function PushNotificationPrompt() {
   const [working, setWorking] = useState(false);
 
   const vapidPublicKey = process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY;
+
+  useEffect(() => {
+    void reattachPushToThisDevice();
+  }, []);
 
   useEffect(() => {
     if (!vapidPublicKey || !pushSupported()) return;

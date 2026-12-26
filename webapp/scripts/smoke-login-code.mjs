@@ -104,6 +104,7 @@ try {
 
   // --- パスワードを設定している人は、コードの後にパスワード ---
   await page.goto("http://localhost:3000/account");
+  await page.getByTestId("password-row-toggle").click();
   await page.fill("#newPassword", "password123");
   await page.getByRole("button", { name: "パスワードを設定する" }).click();
   await page.getByText("パスワードを設定しました。").waitFor({ timeout: 8000 });

@@ -27,6 +27,7 @@ function htmlToPlainText(html: string) {
     .replace(/&amp;/g, "&")
     .replace(/&lt;/g, "<")
     .replace(/&gt;/g, ">")
+    .replace(/&quot;/g, '"')
     .replace(/[ \t]+\n/g, "\n")
     .replace(/\n{3,}/g, "\n\n")
     .trim();
@@ -71,18 +72,18 @@ function emailLayout(title: string, bodyHtml: string) {
 
 // 宛先が特定の個人（スタッフ本人・会員登録メールアドレス）である場合に使う。
 function greeting(name: string) {
-  return `<p style="margin:0 0 12px;font-size:14px;line-height:1.6;">${name}様</p>`;
+  return `<p style="margin:0 0 12px;font-size:14px;line-height:1.6;">${escapeHtml(name)}様</p>`;
 }
 
 // 宛先が会社の共有受信箱(notificationEmail)の場合に使う — 誰が開くか
 // 分からない共有アドレスなので、個人名の「様」ではなく会社名に「御中」を
 // 付ける。
 function companyGreeting(companyName: string) {
-  return `<p style="margin:0 0 12px;font-size:14px;line-height:1.6;">${companyName}　御中</p>`;
+  return `<p style="margin:0 0 12px;font-size:14px;line-height:1.6;">${escapeHtml(companyName)}　御中</p>`;
 }
 
 function infoRow(label: string, value: string) {
-  return `<p style="margin:0 0 6px;font-size:14px;line-height:1.6;"><span style="color:#8b968e;">${label}：</span>${value}</p>`;
+  return `<p style="margin:0 0 6px;font-size:14px;line-height:1.6;"><span style="color:#8b968e;">${escapeHtml(label)}：</span>${escapeHtml(value)}</p>`;
 }
 
 function button(url: string, label: string) {
@@ -108,7 +109,7 @@ export async function sendContractConsentCopyEmail(params: {
     emailLayout(
       "雇用契約書の控え",
       `${greeting(params.name)}
-       <p style="margin:0 0 12px;font-size:14px;line-height:1.6;">${params.companyName}との雇用契約書に同意しました。控えとして、同意した内容のPDFを添付します。</p>
+       <p style="margin:0 0 12px;font-size:14px;line-height:1.6;">${escapeHtml(params.companyName)}との雇用契約書に同意しました。控えとして、同意した内容のPDFを添付します。</p>
        ${infoRow("同意日時", params.consentedAtLabel)}
        ${note("心当たりがない場合は、すぐに" + params.companyName + "へご連絡ください。")}`,
     ),
@@ -140,6 +141,20 @@ export async function sendEmailChangeConfirmation(to: string, name: string, conf
        <p style="margin:0;font-size:14px;line-height:1.6;">このメールアドレスへの変更が申請されました。以下のボタンを押すと変更が確定します（1時間有効）。</p>
        ${button(confirmUrl, "変更を確定する")}
        ${note("心当たりがない場合はこのメールを破棄してください。")}`,
+    ),
+  );
+}
+
+// 変更の後、前のアドレスへ知らせる（本人以外が変えた時に気づけるように）
+export async function sendEmailChangedNotice(to: string, name: string, supportEmail: string) {
+  await sendMail(
+    to,
+    "【TeeRA】メールアドレスが変更されました",
+    emailLayout(
+      "メールアドレスが変更されました",
+      `${greeting(name)}
+       <p style="margin:0;font-size:14px;line-height:1.6;">TeeRAのログイン用メールアドレスが、別のアドレスに変更されました。このアドレスでは、もうログインできません。</p>
+       ${note(`ご自身で変更した場合は対応は不要です。心当たりがない場合は、すぐに ${supportEmail} へご連絡ください。`)}`,
     ),
   );
 }
@@ -349,14 +364,14 @@ export async function sendShiftReminderEmail(
   // 限らない（emailNotifications.tsのrunShiftStartReminders参照）ため、
   // 具体的な時間を断定しない文言にしている。
   const intro = params.isAllDay
-    ? `本日、${params.companyName}でのシフトがあります。`
-    : `${params.companyName}でのシフトの時間が近づいています。`;
+    ? `本日、${escapeHtml(params.companyName)}でのシフトがあります。`
+    : `${escapeHtml(params.companyName)}でのシフトの時間が近づいています。`;
   const extraItemsHtml = (params.recruitmentExtraItems ?? []).map((i) => infoRow(i.label, i.value)).join("");
   const recruitmentDetailsHtml =
     extraItemsHtml || params.recruitmentNote
       ? `<p style="margin:16px 0 4px;font-size:12px;font-weight:bold;color:#8b968e;">募集時の詳細</p>
          ${extraItemsHtml}
-         ${params.recruitmentNote ? `<p style="margin:8px 0 0;font-size:13px;line-height:1.6;">${params.recruitmentNote}</p>` : ""}`
+         ${params.recruitmentNote ? `<p style="margin:8px 0 0;font-size:13px;line-height:1.6;">${escapeHtml(params.recruitmentNote)}</p>` : ""}`
       : "";
   await sendMail(
     to,
@@ -441,7 +456,7 @@ export async function sendContractConsentReminderEmail(to: string, name: string,
       "契約書の確認をお願いします",
       `${greeting(name)}
        <p style="margin:0 0 8px;font-size:14px;line-height:1.6;">以下の会社から届いている契約書が、まだ確認・同意待ちのままです。</p>
-       <p style="margin:0;font-size:14px;font-weight:bold;">${companyNames.join("、")}</p>
+       <p style="margin:0;font-size:14px;font-weight:bold;">${escapeHtml(companyNames.join("、"))}</p>
        ${button(appUrl, "アプリを開く")}`,
     ),
   );
@@ -459,7 +474,7 @@ export async function sendRecruitmentAnnouncementEmail(
       "募集のお知らせが追加されました",
       `${greeting(params.staffName)}
        <p style="margin:0 0 12px;font-size:14px;line-height:1.6;">エントリーしている募集に、お知らせが追加されました。</p>
-       ${infoRow("募集", escapeHtml(params.heading))}
+       ${infoRow("募集", params.heading)}
        <p style="margin:12px 0 0;font-size:14px;line-height:1.7;white-space:pre-wrap;">${escapeHtml(params.body)}</p>
        ${button(params.appUrl, "TeeRAを開く")}`,
     ),
