@@ -53,7 +53,8 @@ try {
   const logSize = () => readFileSync(DEV_LOG, "utf8").length;
   const logSince = (start) => readFileSync(DEV_LOG, "utf8").slice(start);
   async function logout(p = page) {
-    await p.goto("http://localhost:3000/company");
+    // ホームには「ようこそ」が出て、開いたメニューが閉じるので、ほかの画面から押す
+    await p.goto("http://localhost:3000/company/roster");
     await p.click('button[aria-label="プロフィールメニュー"]');
     await p.waitForTimeout(200);
     await p.click("text=ログアウト");
@@ -265,6 +266,8 @@ try {
 
   // --- 確認リンクをクリックして変更を確定 ---
   await page.goto(`http://localhost:3000/confirm-email-change/${confirmToken}`);
+  log("リンクを開いただけでは変更されない", psql(`select count(*) from "User" where email='${newEmail}';`) === "0");
+  await page.getByRole("button", { name: "変更を確定する" }).click();
   await page.waitForURL(/\/account\?emailChange=success/);
   body = await page.textContent("body");
   log("確認後に成功メッセージが表示される", body.includes("メールアドレスの変更が完了しました"));
@@ -273,7 +276,7 @@ try {
   log("DB上でもメールアドレスが変更されている", updatedEmail === newEmail);
 
   // 新メールアドレスでログインできる
-  await page.goto("http://localhost:3000/company");
+  await page.goto("http://localhost:3000/company/roster");
   await page.click('button[aria-label="プロフィールメニュー"]');
   await page.waitForTimeout(200);
   await page.click("text=ログアウト");
@@ -283,9 +286,8 @@ try {
 
   // 無効な確認トークンではエラー画面に遷移する
   await page.goto("http://localhost:3000/confirm-email-change/invalid-token-xyz");
-  await page.waitForURL(/\/account\?emailChange=error/);
   body = await page.textContent("body");
-  log("無効な確認トークンではエラーメッセージが表示される", body.includes("確認リンクが無効か"));
+  log("無効な確認トークンではエラーメッセージが表示される", body.includes("このリンクは無効か"));
 
   console.log(process.exitCode ? "ACCOUNT SECURITY SMOKE TEST HAD FAILURES" : "ACCOUNT SECURITY SMOKE TEST PASSED");
 } catch (err) {

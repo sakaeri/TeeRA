@@ -35,6 +35,12 @@ function z_flatten(
   return out;
 }
 
+function currentPasswordMessage(error: unknown) {
+  return error instanceof Error && error.message === "password_locked"
+    ? "パスワードを続けて間違えたため、ロックしています。15分ほどたってからお試しください。"
+    : "現在のパスワードが正しくありません。";
+}
+
 export async function changePasswordAction(
   _state: FormState,
   formData: FormData,
@@ -50,8 +56,8 @@ export async function changePasswordAction(
 
   try {
     await changePassword(userId, parsed.data.currentPassword, parsed.data.newPassword);
-  } catch {
-    return { message: "現在のパスワードが正しくありません。" };
+  } catch (error) {
+    return { message: currentPasswordMessage(error) };
   }
 
   // パスワードを変えると、この端末も含めてすべての端末がログアウトされる
@@ -96,7 +102,7 @@ export async function requestEmailChangeAction(
     if (error instanceof Error && error.message === "no_password_set") {
       return { message: "メールアドレスを変更するには、先にパスワードを設定してください。" };
     }
-    return { message: "現在のパスワードが正しくありません。" };
+    return { message: currentPasswordMessage(error) };
   }
 
   return { message: "確認メールを送信しました。新しいアドレス宛のメール内のリンクをクリックすると変更が確定します。" };
@@ -137,8 +143,8 @@ export async function removePasswordAction(
 
   try {
     await removePassword(userId, parsed.data.currentPassword);
-  } catch {
-    return { message: "現在のパスワードが正しくありません。" };
+  } catch (error) {
+    return { message: currentPasswordMessage(error) };
   }
 
   return { message: "パスワードを削除しました。次回からはメールのログイン用リンクでログインできます。" };

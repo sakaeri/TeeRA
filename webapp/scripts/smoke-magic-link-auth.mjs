@@ -71,10 +71,13 @@ try {
   await page.waitForURL("http://localhost:3000/company");
 
   // --- アカウント設定: パスワード未設定の見た目 ---
-  await page.goto("http://localhost:3000/company");
+  await page.goto("http://localhost:3000/company/roster");
   await page.click('button[aria-label="プロフィールメニュー"]');
   await page.click('a[aria-label="アカウント設定"]');
   await page.waitForURL("http://localhost:3000/account");
+  await page.getByTestId("email-row-toggle").click();
+  await page.getByTestId("password-row-toggle").click();
+  await page.locator("#newPassword").waitFor();
   body = await page.textContent("body");
   log("パスワード未設定の間は「パスワードを設定する」セクションが出る", body.includes("パスワードを設定する"));
   log("パスワード未設定の間はメール変更フォームの代わりに案内文が出る", body.includes("メールアドレスを変更するには、先にパスワードを設定してください"));
@@ -83,11 +86,11 @@ try {
   await page.fill("#newPassword", "mypassword123");
   await page.getByRole("button", { name: "パスワードを設定する" }).click();
   await page.getByText("パスワードを設定しました。").waitFor({ timeout: 8000 });
-  log("パスワードを設定すると「パスワードを変更する」セクションに変わる", (await page.textContent("body")).includes("パスワードを変更する"));
+  log("パスワードを設定すると「設定済み」に変わる", (await page.textContent("main")).includes("設定済み"));
   log("DB上もpasswordHashが設定される", psql(`select "passwordHash" is not null from "User" where email='${email}';`) === "t");
 
   async function logout() {
-    await page.goto("http://localhost:3000/company");
+    await page.goto("http://localhost:3000/company/roster");
     await page.click('button[aria-label="プロフィールメニュー"]');
     await page.waitForTimeout(200);
     await page.click("text=ログアウト");
@@ -125,11 +128,12 @@ try {
 
   // --- パスワードを削除してマジックリンクのみに戻す ---
   await page.goto("http://localhost:3000/account");
+  await page.getByTestId("password-row-toggle").click();
   await page.click("text=パスワードを削除してマジックリンクのみに戻す");
   await page.fill("#currentPasswordForRemove", "mypassword123");
   await page.getByRole("button", { name: "パスワードを削除する" }).click();
   await page.getByText("パスワードを削除しました。").waitFor({ timeout: 8000 });
-  log("削除後は「パスワードを設定する」セクションに戻る", (await page.textContent("body")).includes("パスワードを設定する"));
+  log("削除後は「未設定」に戻る", !(await page.textContent("main")).includes("設定済み"));
   log("DB上もpasswordHashがnullに戻る", psql(`select "passwordHash" is null from "User" where email='${email}';`) === "t");
 
   // --- パスワード削除後は、リンクだけでログインできる ---

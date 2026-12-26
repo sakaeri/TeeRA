@@ -1,11 +1,13 @@
 import "server-only";
-import { LEGAL_VERSION } from "@/lib/legal";
+import { LEGAL_OPERATOR, LEGAL_VERSION } from "@/lib/legal";
 import { randomBytes, randomInt, createHash, timingSafeEqual } from "node:crypto";
 import bcrypt from "bcryptjs";
 import { prisma } from "@/lib/prisma";
+import { safeRedirectPath } from "@/lib/safeRedirect";
 import {
   sendPasswordResetEmail,
   sendEmailChangeConfirmation,
+  sendEmailChangedNotice,
   sendCompanyApplicationEmail,
   sendRegistrationConfirmEmail,
   sendLoginMagicLinkEmail,
@@ -40,11 +42,12 @@ function absoluteUrl(path: string) {
 // 直近RESEND_COOLDOWN_MS以内に同じユーザー・同じ種別宛てに未使用トークンを
 // 発行済みなら、新しく送らず既存のものをそのまま使う（連打によるメール
 // 連投を防ぐ）。呼び出し側はこの有無に関わらず同じ成功表示をする。
-async function wasRecentlySent(userId: string, kind: "PASSWORD_RESET" | "EMAIL_CHANGE" | "MAGIC_LINK") {
+async function wasRecentlySent(userId: string, kind: "PASSWORD_RESET" | "EMAIL_CHANGE" | "MAGIC_LINK", newEmail?: string) {
   const recent = await prisma.accountActionToken.findFirst({
     where: {
       userId,
       kind,
+      newEmail,
       usedAt: null,
       createdAt: { gt: new Date(Date.now() - RESEND_COOLDOWN_MS) },
       // ログインコードを間違え続けて使えなくなったものは数えない（すぐ送り直せるように）
@@ -128,6 +131,17 @@ export async function cancelPasswordResetByToken(token: string) {
   ]);
 }
 
+// 申し込み中の再設定を無くす。パスワードを自分で変えた・外した時に残っていると、
+// 24時間後に再設定の方へ勝手に切り替わってしまう
+const NO_PENDING_PASSWORD = { pendingPasswordHash: null, pendingPasswordEffectiveAt: null };
+
+async function revokePasswordResetLinks(userId: string) {
+  await prisma.accountActionToken.updateMany({
+    where: { userId, kind: { in: ["PASSWORD_RESET", "PASSWORD_RESET_CANCEL"] }, usedAt: null },
+    data: { usedAt: new Date() },
+  });
+}
+
 // アカウント設定の「取り消す」ボタンから
 export async function cancelPendingPasswordReset(userId: string) {
   await prisma.user.update({
@@ -154,7 +168,7 @@ async function applyDuePendingPassword(userId: string) {
       sessionVersion: { increment: 1 },
     },
   }).then(async (updated) => {
-    await revokeEmailLoginLinks(userId);
+    await revokeDeviceAccess(userId);
     return updated;
   });
 }
@@ -162,7 +176,7 @@ async function applyDuePendingPassword(userId: string) {
 // 「すべての端末からログアウト」。今の端末も含めてログアウトされる。
 export async function logoutAllDevices(userId: string) {
   await prisma.user.update({ where: { id: userId }, data: { sessionVersion: { increment: 1 } } });
-  await revokeEmailLoginLinks(userId);
+  await revokeDeviceAccess(userId);
 }
 
 function formatJstDateTime(date: Date) {
@@ -213,18 +227,16 @@ export async function sendLoginNotification(userId: string, userAgent: string | 
 }
 
 export async function changePassword(userId: string, currentPassword: string, newPassword: string) {
-  const user = await prisma.user.findUniqueOrThrow({ where: { id: userId } });
-  if (!user.passwordHash) throw new Error("no_password_set");
-  const valid = await bcrypt.compare(currentPassword, user.passwordHash);
-  if (!valid) throw new Error("incorrect_current_password");
+  await assertCurrentPassword(userId, currentPassword);
 
   const passwordHash = await bcrypt.hash(newPassword, 12);
   // パスワードを変えたら、今の端末も含めてすべての端末をログアウトさせる
   await prisma.user.update({
     where: { id: userId },
-    data: { passwordHash, sessionVersion: { increment: 1 } },
+    data: { passwordHash, ...NO_PENDING_PASSWORD, sessionVersion: { increment: 1 } },
   });
-  await revokeEmailLoginLinks(userId);
+  await revokePasswordResetLinks(userId);
+  await revokeDeviceAccess(userId);
 }
 
 // パスワード未設定の人が、アカウント設定から初めてパスワードを設定する
@@ -236,31 +248,32 @@ export async function setInitialPassword(userId: string, newPassword: string) {
   if (user.passwordHash) throw new Error("password_already_set");
 
   const passwordHash = await bcrypt.hash(newPassword, 12);
-  await prisma.user.update({ where: { id: userId }, data: { passwordHash } });
+  await prisma.user.update({ where: { id: userId }, data: { passwordHash, ...NO_PENDING_PASSWORD } });
+  await revokePasswordResetLinks(userId);
 }
 
 // 設定済みのパスワードを削除し、マジックリンクのみでログインする状態に
 // 戻す。本人確認のため現在のパスワードを要求する。
 export async function removePassword(userId: string, currentPassword: string) {
-  const user = await prisma.user.findUniqueOrThrow({ where: { id: userId } });
-  if (!user.passwordHash) throw new Error("no_password_set");
-  const valid = await bcrypt.compare(currentPassword, user.passwordHash);
-  if (!valid) throw new Error("incorrect_current_password");
+  await assertCurrentPassword(userId, currentPassword);
 
-  await prisma.user.update({ where: { id: userId }, data: { passwordHash: null } });
+  await prisma.user.update({ where: { id: userId }, data: { passwordHash: null, ...NO_PENDING_PASSWORD } });
+  await revokePasswordResetLinks(userId);
 }
 
 export async function requestEmailChange(userId: string, newEmail: string, currentPassword: string) {
-  const user = await prisma.user.findUniqueOrThrow({ where: { id: userId } });
-  if (!user.passwordHash) throw new Error("no_password_set");
-  const valid = await bcrypt.compare(currentPassword, user.passwordHash);
-  if (!valid) throw new Error("incorrect_current_password");
+  const user = await assertCurrentPassword(userId, currentPassword);
 
   const normalizedEmail = newEmail.toLowerCase().trim();
   const existing = await prisma.user.findUnique({ where: { email: normalizedEmail } });
   if (existing) throw new Error("email_already_in_use");
 
-  if (await wasRecentlySent(userId, "EMAIL_CHANGE")) return;
+  if (await wasRecentlySent(userId, "EMAIL_CHANGE", normalizedEmail)) return;
+  // 打ち間違えて申し込み直した時は、前の宛先のリンクを使えなくする
+  await prisma.accountActionToken.updateMany({
+    where: { userId, kind: "EMAIL_CHANGE", usedAt: null },
+    data: { usedAt: new Date() },
+  });
 
   const token = generateToken();
   await prisma.accountActionToken.create({
@@ -276,6 +289,11 @@ export async function requestEmailChange(userId: string, newEmail: string, curre
   await sendEmailChangeConfirmation(normalizedEmail, user.name, absoluteUrl(`/confirm-email-change/${token}`));
 }
 
+// 確定の画面に出す、変更後のアドレス（無効・期限切れならnull）
+export async function peekEmailChange(token: string) {
+  return consumeToken(token, "EMAIL_CHANGE").then((record) => record.newEmail, () => null);
+}
+
 export async function confirmEmailChange(token: string) {
   const record = await consumeToken(token, "EMAIL_CHANGE");
   if (!record.newEmail || !record.userId) throw new Error("invalid_or_expired_token");
@@ -285,10 +303,20 @@ export async function confirmEmailChange(token: string) {
   const existing = await prisma.user.findUnique({ where: { email: record.newEmail } });
   if (existing) throw new Error("email_already_in_use");
 
+  // 前のアドレスに届いているリンク（ログイン・お知らせのボタン・再設定）は、全部使えなくする
+  const userId = record.userId;
+  // 再設定から24時間たっているパスワードは、先に切り替えておく（まだの申し込みだけを取り消す）
+  const before = await applyDuePendingPassword(userId);
   await prisma.$transaction([
-    prisma.user.update({ where: { id: record.userId }, data: { email: record.newEmail } }),
-    prisma.accountActionToken.update({ where: { id: record.id }, data: { usedAt: new Date() } }),
+    prisma.user.update({ where: { id: userId }, data: { email: record.newEmail, ...NO_PENDING_PASSWORD } }),
+    prisma.accountActionToken.updateMany({ where: { userId, usedAt: null, kind: { not: "APPROVE_WORK_REPORT" } }, data: { usedAt: new Date() } }),
+    prisma.accountActionToken.deleteMany({ where: { userId, kind: "EMAIL_LOGIN" } }),
   ]);
+  try {
+    await sendEmailChangedNotice(before.email, before.name, LEGAL_OPERATOR.email);
+  } catch (error) {
+    console.error("[email-changed-notice] 送信に失敗しました", error);
+  }
 }
 
 // --- マジックリンク（登録確認・パスワードレスログイン） ---------------------
@@ -375,7 +403,7 @@ export async function sendLoginMagicLink(email: string, redirectTo?: string) {
       tokenHash,
       kind: "MAGIC_LINK",
       userId: user.id,
-      redirectTo: redirectTo || null,
+      redirectTo: safeRedirectPath(redirectTo) ?? null,
       codeHash: hashLoginCode(code, tokenHash),
       expiresAt: new Date(Date.now() + LOGIN_MAGIC_LINK_TTL_MS),
     },
@@ -518,6 +546,51 @@ export type PasswordStepResult =
   | { status: "locked"; until: Date }
   | { status: "expired" };
 
+type PasswordCheck = { status: "ok" } | { status: "wrong"; remaining: number } | { status: "locked"; until: Date };
+
+// パスワードが合っているか。続けて間違えたらしばらくロックする（ログインとアカウント設定で、同じ回数を数える）
+async function tryPassword(
+  user: { id: string; passwordLockedUntil: Date | null },
+  passwordHash: string,
+  password: string,
+): Promise<PasswordCheck> {
+  if (user.passwordLockedUntil && user.passwordLockedUntil > new Date()) {
+    return { status: "locked", until: user.passwordLockedUntil };
+  }
+  // 同時に何本も送って回数の上限をすり抜けられないよう、確かめる前に1回分を数えておく
+  const reserved = await prisma.user.updateMany({
+    where: { id: user.id, failedPasswordAttempts: { lt: MAX_PASSWORD_ATTEMPTS } },
+    data: { failedPasswordAttempts: { increment: 1 } },
+  });
+  if (reserved.count > 0 && (await bcrypt.compare(password, passwordHash))) {
+    await prisma.user.update({ where: { id: user.id }, data: { failedPasswordAttempts: 0, passwordLockedUntil: null } });
+    return { status: "ok" };
+  }
+  const { failedPasswordAttempts: attempts } = await prisma.user.findUniqueOrThrow({
+    where: { id: user.id },
+    select: { failedPasswordAttempts: true },
+  });
+  if (reserved.count === 0 || attempts >= MAX_PASSWORD_ATTEMPTS) {
+    const until = new Date(Date.now() + PASSWORD_LOCK_MS);
+    await prisma.user.update({ where: { id: user.id }, data: { failedPasswordAttempts: 0, passwordLockedUntil: until } });
+    return { status: "locked", until };
+  }
+  return { status: "wrong", remaining: MAX_PASSWORD_ATTEMPTS - attempts };
+}
+
+// アカウント設定で、今のパスワードを確かめる
+async function assertCurrentPassword(userId: string, password: string) {
+  const user = await prisma.user.findUniqueOrThrow({ where: { id: userId } });
+  // 再設定から24時間たっていれば、まだログインし直していなくても、新しい方が今のパスワード
+  const due = user.pendingPasswordHash && user.pendingPasswordEffectiveAt && user.pendingPasswordEffectiveAt <= new Date();
+  const passwordHash = due ? user.pendingPasswordHash : user.passwordHash;
+  if (!passwordHash) throw new Error("no_password_set");
+  const checked = await tryPassword(user, passwordHash, password);
+  if (checked.status === "locked") throw new Error("password_locked");
+  if (checked.status === "wrong") throw new Error("incorrect_current_password");
+  return user;
+}
+
 // パスワードを確かめる。続けて間違えたらしばらくロックする。合っていれば
 // トークンに確認済みの印を付ける（実際のログインはconsumeVerifiedPasswordStepで行う）。
 export async function verifyPasswordStep(stepToken: string, password: string): Promise<PasswordStepResult> {
@@ -526,37 +599,11 @@ export async function verifyPasswordStep(stepToken: string, password: string): P
     return { status: "expired" };
   }
   const user = await applyDuePendingPassword(record.userId);
-  if (user.passwordLockedUntil && user.passwordLockedUntil > new Date()) {
-    return { status: "locked", until: user.passwordLockedUntil };
-  }
   if (!user.passwordHash) return { status: "expired" };
+  const checked = await tryPassword(user, user.passwordHash, password);
+  if (checked.status !== "ok") return checked;
 
-  // 同時に何本も送って回数の上限をすり抜けられないよう、確かめる前に1回分を数えておく
-  const reserved = await prisma.user.updateMany({
-    where: { id: user.id, failedPasswordAttempts: { lt: MAX_PASSWORD_ATTEMPTS } },
-    data: { failedPasswordAttempts: { increment: 1 } },
-  });
-  const valid = reserved.count > 0 && (await bcrypt.compare(password, user.passwordHash));
-  if (!valid) {
-    const { failedPasswordAttempts: attempts } = await prisma.user.findUniqueOrThrow({
-      where: { id: user.id },
-      select: { failedPasswordAttempts: true },
-    });
-    if (reserved.count === 0 || attempts >= MAX_PASSWORD_ATTEMPTS) {
-      const until = new Date(Date.now() + PASSWORD_LOCK_MS);
-      await prisma.user.update({
-        where: { id: user.id },
-        data: { failedPasswordAttempts: 0, passwordLockedUntil: until },
-      });
-      return { status: "locked", until };
-    }
-    return { status: "wrong", remaining: MAX_PASSWORD_ATTEMPTS - attempts };
-  }
-
-  await prisma.$transaction([
-    prisma.user.update({ where: { id: user.id }, data: { failedPasswordAttempts: 0, passwordLockedUntil: null } }),
-    prisma.accountActionToken.update({ where: { id: record.id }, data: { verifiedAt: new Date() } }),
-  ]);
+  await prisma.accountActionToken.update({ where: { id: record.id }, data: { verifiedAt: new Date() } });
   return { status: "ok" };
 }
 
@@ -628,6 +675,11 @@ export async function peekEmailLoginRedirect(token: string) {
   return record?.kind === "EMAIL_LOGIN" ? record.redirectTo : null;
 }
 
-export async function revokeEmailLoginLinks(userId: string) {
-  await prisma.accountActionToken.deleteMany({ where: { userId, kind: "EMAIL_LOGIN" } });
+// すべての端末を締め出す時に、お知らせメールの鍵と、端末へのプッシュ通知も止める
+// （通知をオンにしたままの端末は、次にログインした時に戻る）
+async function revokeDeviceAccess(userId: string) {
+  await prisma.$transaction([
+    prisma.accountActionToken.deleteMany({ where: { userId, kind: "EMAIL_LOGIN" } }),
+    prisma.pushSubscription.deleteMany({ where: { userId } }),
+  ]);
 }

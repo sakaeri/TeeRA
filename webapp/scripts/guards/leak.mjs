@@ -41,7 +41,7 @@ const VARIANTS = {
   "staff/invoices": months.map((mm) => ({ month: mm, company: "A-co" })),
   "staff/timecard": [{}, { unscheduled: "1", c: "A-co" }, { bulk: "1" }],
 };
-const SKIP = /^(login|register|forgot|reset|cancel-password|confirm-email|email-actions|invite|terms|privacy|tokushoho|pdf-view)/;
+const SKIP = /^(login|magic-link|register|forgot|reset|cancel-password|confirm-email|email-actions|invite|terms|privacy|tokushoho|pdf-view)/;
 
 const VIEWERS = {
   "B社の管理者": { userId: "B-admin", companyId: "B-co" },

@@ -3,7 +3,7 @@ import { verifySession, getActiveMembership } from "@/lib/auth/session";
 import { CompanyApplicationForm } from "@/components/auth/CompanyApplicationForm";
 import { CreateCompanyForm } from "@/components/auth/CreateCompanyForm";
 import { StaffJoinGuide } from "@/components/auth/StaffJoinGuide";
-import { logoutAction } from "@/app/actions/auth";
+import { LogoutForm } from "@/components/auth/LogoutForm";
 import { findUnansweredInvite } from "@/lib/domain/invites";
 import { findCompanySignupGrant } from "@/lib/domain/signupCodes";
 
@@ -50,11 +50,11 @@ export default async function CreateCompanyPage({
           <CompanyApplicationForm />
         </>
       )}
-      <form action={logoutAction} className="mt-4">
+      <LogoutForm className="mt-4">
         <button type="submit" className="w-full text-center text-sm text-muted hover:text-foreground">
           別のアカウントでログインし直す（ログアウト）
         </button>
-      </form>
+      </LogoutForm>
     </main>
   );
 }
