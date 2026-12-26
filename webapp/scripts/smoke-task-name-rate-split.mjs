@@ -116,13 +116,13 @@ try {
   await admin.goto(`http://localhost:3000/company/invoices?month=${thisMonth}&client=${relId}`);
   await admin.waitForTimeout(500);
   bodyText = await admin.textContent("body");
-  log("invoice page shows 単価未設定 warning for the shift", bodyText.includes("単価未設定") && bodyText.includes("キャディ業務") && bodyText.includes("分離スタッフ"));
-  // 「単価を設定する」から、その依頼主の詳細（単価タブ）が開く
-  await admin.getByRole("link", { name: /の単価を設定する/ }).click();
+  log("invoice page shows 単価が決まらない warning for the shift", bodyText.includes("単価が決まらず") && bodyText.includes("キャディ業務") && bodyText.includes("分離スタッフ"));
+  // 「単価の一覧を開く」から、その依頼主の詳細（単価タブ）が開く
+  await admin.getByRole("link", { name: /の単価の一覧を開く/ }).click();
   await admin.waitForURL(/\/company\/roster\?client=/);
   const ratePanel = admin.locator("div.fixed.inset-0.z-30").last();
-  await ratePanel.getByText("キャンセル規定").first().waitFor({ timeout: 15000 });
-  log("「単価を設定する」で名簿の依頼主の単価タブが開く", true);
+  await ratePanel.getByTestId("client-rate-card").first().waitFor({ timeout: 15000 });
+  log("「単価の一覧を開く」で名簿の依頼主の単価タブが開く", true);
 
   let lineCount = psql(`select count(*) from "InvoiceLine" il join "Invoice" i on i.id=il."invoiceId" where i."companyRelationshipId"='${relId}' and il."shiftId" is not null;`);
   log("no invoice line was auto-created while rate is unset", lineCount === "0");
@@ -156,7 +156,7 @@ try {
   await admin.goto(`http://localhost:3000/company/invoices?month=${thisMonth}&client=${relId}`);
   await admin.waitForTimeout(500);
   bodyText = await admin.textContent("body");
-  log("unresolved warning is gone now that the rate is set", !bodyText.includes("単価未設定"));
+  log("unresolved warning is gone now that the rate is set", !bodyText.includes("単価が決まらず"));
 
   const line = JSON.parse(
     psql(`select json_agg(json_build_object('rate',rate,'hours',hours,'amount',amount))->0 from "InvoiceLine" il join "Invoice" i on i.id=il."invoiceId" where i."companyRelationshipId"='${relId}' and il."shiftId" is not null;`),

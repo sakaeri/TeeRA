@@ -220,7 +220,7 @@ try {
   await expandSalaryGroups(admin);
   const trainingRow = admin.locator("tr").filter({ hasText: "研修" });
   await trainingRow.first().waitFor();
-  await trainingRow.first().getByRole("button", { name: "✕" }).click();
+  await trainingRow.first().getByRole("button", { name: /を消す$/ }).click();
   await admin.getByTestId("excluded-salary-shifts").waitFor({ timeout: 10000 });
   const slipId = psql(`select id from "SalarySlip" where "staffUserId"='${staffId}' and "targetMonth"='${slipMonth}';`);
   log("×で外すと、明細の下に「×で外した勤務」が出る", psql(`select count(*) from "SalarySlipLine" where "salarySlipId"='${slipId}' and "shiftId"='${trainingShift}';`) === "0");

@@ -90,7 +90,7 @@ try {
     "単価を設定済みの業務内容は注意色（オレンジ）で出さない",
     !((await clientPanel.getByText("時給2000円／土日祝2500円").getAttribute("class")) ?? "").includes("amber"),
   );
-  log("キャンセル規定が無い業務内容は「キャンセル規定：規定なし」と出る", clientText.includes("キャンセル規定：規定なし"));
+  log("キャンセル規定が無い業務内容は「キャンセル：なし」と出る", (await clientPanel.getByTestId("rate-cancel-rule").innerText()).includes("なし"));
   await clientPanel.getByText("閉じる").first().click();
   await page.waitForTimeout(300);
 
