@@ -44,6 +44,7 @@ import {
   type ClientOption,
 } from "@/components/company/ContractsView";
 import { ImageDropzone } from "@/components/ImageDropzone";
+import { PromoImageSlider } from "@/components/PromoImageSlider";
 import { PromoImagePicker } from "@/components/PromoImagePicker";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
 
@@ -527,6 +528,7 @@ export function DashboardView({
   const [tab, setTab] = useState<DashboardTab>(initialTab ?? "active");
   const [showTodoForm, setShowTodoForm] = useState(false);
   const [showPromoModal, setShowPromoModal] = useState(false);
+  const [viewingPromoItem, setViewingPromoItem] = useState<PromoItem | null>(null);
   const [editingPromoItem, setEditingPromoItem] = useState<PromoItem | null>(null);
   const [openPopup, setOpenPopup] = useState<PopupKind | null>(initialOpenPopup ?? null);
   // やることリストのチームごとのまとめから開いたときだけ、そのチームの分に絞る（件数カードからは全部）
@@ -617,6 +619,7 @@ export function DashboardView({
         currentUserId={currentUserId}
         promoItems={promoItems}
         promoOrders={promoOrders}
+        onViewPromoItem={setViewingPromoItem}
         onEditPromoItem={setEditingPromoItem}
         onAddPromoItem={() => setShowPromoModal(true)}
         canManagePromo={canCreateTemplate}
@@ -625,6 +628,16 @@ export function DashboardView({
       />
 
       {showPromoModal ? <PromoItemModal onClose={() => setShowPromoModal(false)} /> : null}
+      {viewingPromoItem ? (
+        <PromoItemDetailModal
+          item={viewingPromoItem}
+          onEdit={() => {
+            setEditingPromoItem(viewingPromoItem);
+            setViewingPromoItem(null);
+          }}
+          onClose={() => setViewingPromoItem(null)}
+        />
+      ) : null}
       {editingPromoItem ? (
         <PromoItemModal editingItem={editingPromoItem} onClose={() => setEditingPromoItem(null)} />
       ) : null}
@@ -855,6 +868,55 @@ function PromoMoveButton({ id, direction, disabled }: { id: string; direction: "
         <path d="M5 12l5-5 5 5" strokeLinecap="round" strokeLinejoin="round" />
       </svg>
     </button>
+  );
+}
+
+function PromoVisibilityBadge({ item }: { item: PromoItem }) {
+  return (
+    <span
+      className={`self-start rounded-full px-2 py-0.5 text-[11px] ${
+        item.visibility === "PUBLIC" ? "bg-accent/15 text-accent" : "bg-background text-muted"
+      }`}
+      data-testid="promo-visibility-badge"
+    >
+      {item.visibility === "PUBLIC" ? "フリー掲載" : "自社スタッフのみ"}
+    </span>
+  );
+}
+
+// 販促品の詳細（見るだけ）。直す時は「編集」から
+function PromoItemDetailModal({ item, onEdit, onClose }: { item: PromoItem; onEdit: () => void; onClose: () => void }) {
+  const images = item.imageUrls.length > 0 ? item.imageUrls : item.imageUrl ? [item.imageUrl] : [];
+  return (
+    <div className="fixed inset-0 z-30 flex items-center justify-center bg-black/30 p-4" onClick={onClose}>
+      <div
+        role="dialog"
+        aria-label={item.name}
+        className="max-h-popup w-full max-w-sm overflow-y-auto rounded-2xl bg-white p-6 shadow-lg"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="mb-3 flex items-start justify-between gap-3">
+          <h3 className="font-serif-jp text-lg font-bold text-primary">{item.name}</h3>
+          <button type="button" onClick={onClose} aria-label="閉じる" className="shrink-0 text-muted">
+            ✕
+          </button>
+        </div>
+        <PromoImageSlider images={images} />
+        <div className="mb-2 flex flex-wrap items-center gap-2">
+          <span className="font-serif-jp text-lg font-bold text-primary">{item.pointsCost}pt</span>
+          <span className="text-sm text-muted">残{item.stock}個</span>
+          <PromoVisibilityBadge item={item} />
+        </div>
+        {item.description ? <p className="whitespace-pre-line text-sm text-muted">{item.description}</p> : null}
+        <button
+          type="button"
+          onClick={onEdit}
+          className="mt-4 w-full rounded-lg border border-border px-4 py-2 text-sm font-semibold hover:border-primary hover:text-primary"
+        >
+          編集
+        </button>
+      </div>
+    </div>
   );
 }
 
@@ -1755,6 +1817,7 @@ function TodoSection({
   currentUserId,
   promoItems,
   promoOrders,
+  onViewPromoItem,
   onEditPromoItem,
   onAddPromoItem,
   canManagePromo,
@@ -1773,6 +1836,7 @@ function TodoSection({
   currentUserId: string;
   promoItems: PromoItem[];
   promoOrders: PromoOrder[];
+  onViewPromoItem: (item: PromoItem) => void;
   onEditPromoItem: (item: PromoItem) => void;
 }) {
   const [pending, startTransition] = useTransition();
@@ -2023,28 +2087,24 @@ function TodoSection({
           <div className="grid grid-cols-2 gap-4 sm:grid-cols-4">
             {promoItems.map((p, idx) => (
               <div key={p.id} className="flex flex-col gap-2" data-testid="admin-promo-item">
-                <div className="relative">
-                  {p.imageUrl ? (
-                    // eslint-disable-next-line @next/next/no-img-element
-                    <img src={p.imageUrl} alt="" className="aspect-square w-full rounded-xl object-cover" />
-                  ) : (
-                    <div className="flex aspect-square w-full items-center justify-center rounded-xl border-2 border-dashed border-border text-xs text-muted">
-                      画像なし
-                    </div>
-                  )}
-                  <span className="absolute right-2 top-2 rounded-full bg-white/90 px-2 py-0.5 text-xs font-semibold text-primary shadow">
-                    残{p.stock}個
+                {/* 画像か名前を押すと詳細が開く */}
+                <button type="button" onClick={() => onViewPromoItem(p)} className="flex flex-col gap-2 text-left" data-testid="admin-promo-open">
+                  <span className="relative block w-full">
+                    {p.imageUrl ? (
+                      // eslint-disable-next-line @next/next/no-img-element
+                      <img src={p.imageUrl} alt="" className="aspect-square w-full rounded-xl object-cover" />
+                    ) : (
+                      <span className="flex aspect-square w-full items-center justify-center rounded-xl border-2 border-dashed border-border text-xs text-muted">
+                        画像なし
+                      </span>
+                    )}
+                    <span className="absolute right-2 top-2 rounded-full bg-white/90 px-2 py-0.5 text-xs font-semibold text-primary shadow">
+                      残{p.stock}個
+                    </span>
                   </span>
-                </div>
-                <p className="text-sm font-medium">{p.name}</p>
-                <span
-                  className={`self-start rounded-full px-2 py-0.5 text-[11px] ${
-                    p.visibility === "PUBLIC" ? "bg-accent/15 text-accent" : "bg-background text-muted"
-                  }`}
-                  data-testid="promo-visibility-badge"
-                >
-                  {p.visibility === "PUBLIC" ? "フリー掲載" : "自社スタッフのみ"}
-                </span>
+                  <span className="text-sm font-medium">{p.name}</span>
+                </button>
+                <PromoVisibilityBadge item={p} />
                 <div className="flex gap-1">
                   <PromoMoveButton id={p.id} direction="up" disabled={idx === 0} />
                   <PromoMoveButton id={p.id} direction="down" disabled={idx === promoItems.length - 1} />
