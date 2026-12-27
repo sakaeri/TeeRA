@@ -4,7 +4,7 @@ import { extractMagicLinkFromLog } from "./_lib/magicLinkAuth.mjs";
 import { fillPersonName } from "./_lib/personName.mjs";
 
 // お気に入り（❤️）：
-// ・スタッフは商品に❤️を付け外しでき、「お気に入り」の欄に出る。いちばん近い目標が上に1つ出る
+// ・スタッフは商品に❤️を付け外しでき、上の「お気に入り」に、近い順に並ぶ
 // ・会社には人数だけが出る（誰が押したかは出ない）。フリー掲載は自社の人数も分けて出る
 
 function log(label, ok) {
@@ -87,17 +87,16 @@ try {
   const list = staffB.getByTestId("promo-list");
   await list.waitFor();
   const heart = (name) => list.locator("li", { hasText: name }).getByRole("button", { name: "お気に入り" });
-  log("最初は目標が出ない", (await staffB.getByTestId("promo-goal").count()) === 0);
-  await staffB.getByRole("button", { name: "お気に入り", exact: true }).filter({ hasText: "お気に入り" }).click();
-  log("空の時は押し方が出る", await staffB.getByText("欲しい商品の♡を押すと、ここに出ます。").isVisible());
-  await staffB.getByRole("button", { name: "商品一覧" }).click();
+  const fav = staffB.getByTestId("promo-favorites");
+  const rows = fav.locator("li");
+  log("最初は「お気に入り」が出ない", (await fav.count()) === 0);
 
   for (const n of [watch, sold, cap]) await heart(n).click();
   log("押すと色が変わる", (await heart(watch).getAttribute("aria-pressed")) === "true");
   log("押しても詳細は開かない", (await staffB.getByText("貯めると交換できます").count()) === 0);
   log("保存される", await until(() => count(watchId) === 1 && count(capId) === 1));
-  const goal = staffB.getByTestId("promo-goal");
-  log("目標は、在庫切れを飛ばしていちばん近い物", (await goal.innerText()).includes(watch) && (await goal.innerText()).includes("あと30pt"));
+  const firstRow = await rows.first().innerText();
+  log("上に近い順で並び、在庫切れは後ろ", (await rows.count()) === 3 && firstRow.includes(watch) && firstRow.includes("あと30pt"));
 
   // 詳細からも付けられる
   await list.getByText(towel).click();
@@ -105,19 +104,16 @@ try {
   await staffB.locator(".fixed").getByRole("button", { name: "お気に入り" }).click();
   log("詳細からも保存される", await until(() => count(towelId) === 1));
   await staffB.getByRole("button", { name: "✕" }).click();
-  log("届いている物は「交換できます」", (await goal.innerText()).includes(towel) && (await goal.innerText()).includes("交換できます"));
+  log("届いている物は「交換できます」", (await rows.first().innerText()).includes(towel) && (await rows.first().innerText()).includes("交換できます"));
 
   await staffB.reload();
-  await goal.waitFor();
-  if (process.env.SHOT) await staffB.screenshot({ path: `${process.env.SHOT}/fav-list.png`, fullPage: true });
-  await staffB.getByRole("button", { name: "お気に入り", exact: true }).filter({ hasText: "お気に入り" }).click();
-  const rows = staffB.getByTestId("promo-favorites").locator("li");
+  await fav.waitFor();
   const texts = await rows.allInnerTexts();
-  log("読み込み直しても残り、ポイントが少ない順に並ぶ", [sold, towel, watch, cap].every((n, i) => texts[i]?.includes(n)) && texts.length === 4);
-  log("在庫切れ・あと何pt が出る", texts[0].includes("在庫切れ") && texts[2].includes("あと30pt") && texts[3].includes("あと230pt"));
-  if (process.env.SHOT) await staffB.screenshot({ path: `${process.env.SHOT}/fav-tab.png`, fullPage: true });
-  await rows.filter({ hasText: towel }).getByRole("button", { name: "お気に入り" }).click();
-  log("外すと欄から消える", (await rows.count()) === 3 && (await until(() => count(towelId) === 0)));
+  log("読み込み直しても残り、近い順に並ぶ", [towel, watch, cap, sold].every((n, i) => texts[i]?.includes(n)) && texts.length === 4);
+  log("在庫切れ・あと何pt が出る", texts[3].includes("在庫切れ") && texts[1].includes("あと30pt") && texts[2].includes("あと230pt"));
+  if (process.env.SHOT) await staffB.screenshot({ path: `${process.env.SHOT}/fav-list.png`, fullPage: true });
+  await heart(towel).click();
+  log("外すと上からも消える", (await rows.count()) === 3 && (await until(() => count(towelId) === 0)));
 
   // 会社側
   const stats = async (page, name) => {

@@ -132,7 +132,7 @@ export function StaffPointsView({
   savedPostalCode: string;
 }) {
   const router = useRouter();
-  const [tab, setTab] = useState<"list" | "favorites" | "orders">("list");
+  const [tab, setTab] = useState<"list" | "orders">("list");
   const [favorites, setFavorites] = useState<Set<string>>(() => new Set(favoriteIds));
   function markFavorite(id: string, on: boolean) {
     setFavorites((prev) => {
@@ -212,13 +212,12 @@ export function StaffPointsView({
     setDetailItem(i);
   }
 
-  // お気に入りは、交換に近い（ポイントが少ない）順
+  // お気に入りは、交換に近い（ポイントが少ない）順。在庫切れともう注文した物は後ろ
+  const canAim = (i: Item) => i.stock > 0 && !pendingOrders[i.id];
   const favoriteItems = sortItems(
     [...items, ...publicItems].filter((i) => favorites.has(i.id)),
     "pointsAsc",
-  );
-  // 上に出す目標は1つだけ。もう注文した物と在庫切れは目標にしない
-  const goal = favoriteItems.find((i) => i.stock > 0 && !pendingOrders[i.id]);
+  ).sort((a, b) => Number(canAim(b)) - Number(canAim(a)));
 
   function renderGrid(list: Item[], emptyText: string) {
     return (
@@ -346,22 +345,34 @@ export function StaffPointsView({
         </div>
       </section>
 
-      {goal ? (
-        <button
-          type="button"
-          onClick={() => openDetail(goal)}
-          data-testid="promo-goal"
-          className="flex w-full items-center gap-3 rounded-2xl border border-accent/50 bg-white p-3 text-left hover:border-accent"
-        >
-          <PromoThumb url={goal.imageUrl} />
-          <span className="min-w-0 flex-1">
-            <span className="mb-1 flex items-center gap-1 text-sm font-semibold">
-              <HeartIcon filled className="h-3.5 w-3.5 shrink-0 text-rose-500" />
-              <span className="truncate">{goal.name}</span>
-            </span>
-            <GoalProgress item={goal} balance={balance} />
-          </span>
-        </button>
+      {favoriteItems.length > 0 ? (
+        <section aria-label="お気に入り">
+          <h2 className="mb-2 flex items-center gap-1 text-sm font-semibold text-primary">
+            <HeartIcon filled className="h-4 w-4 text-rose-500" />
+            お気に入り
+          </h2>
+          {/* 2つ以上は横にスライド（次のカードを少し見せて、続きがあると分かるようにする） */}
+          <ul
+            className="-mx-6 flex snap-x scroll-px-6 gap-3 overflow-x-auto px-6 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+            data-testid="promo-favorites"
+          >
+            {favoriteItems.map((i) => (
+              <li key={i.id} className={`shrink-0 snap-start ${favoriteItems.length > 1 ? "w-[82%] sm:w-[48%]" : "w-full"}`}>
+                <button
+                  type="button"
+                  onClick={() => openDetail(i)}
+                  className="flex w-full items-center gap-3 rounded-2xl border border-border bg-white p-3 text-left hover:border-accent"
+                >
+                  <PromoThumb url={i.imageUrl} />
+                  <span className="min-w-0 flex-1">
+                    <span className="mb-1 block truncate text-sm font-medium">{i.name}</span>
+                    <GoalProgress item={i} balance={balance} pendingSince={pendingOrders[i.id]} />
+                  </span>
+                </button>
+              </li>
+            ))}
+          </ul>
+        </section>
       ) : null}
 
       <div className="flex gap-1 border-b border-border">
@@ -371,13 +382,6 @@ export function StaffPointsView({
           className={`border-b-2 px-3 py-2 text-sm font-semibold ${tab === "list" ? "border-accent text-primary" : "border-transparent text-muted"}`}
         >
           商品一覧
-        </button>
-        <button
-          type="button"
-          onClick={() => setTab("favorites")}
-          className={`border-b-2 px-3 py-2 text-sm font-semibold ${tab === "favorites" ? "border-accent text-primary" : "border-transparent text-muted"}`}
-        >
-          お気に入り
         </button>
         <button
           type="button"
@@ -418,22 +422,6 @@ export function StaffPointsView({
           {/* 所属先の分とほかの会社のフリー掲載を1つの一覧に。おすすめ順は所属先が先、ほかの会社の分にはカードに「提供：」が出る */}
           <div data-testid="promo-list">{renderGrid(sortItems([...items, ...publicItems], sortKey), "商品がありません。")}</div>
         </div>
-      ) : tab === "favorites" ? (
-        <ul className="flex flex-col gap-2" data-testid="promo-favorites">
-          {favoriteItems.map((i) => (
-            <li key={i.id} className="flex items-center gap-1 rounded-xl border border-border bg-white/60 pr-1.5">
-              <button type="button" onClick={() => openDetail(i)} className="flex min-w-0 flex-1 items-center gap-3 p-3 text-left">
-                <PromoThumb url={i.imageUrl} />
-                <span className="min-w-0 flex-1">
-                  <span className="mb-1 block truncate text-sm font-medium">{i.name}</span>
-                  <GoalProgress item={i} balance={balance} pendingSince={pendingOrders[i.id]} />
-                </span>
-              </button>
-              <FavoriteButton on onToggle={() => toggleFavorite(i.id)} />
-            </li>
-          ))}
-          {favoriteItems.length === 0 ? <p className="py-4 text-center text-sm text-muted">欲しい商品の♡を押すと、ここに出ます。</p> : null}
-        </ul>
       ) : (
         <ul className="flex flex-col gap-2">
           {orders.map((o) => (
