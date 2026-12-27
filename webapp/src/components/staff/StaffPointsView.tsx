@@ -66,16 +66,23 @@ function formatMD(iso: string) {
   return `${d.getMonth() + 1}/${d.getDate()}`;
 }
 
-function FavoriteButton({ on, onToggle, className = "h-9 w-9" }: { on: boolean; onToggle: () => void; className?: string }) {
+// onImage＝商品の画像に重ねる時。画像を隠さないよう印は小さくし、押せる広さはそのままにする
+function FavoriteButton({ on, onToggle, onImage = false }: { on: boolean; onToggle: () => void; onImage?: boolean }) {
   return (
     <button
       type="button"
       aria-label="お気に入り"
       aria-pressed={on}
       onClick={onToggle}
-      className={`flex shrink-0 items-center justify-center rounded-full ${on ? "text-rose-500" : "text-muted"} ${className}`}
+      className={`flex h-9 w-9 shrink-0 items-center justify-center ${on ? "text-rose-500" : "text-muted"} ${onImage ? "absolute right-0.5 top-0.5" : ""}`}
     >
-      <HeartIcon filled={on} className="h-5 w-5" />
+      {onImage ? (
+        <span className="flex h-6 w-6 items-center justify-center rounded-full bg-white/85 shadow-sm">
+          <HeartIcon filled={on} className="h-3.5 w-3.5" />
+        </span>
+      ) : (
+        <HeartIcon filled={on} className="h-5 w-5" />
+      )}
     </button>
   );
 }
@@ -256,7 +263,7 @@ export function StaffPointsView({
                 <FavoriteButton
                   on={favorites.has(i.id)}
                   onToggle={() => toggleFavorite(i.id)}
-                  className="absolute right-2 top-2 h-8 w-8 bg-white/90 shadow"
+                  onImage
                 />
               </li>
             );
