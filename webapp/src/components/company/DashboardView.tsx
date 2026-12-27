@@ -874,7 +874,7 @@ function PromoMoveButton({ id, direction, disabled }: { id: string; direction: "
 function PromoVisibilityBadge({ item }: { item: PromoItem }) {
   return (
     <span
-      className={`self-start rounded-full px-2 py-0.5 text-[11px] ${
+      className={`rounded-full px-2 py-0.5 text-[11px] ${
         item.visibility === "PUBLIC" ? "bg-accent/15 text-accent" : "bg-background text-muted"
       }`}
       data-testid="promo-visibility-badge"
@@ -2104,7 +2104,9 @@ function TodoSection({
                   </span>
                   <span className="text-sm font-medium">{p.name}</span>
                 </button>
-                <PromoVisibilityBadge item={p} />
+                <div className="flex">
+                  <PromoVisibilityBadge item={p} />
+                </div>
                 <div className="flex gap-1">
                   <PromoMoveButton id={p.id} direction="up" disabled={idx === 0} />
                   <PromoMoveButton id={p.id} direction="down" disabled={idx === promoItems.length - 1} />
