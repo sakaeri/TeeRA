@@ -2,7 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { requireCompanyStaffRole } from "@/lib/auth/session";
-import { redeemPromoItem } from "@/lib/domain/promo";
+import { redeemPromoItem, setPromoFavorite } from "@/lib/domain/promo";
 import { notifyCompanyOfPromoOrder } from "@/lib/domain/emailNotifications";
 
 export async function redeemPromoItemAction(
@@ -32,6 +32,19 @@ export async function redeemPromoItemAction(
     // を開いた時も古い（交換できるように見える）表示のままになる。
     revalidatePath("/staff/points");
     return { error: error instanceof Error ? error.message : "unknown" };
+  }
+  revalidatePath("/staff/points");
+  return { error: null };
+}
+
+export async function setPromoFavoriteAction(promoItemId: string, favorite: boolean): Promise<{ error: string | null }> {
+  const { userId } = await requireCompanyStaffRole();
+  try {
+    await setPromoFavorite(userId, promoItemId, favorite === true);
+  } catch {
+    // 商品が削除された・掲載をやめた時など
+    revalidatePath("/staff/points");
+    return { error: "failed" };
   }
   revalidatePath("/staff/points");
   return { error: null };

@@ -8,6 +8,45 @@ export async function listPromoItems(companyId: string) {
   return prisma.promoItem.findMany({ where: { companyId }, orderBy: PROMO_ORDER });
 }
 
+// 商品ごとの❤️の人数と、交換された回数。人数だけで、誰が押したかは返さない。
+// ownFavorites＝今の自社スタッフの分。自社スタッフのみの商品は、辞めた人の❤️を数えない
+export async function listPromoItemStats(companyId: string) {
+  const [all, own, redemptions] = await Promise.all([
+    prisma.promoFavorite.groupBy({ by: ["promoItemId"], where: { promoItem: { companyId } }, _count: true }),
+    prisma.promoFavorite.groupBy({
+      by: ["promoItemId"],
+      where: { promoItem: { companyId }, staff: { companyMemberships: { some: { companyId } } } },
+      _count: true,
+    }),
+    prisma.promoRedemption.groupBy({ by: ["promoItemId"], where: { promoItem: { companyId } }, _count: true }),
+  ]);
+  const toMap = (rows: { promoItemId: string; _count: number }[]) => new Map(rows.map((r) => [r.promoItemId, r._count]));
+  return { allFavorites: toMap(all), ownFavorites: toMap(own), redemptions: toMap(redemptions) };
+}
+
+export async function listFavoritePromoItemIds(staffUserId: string) {
+  const rows = await prisma.promoFavorite.findMany({ where: { staffUserId }, select: { promoItemId: true } });
+  return rows.map((r) => r.promoItemId);
+}
+
+// ❤️を付ける／外す。付けられるのは、そのスタッフの商品一覧に出る販促品だけ
+export async function setPromoFavorite(staffUserId: string, promoItemId: string, favorite: boolean) {
+  if (!favorite) {
+    await prisma.promoFavorite.deleteMany({ where: { staffUserId, promoItemId } });
+    return;
+  }
+  const item = await prisma.promoItem.findFirst({
+    where: {
+      id: promoItemId,
+      OR: [{ visibility: "PUBLIC" }, { company: { memberships: { some: { userId: staffUserId } } } }],
+    },
+    select: { id: true },
+  });
+  if (!item) throw new Error("not_available");
+  // 続けて2回押しても1件のまま
+  await prisma.promoFavorite.createMany({ data: [{ staffUserId, promoItemId }], skipDuplicates: true });
+}
+
 // 会社が決めた並び順（同じ番号なら古い順）
 const PROMO_ORDER = [{ sortOrder: "asc" as const }, { createdAt: "asc" as const }];
 

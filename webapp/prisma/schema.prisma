@@ -74,6 +74,7 @@ model User {
   staffContracts                      StaffContract[]
   pointsLedgerEntries                 StaffPointsLedgerEntry[]
   promoRedemptions                    PromoRedemption[]
+  promoFavorites                      PromoFavorite[]
   conflictOverridesConfirmed          ConflictOverride[]
   salarySlips                         SalarySlip[]
   staffInvoices                       StaffInvoice[]
@@ -1939,6 +1940,20 @@ model PromoItem {
 
   company     Company           @relation(fields: [companyId], references: [id], onDelete: Cascade)
   redemptions PromoRedemption[]
+  favorites   PromoFavorite[]
+}
+
+// スタッフが❤️を押した販促品。会社には人数だけを出す（誰が押したかは見せない）
+model PromoFavorite {
+  staffUserId String
+  promoItemId String
+  createdAt   DateTime @default(now())
+
+  staff     User      @relation(fields: [staffUserId], references: [id], onDelete: Cascade)
+  promoItem PromoItem @relation(fields: [promoItemId], references: [id], onDelete: Cascade)
+
+  @@id([staffUserId, promoItemId])
+  @@index([promoItemId])
 }
 
 enum PromoRedemptionStatus {

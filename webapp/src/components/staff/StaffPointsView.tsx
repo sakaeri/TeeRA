@@ -1,10 +1,11 @@
 "use client";
 
 import { useEffect, useState, useTransition } from "react";
+import { HeartIcon } from "@/components/HeartIcon";
 import { PromoImageSlider } from "@/components/PromoImageSlider";
 import { InfoPopupButton } from "@/components/InfoPopupButton";
 import { useRouter } from "next/navigation";
-import { redeemPromoItemAction } from "@/app/staff/points/actions";
+import { redeemPromoItemAction, setPromoFavoriteAction } from "@/app/staff/points/actions";
 
 type Item = {
   id: string;
@@ -65,11 +66,57 @@ function formatMD(iso: string) {
   return `${d.getMonth() + 1}/${d.getDate()}`;
 }
 
+// onImage＝商品の画像に重ねる時。画像を隠さないよう印は小さくし、押せる広さはそのままにする
+function FavoriteButton({ on, onToggle, onImage = false }: { on: boolean; onToggle: () => void; onImage?: boolean }) {
+  return (
+    <button
+      type="button"
+      aria-label="お気に入り"
+      aria-pressed={on}
+      onClick={onToggle}
+      className={`flex h-9 w-9 shrink-0 items-center justify-center ${on ? "text-rose-500" : "text-muted"} ${onImage ? "absolute right-0.5 top-0.5" : ""}`}
+    >
+      {onImage ? (
+        <span className="flex h-6 w-6 items-center justify-center rounded-full bg-white/85 shadow-sm">
+          <HeartIcon filled={on} className="h-3.5 w-3.5" />
+        </span>
+      ) : (
+        <HeartIcon filled={on} className="h-5 w-5" />
+      )}
+    </button>
+  );
+}
+
+// お気に入りの商品まで、あと何ptか（ゲージつき）
+function GoalProgress({ item, balance, pendingSince }: { item: Item; balance: number; pendingSince?: string }) {
+  const remaining = item.pointsCost - balance;
+  const label = pendingSince
+    ? `${formatMD(pendingSince)}注文済み`
+    : item.stock <= 0
+      ? "在庫切れ"
+      : remaining > 0
+        ? `あと${remaining}pt`
+        : "交換できます";
+  const pct = Math.max(0, Math.min(100, (balance / Math.max(1, item.pointsCost)) * 100));
+  return (
+    <span className="block">
+      <span className="flex items-baseline justify-between gap-2 text-xs">
+        <span className="font-bold text-primary">{label}</span>
+        <span className="tabular-nums text-muted">{item.pointsCost}pt</span>
+      </span>
+      <span className="mt-1 block h-1.5 overflow-hidden rounded-full bg-border">
+        <span className="block h-full rounded-full bg-accent" style={{ width: `${pct}%` }} />
+      </span>
+    </span>
+  );
+}
+
 export function StaffPointsView({
   balance,
   tier,
   items,
   publicItems = [],
+  favoriteIds,
   orders,
   pendingOrders,
   savedAddress,
@@ -82,6 +129,8 @@ export function StaffPointsView({
   items: Item[];
   // ほかの会社のフリー掲載の販促品
   publicItems?: Item[];
+  // ❤️を押した商品のID
+  favoriteIds: string[];
   orders: Order[];
   pendingOrders: Record<string, string>;
   savedAddress: string;
@@ -91,6 +140,22 @@ export function StaffPointsView({
 }) {
   const router = useRouter();
   const [tab, setTab] = useState<"list" | "orders">("list");
+  const [favorites, setFavorites] = useState<Set<string>>(() => new Set(favoriteIds));
+  function markFavorite(id: string, on: boolean) {
+    setFavorites((prev) => {
+      const next = new Set(prev);
+      if (on) next.add(id);
+      else next.delete(id);
+      return next;
+    });
+  }
+  // 押したらすぐ色を変え、保存できなかった時だけ戻す
+  async function toggleFavorite(id: string) {
+    const on = !favorites.has(id);
+    markFavorite(id, on);
+    const result = await setPromoFavoriteAction(id, on).catch(() => ({ error: "failed" }));
+    if (result.error) markFavorite(id, !on);
+  }
   const [sortKey, setSortKey] = useState<SortKey>("recommended");
   // 選んだ並び順は、この端末で覚えておく（次に開いた時もそのまま）
   useEffect(() => {
@@ -147,6 +212,20 @@ export function StaffPointsView({
     });
   }
 
+  function openDetail(i: Item) {
+    // 前回この商品の交換に失敗した時のエラー文言が、状況が変わった後（在庫が
+    // 戻った等）に再度開いた時まで残ってしまわないよう、開くたびにクリアする。
+    setErrors((prev) => ({ ...prev, [i.id]: "" }));
+    setDetailItem(i);
+  }
+
+  // お気に入りは、交換に近い（ポイントが少ない）順。在庫切れともう注文した物は後ろ
+  const canAim = (i: Item) => i.stock > 0 && !pendingOrders[i.id];
+  const favoriteItems = sortItems(
+    [...items, ...publicItems].filter((i) => favorites.has(i.id)),
+    "pointsAsc",
+  ).sort((a, b) => Number(canAim(b)) - Number(canAim(a)));
+
   function renderGrid(list: Item[], emptyText: string) {
     return (
         <ul className="grid grid-cols-3 gap-3 sm:grid-cols-4">
@@ -154,17 +233,11 @@ export function StaffPointsView({
             const pendingSince = pendingOrders[i.id];
             const outOfStock = i.stock <= 0;
             return (
-              <li key={i.id}>
+              <li key={i.id} className="relative">
                 <button
                   type="button"
-                  onClick={() => {
-                    // 前回この商品の交換に失敗した時のエラー文言が、状況が
-                    // 変わった後（在庫が戻った等）に再度開いた時まで残って
-                    // しまわないよう、開くたびにクリアする。
-                    setErrors((prev) => ({ ...prev, [i.id]: "" }));
-                    setDetailItem(i);
-                  }}
-                  className="block h-full w-full rounded-xl border border-border bg-white/60 p-1.5 text-left text-sm hover:border-primary"
+                  onClick={() => openDetail(i)}
+                  className="flex h-full w-full flex-col rounded-xl border border-border bg-white/60 p-1.5 text-left text-sm hover:border-primary"
                 >
                   <div className="relative mb-2 aspect-square w-full overflow-hidden rounded-lg bg-background">
                     {i.imageUrl ? (
@@ -187,6 +260,11 @@ export function StaffPointsView({
                     </p>
                   ) : null}
                 </button>
+                <FavoriteButton
+                  on={favorites.has(i.id)}
+                  onToggle={() => toggleFavorite(i.id)}
+                  onImage
+                />
               </li>
             );
           })}
@@ -274,6 +352,36 @@ export function StaffPointsView({
         </div>
       </section>
 
+      {favoriteItems.length > 0 ? (
+        <section aria-label="お気に入り">
+          <h2 className="mb-2 flex items-center gap-1 text-sm font-semibold text-primary">
+            <HeartIcon filled className="h-4 w-4 text-rose-500" />
+            お気に入り
+          </h2>
+          {/* 2つ以上は横にスライド（次のカードを少し見せて、続きがあると分かるようにする） */}
+          <ul
+            className="-mx-6 flex snap-x scroll-px-6 gap-3 overflow-x-auto px-6 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+            data-testid="promo-favorites"
+          >
+            {favoriteItems.map((i) => (
+              <li key={i.id} className={`shrink-0 snap-start ${favoriteItems.length > 1 ? "w-[82%] sm:w-[48%]" : "w-full"}`}>
+                <button
+                  type="button"
+                  onClick={() => openDetail(i)}
+                  className="flex w-full items-center gap-3 rounded-2xl border border-border bg-white p-3 text-left hover:border-accent"
+                >
+                  <PromoThumb url={i.imageUrl} />
+                  <span className="min-w-0 flex-1">
+                    <span className="mb-1 block truncate text-sm font-medium">{i.name}</span>
+                    <GoalProgress item={i} balance={balance} pendingSince={pendingOrders[i.id]} />
+                  </span>
+                </button>
+              </li>
+            ))}
+          </ul>
+        </section>
+      ) : null}
+
       <div className="flex gap-1 border-b border-border">
         <button
           type="button"
@@ -341,6 +449,8 @@ export function StaffPointsView({
         <ItemDetailModal
           key={detailItem.id}
           item={detailItem}
+          favorite={favorites.has(detailItem.id)}
+          onToggleFavorite={() => toggleFavorite(detailItem.id)}
           balance={balance}
           pending={pending}
           pendingSince={pendingOrders[detailItem.id]}
@@ -361,8 +471,19 @@ export function StaffPointsView({
   );
 }
 
+function PromoThumb({ url }: { url: string }) {
+  return url ? (
+    // eslint-disable-next-line @next/next/no-img-element
+    <img src={url} alt="" className="h-14 w-14 shrink-0 rounded-lg bg-background object-cover" />
+  ) : (
+    <span className="h-14 w-14 shrink-0 rounded-lg bg-background" />
+  );
+}
+
 function ItemDetailModal({
   item,
+  favorite,
+  onToggleFavorite,
   balance,
   pending,
   pendingSince,
@@ -379,6 +500,8 @@ function ItemDetailModal({
   onClose,
 }: {
   item: Item;
+  favorite: boolean;
+  onToggleFavorite: () => void;
   balance: number;
   pending: boolean;
   pendingSince?: string;
@@ -413,7 +536,10 @@ function ItemDetailModal({
         </div>
         {item.companyName ? <p className="-mt-2 mb-3 text-xs text-muted">提供：{item.companyName}（発送もこの会社がします）</p> : null}
         <PromoImageSlider images={images} />
-        <p className="mb-1 font-serif-jp text-lg font-bold text-primary">{item.pointsCost}pt</p>
+        <div className="mb-1 flex items-center justify-between">
+          <p className="font-serif-jp text-lg font-bold text-primary">{item.pointsCost}pt</p>
+          <FavoriteButton on={favorite} onToggle={onToggleFavorite} />
+        </div>
         {item.description ? <p className="mb-3 whitespace-pre-line text-sm text-muted">{item.description}</p> : null}
 
         {!canRedeem ? (

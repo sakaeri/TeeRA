@@ -12,7 +12,7 @@ import {
   listManualTodos,
   listDashboardAudience,
 } from "@/lib/domain/dashboard";
-import { listPromoItems, listRedemptionsForCompany } from "@/lib/domain/promo";
+import { listPromoItems, listPromoItemStats, listRedemptionsForCompany } from "@/lib/domain/promo";
 import { listTemplates, listUploadOnlyTemplates, sortTemplatesByUsage, contractedStaffNames } from "@/lib/domain/contracts";
 import { listClients } from "@/lib/domain/relationships";
 import { prisma } from "@/lib/prisma";
@@ -85,6 +85,7 @@ export default async function CompanyDashboardPage({ searchParams }: PageProps<"
     resolvedTodos,
     audience,
     promoItems,
+    promoStats,
     redemptions,
     templates,
     uploadOnlyTemplates,
@@ -95,6 +96,7 @@ export default async function CompanyDashboardPage({ searchParams }: PageProps<"
     listManualTodos(membership.companyId, "RESOLVED"),
     listDashboardAudience(membership.companyId),
     listPromoItems(membership.companyId),
+    listPromoItemStats(membership.companyId),
     // 注文には送り先の住所・電話が入っているので、発送できる人（本部）にだけ出す
     canManage(membership) ? listRedemptionsForCompany(membership.companyId) : [],
     listTemplates(membership.companyId),
@@ -201,6 +203,9 @@ export default async function CompanyDashboardPage({ searchParams }: PageProps<"
           stock: p.stock,
           description: p.description,
           visibility: p.visibility === "PUBLIC" ? ("PUBLIC" as const) : ("OWN_STAFF" as const),
+          favoriteCount: (p.visibility === "PUBLIC" ? promoStats.allFavorites : promoStats.ownFavorites).get(p.id) ?? 0,
+          ownFavoriteCount: promoStats.ownFavorites.get(p.id) ?? 0,
+          redeemedCount: promoStats.redemptions.get(p.id) ?? 0,
         }))}
         promoOrders={redemptions.map((r) => ({
           external: r.external,

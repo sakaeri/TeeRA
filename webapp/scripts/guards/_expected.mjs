@@ -15,6 +15,7 @@ export const ALLOWED = {
   "A社の一般スタッフ": {
     loadContractConsentAction: "自分の契約書",
     redeemPromoItemAction: "自分の会社の交換品と交換できる",
+    setPromoFavoriteAction: "自分の会社の交換品をお気に入りにできる",
   },
   "A社のリーダー": {
     resolveTodoAction: SHARED, reopenTodoAction: SHARED, addTodoCommentAction: SHARED,
