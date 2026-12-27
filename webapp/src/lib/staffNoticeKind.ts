@@ -38,7 +38,7 @@ export function classifyStaffNotice(n: { message: string; companyId: string; cre
   if (report) {
     return { kind: "report", link: { href: shiftDayHref(nearestDate(Number(report[1]), Number(report[2]), n.createdAt)), label: "業務報告を見る" } };
   }
-  const shift = text.match(/^(\d{1,2})月(\d{1,2})日（.）.*(シフトはなくなりました|勤務先が変わりました)/);
+  const shift = text.match(/^(\d{1,2})月(\d{1,2})日（.）.*(シフトはなくなりました|勤務先が変わりました|の出勤時間[はが])/);
   if (shift) {
     return { kind: "shift", link: { href: shiftDayHref(nearestDate(Number(shift[1]), Number(shift[2]), n.createdAt)), label: "カレンダーで見る" } };
   }

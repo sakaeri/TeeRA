@@ -25,7 +25,7 @@ function psql(sql) {
 
 const browser = await chromium.launch({ executablePath: "/opt/pw-browsers/chromium" });
 const admin = await (await browser.newContext()).newPage();
-const staff = await (await browser.newContext({ viewport: { width: 390, height: 844 } })).newPage();
+const staff = await (await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2 })).newPage();
 const suffix = Date.now();
 const companyName = `明細共有確認株式会社${suffix}`;
 
@@ -95,6 +95,19 @@ try {
   const list = staff.locator("main li");
   log("再発行しても、その月は1行のまま（印は付けない）", (await list.count()) === 1 && !(await list.innerText()).includes("修正"));
 
+  // 前の年の明細がある時は、年ごとにまとまり、いちばん新しい年だけ開いている
+  log("1年分だけなら、年の見出しは出ない", (await staff.locator("main details").count()) === 0);
+  psql(`with s as (insert into "SalarySlip" (id, "companyId", "staffUserId", "targetMonth", status, "createdAt", "updatedAt") select gen_random_uuid()::text, "companyId", "staffUserId", '${y - 1}-' || mm, 'ISSUED', now(), now() from "SalarySlip", unnest(array['11','12']) mm where id='${slipId}' returning id) insert into "SalarySlipIssue" (id, "salarySlipId", snapshot, "chargedTee", "issuedAt") select gen_random_uuid()::text, s.id, (select snapshot from "SalarySlipIssue" where "salarySlipId"='${slipId}' limit 1), false, now() from s;`);
+  await staff.reload();
+  const years = staff.locator("main details");
+  await years.first().waitFor();
+  log("年ごとにまとまり、新しい年が上", (await years.locator("summary").allInnerTexts()).map((t) => t.trim()).join() === `${y}年,${y - 1}年`);
+  const old = staff.getByText(`${y - 1}年12月分`);
+  log("前の年は閉じている", (await staff.getByText(`${y}年${m}月分`).isVisible()) && !(await old.isVisible()));
+  if (process.env.SHOT) await staff.screenshot({ path: `${process.env.SHOT}/years.png` });
+  await years.nth(1).locator("summary").click();
+  log("押すと前の年の明細が全部出る", (await old.isVisible()) && (await years.nth(1).locator("li").count()) === 2);
+
   // ほかの人の明細は開けない
   const other = await (await browser.newContext()).newPage();
   const anon = await other.request.get(pdfUrl);
@@ -103,7 +116,7 @@ try {
   // 使い方
   await staff.goto("http://localhost:3000/staff/howto");
   const howto = await staff.locator("main").innerText();
-  log("スタッフ用の使い方が開ける", howto.includes("タイムカード（勤務開始・勤務終了）") && howto.includes("給料明細を見る"));
+  log("スタッフ用の使い方が開ける", howto.includes("業務報告（勤務開始・勤務終了）") && howto.includes("給料明細を見る"));
   const broken = await staff.$$eval("img[src^='/howto/']", (imgs) => imgs.filter((i) => !i.complete || i.naturalWidth === 0).map((i) => i.src));
   log("使い方の画像がすべて読み込める", broken.length === 0);
   await staff.getByRole("button", { name: /印刷・PDFで見る/ }).click();

@@ -1,14 +1,16 @@
 "use client";
 
 import { useTransition } from "react";
+import { ChevronIcon } from "@/components/staff/StaffMenuIcons";
 import { PdfLink } from "@/components/PdfLink";
 import { consentToElectronicPayslipAction } from "@/app/staff/actions";
 
+type Slip = { id: string; issueId: string; targetMonth: string; issuedAt: string; net: number; isContractor: boolean };
 type Company = {
   companyId: string;
   companyName: string;
   consented: boolean;
-  slips: { id: string; issueId: string; targetMonth: string; issuedAt: string; net: number; isContractor: boolean }[];
+  slips: Slip[];
 };
 
 // 会社が発行した給料明細（業務委託は支払明細）。電子で受け取ることに同意するまでは中身を見せない
@@ -38,30 +40,51 @@ export function StaffPayslipsView({ companies }: { companies: Company[] }) {
               </button>
             </div>
           ) : (
-            <ul className="flex flex-col gap-2">
-              {c.slips.map((s) => {
-                const [y, m] = s.targetMonth.split("-").map(Number);
-                return (
-                  <li key={s.id}>
-                    <PdfLink
-                      href={`/api/salary-slips/${s.id}/pdf?issueId=${s.issueId}`}
-                      className="flex items-center justify-between gap-3 rounded-2xl bg-white px-4 py-3 shadow-sm ring-1 ring-black/5"
-                    >
-                      <span className="min-w-0">
-                        <span className="block text-sm font-semibold text-foreground">
-                          {y}年{m}月分 {s.isContractor ? "支払明細" : "給与明細"}
-                        </span>
-                        <span className="block text-xs text-muted">発行日 {s.issuedAt}</span>
-                      </span>
-                      <span className="shrink-0 text-sm font-semibold text-primary">{s.net.toLocaleString()}円</span>
-                    </PdfLink>
-                  </li>
-                );
-              })}
-            </ul>
+            <SlipsByYear slips={c.slips} />
           )}
         </section>
       ))}
     </div>
+  );
+}
+
+// 年（1〜12月）ごとにまとめる。いちばん新しい年だけ開いておき、前の年は押すと開く。1年分だけなら見出しは出さない
+function SlipsByYear({ slips }: { slips: Slip[] }) {
+  const years = [...new Set(slips.map((s) => s.targetMonth.slice(0, 4)))].sort().reverse();
+  if (years.length <= 1) return <SlipList slips={slips} />;
+  return years.map((year, i) => (
+    <details key={year} open={i === 0} className="group">
+      <summary className="flex cursor-pointer list-none items-center gap-1.5 py-2 text-sm font-semibold text-primary [&::-webkit-details-marker]:hidden">
+        <ChevronIcon className="h-4 w-4 transition-transform group-open:rotate-90" />
+        {year}年
+      </summary>
+      <SlipList slips={slips.filter((s) => s.targetMonth.startsWith(year))} />
+    </details>
+  ));
+}
+
+function SlipList({ slips }: { slips: Slip[] }) {
+  return (
+    <ul className="flex flex-col gap-2">
+      {slips.map((s) => {
+        const [y, m] = s.targetMonth.split("-").map(Number);
+        return (
+          <li key={s.id}>
+            <PdfLink
+              href={`/api/salary-slips/${s.id}/pdf?issueId=${s.issueId}`}
+              className="flex items-center justify-between gap-3 rounded-2xl bg-white px-4 py-3 shadow-sm ring-1 ring-black/5"
+            >
+              <span className="min-w-0">
+                <span className="block text-sm font-semibold text-foreground">
+                  {y}年{m}月分 {s.isContractor ? "支払明細" : "給与明細"}
+                </span>
+                <span className="block text-xs text-muted">発行日 {s.issuedAt}</span>
+              </span>
+              <span className="shrink-0 text-sm font-semibold text-primary">{s.net.toLocaleString()}円</span>
+            </PdfLink>
+          </li>
+        );
+      })}
+    </ul>
   );
 }
