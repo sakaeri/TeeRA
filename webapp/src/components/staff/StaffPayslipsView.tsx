@@ -8,7 +8,7 @@ type Company = {
   companyId: string;
   companyName: string;
   consented: boolean;
-  slips: { id: string; issueId: string; targetMonth: string; issuedAt: string; net: number; revised: boolean; isContractor: boolean }[];
+  slips: { id: string; issueId: string; targetMonth: string; issuedAt: string; net: number; isContractor: boolean }[];
 };
 
 // 会社が発行した給料明細（業務委託は支払明細）。電子で受け取ることに同意するまでは中身を見せない
@@ -50,7 +50,6 @@ export function StaffPayslipsView({ companies }: { companies: Company[] }) {
                       <span className="min-w-0">
                         <span className="block text-sm font-semibold text-foreground">
                           {y}年{m}月分 {s.isContractor ? "支払明細" : "給与明細"}
-                          {s.revised ? <span className="ml-1.5 rounded-full bg-amber-100 px-1.5 py-0.5 text-[10px] text-amber-800">修正済み</span> : null}
                         </span>
                         <span className="block text-xs text-muted">発行日 {s.issuedAt}</span>
                       </span>

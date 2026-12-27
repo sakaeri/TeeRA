@@ -33,7 +33,6 @@ export async function listMyPayslips(staffUserId: string) {
               targetMonth: s.targetMonth,
               issuedAt: (snap.issuedAt ?? latest.issuedAt.toISOString()).slice(0, 10),
               net: snap.net ?? 0,
-              revised: s.issues.length > 1,
               isContractor: employmentType === "CONTRACTOR",
             };
           }),

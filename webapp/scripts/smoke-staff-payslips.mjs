@@ -6,7 +6,7 @@ import { fillPersonName } from "./_lib/personName.mjs";
 // スタッフのアプリの「給料明細」：
 // ・会社が発行するとスタッフにお知らせが届く
 // ・電子で受け取ることに同意するまでは、中身（PDF）を見られない
-// ・同意すると発行済みの明細が月ごとに並び、PDFを開ける。再発行すると「修正済み」
+// ・同意すると発行済みの明細が月ごとに並び、PDFを開ける。再発行しても1行のまま
 // ・下書きの内容はスタッフからは見えない（発行した内容だけ）
 // ・スタッフ用の「使い方」ページが開ける
 
@@ -88,11 +88,12 @@ try {
   // 下書きに戻しても、スタッフには発行した内容が出る（下書きは見えない）
   psql(`update "SalarySlip" set status='DRAFT' where id='${slipId}';`);
   log("下書きに戻してもスタッフは発行済みの内容を開ける", (await staff.request.get(pdfUrl)).status() === 200);
-  // 再発行すると「修正済み」
+  // 再発行しても1行のまま
   psql(`insert into "SalarySlipIssue" (id, "salarySlipId", snapshot, "chargedTee", "issuedAt") select gen_random_uuid()::text, id, (select snapshot from "SalarySlipIssue" where "salarySlipId"='${slipId}' limit 1), false, now() from "SalarySlip" where id='${slipId}';`);
   await staff.goto("http://localhost:3000/staff/payslips");
-  await staff.getByText("修正済み").first().waitFor({ timeout: 15000 });
-  log("再発行すると「修正済み」と出る", true);
+  await staff.getByText(`${y}年${m}月分`).first().waitFor({ timeout: 15000 });
+  const list = staff.locator("main li");
+  log("再発行しても、その月は1行のまま（印は付けない）", (await list.count()) === 1 && !(await list.innerText()).includes("修正"));
 
   // ほかの人の明細は開けない
   const other = await (await browser.newContext()).newPage();
