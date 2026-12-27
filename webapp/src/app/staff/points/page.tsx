@@ -3,6 +3,7 @@ import { requireCompanyStaffRole } from "@/lib/auth/session";
 import { prisma } from "@/lib/prisma";
 import {
   listPromoItemsForStaff,
+  listFavoritePromoItemIds,
   listRedemptionsForStaff,
   getStaffPointsBalance,
   getStaffTierProgress,
@@ -12,12 +13,13 @@ import { StaffPointsView } from "@/components/staff/StaffPointsView";
 export default async function StaffPointsPage() {
   const { userId, membership } = await requireCompanyStaffRole();
 
-  const [{ own: items, others: publicItems }, redemptions, balance, tier, user] = await Promise.all([
+  const [{ own: items, others: publicItems }, redemptions, balance, tier, user, favoriteIds] = await Promise.all([
     listPromoItemsForStaff(membership.companyId),
     listRedemptionsForStaff(userId),
     getStaffPointsBalance(userId),
     getStaffTierProgress(userId),
     prisma.user.findUniqueOrThrow({ where: { id: userId } }),
+    listFavoritePromoItemIds(userId),
   ]);
 
   return (
@@ -26,6 +28,7 @@ export default async function StaffPointsPage() {
       <StaffPointsView
         balance={balance}
         tier={tier}
+        favoriteIds={favoriteIds}
         savedAddress={user.address ?? ""}
         savedPhone={user.phoneNumber ?? ""}
         savedRecipientName={user.shippingRecipientName ?? user.name ?? ""}

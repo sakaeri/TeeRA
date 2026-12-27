@@ -44,6 +44,7 @@ import {
   type ClientOption,
 } from "@/components/company/ContractsView";
 import { ImageDropzone } from "@/components/ImageDropzone";
+import { HeartIcon } from "@/components/HeartIcon";
 import { PromoImageSlider } from "@/components/PromoImageSlider";
 import { PromoImagePicker } from "@/components/PromoImagePicker";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
@@ -175,6 +176,10 @@ type PromoItem = {
   description: string | null;
   // 掲載先：自社スタッフのみ／フリー掲載
   visibility?: "OWN_STAFF" | "PUBLIC";
+  // ❤️を押した人数（フリー掲載はほかの会社のスタッフも含む）と、そのうち自社の人数、交換された回数
+  favoriteCount: number;
+  ownFavoriteCount: number;
+  redeemedCount: number;
 };
 type PromoOrder = {
   id: string;
@@ -884,6 +889,19 @@ function PromoVisibilityBadge({ item }: { item: PromoItem }) {
   );
 }
 
+// 商品を入れ替える目安（❤️の人数と、交換された回数）
+function PromoItemStats({ item }: { item: PromoItem }) {
+  return (
+    <p className="flex flex-wrap items-center gap-x-2 text-xs text-muted" data-testid="promo-stats">
+      <span className="inline-flex items-center gap-1">
+        <HeartIcon filled className="h-3.5 w-3.5 text-rose-500" />
+        {item.favoriteCount}人{item.visibility === "PUBLIC" ? `（自社${item.ownFavoriteCount}人）` : ""}
+      </span>
+      <span>交換 {item.redeemedCount}回</span>
+    </p>
+  );
+}
+
 // 販促品の詳細（見るだけ）。直す時は「編集」から
 function PromoItemDetailModal({ item, onEdit, onClose }: { item: PromoItem; onEdit: () => void; onClose: () => void }) {
   const images = item.imageUrls.length > 0 ? item.imageUrls : item.imageUrl ? [item.imageUrl] : [];
@@ -906,6 +924,9 @@ function PromoItemDetailModal({ item, onEdit, onClose }: { item: PromoItem; onEd
           <span className="font-serif-jp text-lg font-bold text-primary">{item.pointsCost}pt</span>
           <span className="text-sm text-muted">残{item.stock}個</span>
           <PromoVisibilityBadge item={item} />
+        </div>
+        <div className="mb-2">
+          <PromoItemStats item={item} />
         </div>
         {item.description ? <p className="whitespace-pre-line text-sm text-muted">{item.description}</p> : null}
         <button
@@ -2107,6 +2128,7 @@ function TodoSection({
                 <div className="flex">
                   <PromoVisibilityBadge item={p} />
                 </div>
+                <PromoItemStats item={p} />
                 <div className="flex gap-1">
                   <PromoMoveButton id={p.id} direction="up" disabled={idx === 0} />
                   <PromoMoveButton id={p.id} direction="down" disabled={idx === promoItems.length - 1} />

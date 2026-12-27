@@ -1,10 +1,11 @@
 "use client";
 
 import { useEffect, useState, useTransition } from "react";
+import { HeartIcon } from "@/components/HeartIcon";
 import { PromoImageSlider } from "@/components/PromoImageSlider";
 import { InfoPopupButton } from "@/components/InfoPopupButton";
 import { useRouter } from "next/navigation";
-import { redeemPromoItemAction } from "@/app/staff/points/actions";
+import { redeemPromoItemAction, setPromoFavoriteAction } from "@/app/staff/points/actions";
 
 type Item = {
   id: string;
@@ -65,11 +66,50 @@ function formatMD(iso: string) {
   return `${d.getMonth() + 1}/${d.getDate()}`;
 }
 
+function FavoriteButton({ on, onToggle, className = "h-9 w-9" }: { on: boolean; onToggle: () => void; className?: string }) {
+  return (
+    <button
+      type="button"
+      aria-label="お気に入り"
+      aria-pressed={on}
+      onClick={onToggle}
+      className={`flex shrink-0 items-center justify-center rounded-full ${on ? "text-rose-500" : "text-muted"} ${className}`}
+    >
+      <HeartIcon filled={on} className="h-5 w-5" />
+    </button>
+  );
+}
+
+// お気に入りの商品まで、あと何ptか（ゲージつき）
+function GoalProgress({ item, balance, pendingSince }: { item: Item; balance: number; pendingSince?: string }) {
+  const remaining = item.pointsCost - balance;
+  const label = pendingSince
+    ? `${formatMD(pendingSince)}注文済み`
+    : item.stock <= 0
+      ? "在庫切れ"
+      : remaining > 0
+        ? `あと${remaining}pt`
+        : "交換できます";
+  const pct = Math.max(0, Math.min(100, (balance / Math.max(1, item.pointsCost)) * 100));
+  return (
+    <span className="block">
+      <span className="flex items-baseline justify-between gap-2 text-xs">
+        <span className="font-bold text-primary">{label}</span>
+        <span className="tabular-nums text-muted">{item.pointsCost}pt</span>
+      </span>
+      <span className="mt-1 block h-1.5 overflow-hidden rounded-full bg-border">
+        <span className="block h-full rounded-full bg-accent" style={{ width: `${pct}%` }} />
+      </span>
+    </span>
+  );
+}
+
 export function StaffPointsView({
   balance,
   tier,
   items,
   publicItems = [],
+  favoriteIds,
   orders,
   pendingOrders,
   savedAddress,
@@ -82,6 +122,8 @@ export function StaffPointsView({
   items: Item[];
   // ほかの会社のフリー掲載の販促品
   publicItems?: Item[];
+  // ❤️を押した商品のID
+  favoriteIds: string[];
   orders: Order[];
   pendingOrders: Record<string, string>;
   savedAddress: string;
@@ -90,7 +132,23 @@ export function StaffPointsView({
   savedPostalCode: string;
 }) {
   const router = useRouter();
-  const [tab, setTab] = useState<"list" | "orders">("list");
+  const [tab, setTab] = useState<"list" | "favorites" | "orders">("list");
+  const [favorites, setFavorites] = useState<Set<string>>(() => new Set(favoriteIds));
+  function markFavorite(id: string, on: boolean) {
+    setFavorites((prev) => {
+      const next = new Set(prev);
+      if (on) next.add(id);
+      else next.delete(id);
+      return next;
+    });
+  }
+  // 押したらすぐ色を変え、保存できなかった時だけ戻す
+  async function toggleFavorite(id: string) {
+    const on = !favorites.has(id);
+    markFavorite(id, on);
+    const result = await setPromoFavoriteAction(id, on).catch(() => ({ error: "failed" }));
+    if (result.error) markFavorite(id, !on);
+  }
   const [sortKey, setSortKey] = useState<SortKey>("recommended");
   // 選んだ並び順は、この端末で覚えておく（次に開いた時もそのまま）
   useEffect(() => {
@@ -147,6 +205,21 @@ export function StaffPointsView({
     });
   }
 
+  function openDetail(i: Item) {
+    // 前回この商品の交換に失敗した時のエラー文言が、状況が変わった後（在庫が
+    // 戻った等）に再度開いた時まで残ってしまわないよう、開くたびにクリアする。
+    setErrors((prev) => ({ ...prev, [i.id]: "" }));
+    setDetailItem(i);
+  }
+
+  // お気に入りは、交換に近い（ポイントが少ない）順
+  const favoriteItems = sortItems(
+    [...items, ...publicItems].filter((i) => favorites.has(i.id)),
+    "pointsAsc",
+  );
+  // 上に出す目標は1つだけ。もう注文した物と在庫切れは目標にしない
+  const goal = favoriteItems.find((i) => i.stock > 0 && !pendingOrders[i.id]);
+
   function renderGrid(list: Item[], emptyText: string) {
     return (
         <ul className="grid grid-cols-3 gap-3 sm:grid-cols-4">
@@ -154,17 +227,11 @@ export function StaffPointsView({
             const pendingSince = pendingOrders[i.id];
             const outOfStock = i.stock <= 0;
             return (
-              <li key={i.id}>
+              <li key={i.id} className="relative">
                 <button
                   type="button"
-                  onClick={() => {
-                    // 前回この商品の交換に失敗した時のエラー文言が、状況が
-                    // 変わった後（在庫が戻った等）に再度開いた時まで残って
-                    // しまわないよう、開くたびにクリアする。
-                    setErrors((prev) => ({ ...prev, [i.id]: "" }));
-                    setDetailItem(i);
-                  }}
-                  className="block h-full w-full rounded-xl border border-border bg-white/60 p-1.5 text-left text-sm hover:border-primary"
+                  onClick={() => openDetail(i)}
+                  className="flex h-full w-full flex-col rounded-xl border border-border bg-white/60 p-1.5 text-left text-sm hover:border-primary"
                 >
                   <div className="relative mb-2 aspect-square w-full overflow-hidden rounded-lg bg-background">
                     {i.imageUrl ? (
@@ -187,6 +254,11 @@ export function StaffPointsView({
                     </p>
                   ) : null}
                 </button>
+                <FavoriteButton
+                  on={favorites.has(i.id)}
+                  onToggle={() => toggleFavorite(i.id)}
+                  className="absolute right-2 top-2 h-8 w-8 bg-white/90 shadow"
+                />
               </li>
             );
           })}
@@ -274,6 +346,24 @@ export function StaffPointsView({
         </div>
       </section>
 
+      {goal ? (
+        <button
+          type="button"
+          onClick={() => openDetail(goal)}
+          data-testid="promo-goal"
+          className="flex w-full items-center gap-3 rounded-2xl border border-accent/50 bg-white p-3 text-left hover:border-accent"
+        >
+          <PromoThumb url={goal.imageUrl} />
+          <span className="min-w-0 flex-1">
+            <span className="mb-1 flex items-center gap-1 text-sm font-semibold">
+              <HeartIcon filled className="h-3.5 w-3.5 shrink-0 text-rose-500" />
+              <span className="truncate">{goal.name}</span>
+            </span>
+            <GoalProgress item={goal} balance={balance} />
+          </span>
+        </button>
+      ) : null}
+
       <div className="flex gap-1 border-b border-border">
         <button
           type="button"
@@ -281,6 +371,13 @@ export function StaffPointsView({
           className={`border-b-2 px-3 py-2 text-sm font-semibold ${tab === "list" ? "border-accent text-primary" : "border-transparent text-muted"}`}
         >
           商品一覧
+        </button>
+        <button
+          type="button"
+          onClick={() => setTab("favorites")}
+          className={`border-b-2 px-3 py-2 text-sm font-semibold ${tab === "favorites" ? "border-accent text-primary" : "border-transparent text-muted"}`}
+        >
+          お気に入り
         </button>
         <button
           type="button"
@@ -321,6 +418,22 @@ export function StaffPointsView({
           {/* 所属先の分とほかの会社のフリー掲載を1つの一覧に。おすすめ順は所属先が先、ほかの会社の分にはカードに「提供：」が出る */}
           <div data-testid="promo-list">{renderGrid(sortItems([...items, ...publicItems], sortKey), "商品がありません。")}</div>
         </div>
+      ) : tab === "favorites" ? (
+        <ul className="flex flex-col gap-2" data-testid="promo-favorites">
+          {favoriteItems.map((i) => (
+            <li key={i.id} className="flex items-center gap-1 rounded-xl border border-border bg-white/60 pr-1.5">
+              <button type="button" onClick={() => openDetail(i)} className="flex min-w-0 flex-1 items-center gap-3 p-3 text-left">
+                <PromoThumb url={i.imageUrl} />
+                <span className="min-w-0 flex-1">
+                  <span className="mb-1 block truncate text-sm font-medium">{i.name}</span>
+                  <GoalProgress item={i} balance={balance} pendingSince={pendingOrders[i.id]} />
+                </span>
+              </button>
+              <FavoriteButton on onToggle={() => toggleFavorite(i.id)} />
+            </li>
+          ))}
+          {favoriteItems.length === 0 ? <p className="py-4 text-center text-sm text-muted">欲しい商品の♡を押すと、ここに出ます。</p> : null}
+        </ul>
       ) : (
         <ul className="flex flex-col gap-2">
           {orders.map((o) => (
@@ -341,6 +454,8 @@ export function StaffPointsView({
         <ItemDetailModal
           key={detailItem.id}
           item={detailItem}
+          favorite={favorites.has(detailItem.id)}
+          onToggleFavorite={() => toggleFavorite(detailItem.id)}
           balance={balance}
           pending={pending}
           pendingSince={pendingOrders[detailItem.id]}
@@ -361,8 +476,19 @@ export function StaffPointsView({
   );
 }
 
+function PromoThumb({ url }: { url: string }) {
+  return url ? (
+    // eslint-disable-next-line @next/next/no-img-element
+    <img src={url} alt="" className="h-14 w-14 shrink-0 rounded-lg bg-background object-cover" />
+  ) : (
+    <span className="h-14 w-14 shrink-0 rounded-lg bg-background" />
+  );
+}
+
 function ItemDetailModal({
   item,
+  favorite,
+  onToggleFavorite,
   balance,
   pending,
   pendingSince,
@@ -379,6 +505,8 @@ function ItemDetailModal({
   onClose,
 }: {
   item: Item;
+  favorite: boolean;
+  onToggleFavorite: () => void;
   balance: number;
   pending: boolean;
   pendingSince?: string;
@@ -413,7 +541,10 @@ function ItemDetailModal({
         </div>
         {item.companyName ? <p className="-mt-2 mb-3 text-xs text-muted">提供：{item.companyName}（発送もこの会社がします）</p> : null}
         <PromoImageSlider images={images} />
-        <p className="mb-1 font-serif-jp text-lg font-bold text-primary">{item.pointsCost}pt</p>
+        <div className="mb-1 flex items-center justify-between">
+          <p className="font-serif-jp text-lg font-bold text-primary">{item.pointsCost}pt</p>
+          <FavoriteButton on={favorite} onToggle={onToggleFavorite} />
+        </div>
         {item.description ? <p className="mb-3 whitespace-pre-line text-sm text-muted">{item.description}</p> : null}
 
         {!canRedeem ? (
