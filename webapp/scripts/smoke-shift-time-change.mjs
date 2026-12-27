@@ -146,6 +146,12 @@ try {
     out.includes(`宛先=${mailStaffEmail} 件名=【TeeRA】出勤時間が変わりました（${tm}月${td}日`),
   );
 
+  log(
+    "お知らせの一覧にも残る（決まった時・変わった時）",
+    psql(`select count(*) from "StaffNotice" n join "Shift" s on s."staffUserId"=n."staffUserId" where s.id='${undecidedId}' and n.message like '%の出勤時間は 07:30〜15:00 です。';`) === "1" &&
+      psql(`select count(*) from "StaffNotice" n join "User" u on u.id=n."staffUserId" where u.email='${mailStaffEmail}' and n.message like '%の出勤時間が %17:00 に変わりました。';`) === "1",
+  );
+
   // --- メールのボタンは、ログインしていないブラウザで押してもそのまま本人として開く（24時間） ---
   const loginLink = out.match(/http:\/\/localhost:3000\/email-login\/[A-Za-z0-9_-]+/)?.[0];
   log("メールのボタンは本人用のログイン付きリンクになっている", Boolean(loginLink));

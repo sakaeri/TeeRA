@@ -772,6 +772,8 @@ export async function notifyStaffShiftTimeChanged(params: {
     ? `${dateLabel}の${workplace}の出勤時間は ${newLabel} です。`
     : `${dateLabel}の${workplace}の出勤時間が ${previousLabel} から ${newLabel} に変わりました。`;
 
+  // 通知を見逃しても後から確かめられるように、お知らせにも残す
+  await prisma.staffNotice.create({ data: { companyId: shift.companyId, staffUserId: shift.staffUserId, message: body } });
   // プッシュが1台にでも届けばメールは送らない。1台にも届かなかった時はメールで知らせる
   const delivered = await sendPushToUser(shift.staffUserId, { title, body, url: "/staff" });
   if (delivered > 0) return;
