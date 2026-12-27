@@ -29,6 +29,6 @@ export async function loginViaEmail(page, email, password) {
     await page.fill("#password", password);
     await page.click("button[type=submit]");
   }
-  // ログイン後は /home を経由して各画面へ移るので、/home でもない画面に着くまで待つ
-  await page.waitForURL((url) => !url.pathname.startsWith("/login") && url.pathname !== "/home", { timeout: 15000 });
+  // ログイン後は /magic-link・/home を経由して各画面へ移るので、/home でもない画面に着くまで待つ
+  await page.waitForURL((url) => !/^\/(login|magic-link)(\/|$)/.test(url.pathname) && url.pathname !== "/home", { timeout: 15000 });
 }

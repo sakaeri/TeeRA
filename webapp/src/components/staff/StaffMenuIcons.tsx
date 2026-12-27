@@ -51,3 +51,43 @@ export function ChevronIcon({ className = "h-4 w-4" }: { className?: string }) {
     </svg>
   );
 }
+
+export function ShiftIcon({ className = "h-5 w-5" }: { className?: string }) {
+  return (
+    <svg {...common} className={className} aria-hidden="true">
+      <path d="M3.5 4.5h13v12h-13zM3.5 8.5h13M7 2.5v3.5M13 2.5v3.5" />
+    </svg>
+  );
+}
+
+export function MegaphoneIcon({ className = "h-5 w-5" }: { className?: string }) {
+  return (
+    <svg {...common} className={className} aria-hidden="true">
+      <path d="M3 8v4h2.5l8 3.5v-11L5.5 8zM6 12.5V16h2.5v-2.3M16 8.5v3" />
+    </svg>
+  );
+}
+
+export function PeopleIcon({ className = "h-5 w-5" }: { className?: string }) {
+  return (
+    <svg {...common} className={className} aria-hidden="true">
+      <path d="M10 9a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM4 17c0-3.3 2.7-5.5 6-5.5s6 2.2 6 5.5" />
+    </svg>
+  );
+}
+
+export function ReportIcon({ className = "h-5 w-5" }: { className?: string }) {
+  return (
+    <svg {...common} className={className} aria-hidden="true">
+      <path d="M4.5 4h11v13.5h-11zM7.5 2.5h5v3h-5zM7.5 11.5l2 2 3.5-4" />
+    </svg>
+  );
+}
+
+export function ContractIcon({ className = "h-5 w-5" }: { className?: string }) {
+  return (
+    <svg {...common} className={className} aria-hidden="true">
+      <path d="M15.5 10V2.5h-11v15H9M7.5 6h5M7.5 9h3M11.5 17.5l.5-2.5 4-4 2 2-4 4z" />
+    </svg>
+  );
+}

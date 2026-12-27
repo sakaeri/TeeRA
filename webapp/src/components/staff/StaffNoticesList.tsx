@@ -1,14 +1,20 @@
 "use client";
 
+import Link from "next/link";
 import { useEffect, useMemo, useRef, useState, useTransition } from "react";
 import { markStaffNoticeReadAction, markAllStaffNoticesReadAction } from "@/app/staff/actions";
 import { NoteAttachmentList } from "@/components/NoteAttachments";
 import type { NoteAttachmentView } from "@/lib/noteAttachments";
+import { NOTICE_KIND, StaffNoticeMark } from "@/components/staff/StaffNoticeMark";
+import { ChevronIcon } from "@/components/staff/StaffMenuIcons";
+import type { StaffNoticeKind, StaffNoticeLink } from "@/lib/staffNoticeKind";
 
 type Notice = {
   id: string;
   companyId: string;
   companyName: string;
+  kind: StaffNoticeKind;
+  link: StaffNoticeLink | null;
   title: string;
   body: string;
   attachments: NoteAttachmentView[];
@@ -108,9 +114,14 @@ export function StaffNoticesList({ notices, initialOpenId }: { notices: Notice[]
             const isOpen = openId === n.id;
             return (
               <li key={n.id} className={n.pinned ? "bg-accent/5" : undefined}>
-                <button type="button" onClick={() => open(n)} aria-expanded={isOpen} className="flex w-full flex-col gap-0.5 px-4 py-3 text-left">
+                <button type="button" onClick={() => open(n)} aria-expanded={isOpen} className="flex w-full items-center gap-3 px-4 py-3 text-left">
+                  <StaffNoticeMark kind={n.kind} />
+                  <span className="flex min-w-0 flex-1 flex-col gap-0.5">
                   <span className="flex items-center justify-between gap-2 text-xs text-muted">
-                    <span className="min-w-0 truncate">{n.companyName}</span>
+                    <span className="flex min-w-0 items-baseline gap-2">
+                      <span className={`shrink-0 font-semibold ${NOTICE_KIND[n.kind].textClass}`}>{NOTICE_KIND[n.kind].label}</span>
+                      <span className="min-w-0 truncate">{n.companyName}</span>
+                    </span>
                     <span className="shrink-0">{formatDate(n.createdAt)}</span>
                   </span>
                   <span className={`flex items-center gap-1.5 text-sm ${unread ? "font-bold text-foreground" : "text-foreground/80"}`}>
@@ -118,12 +129,22 @@ export function StaffNoticesList({ notices, initialOpenId }: { notices: Notice[]
                     {n.pinned ? <span className="shrink-0 text-xs" aria-label="固定">📌</span> : null}
                     <span className="min-w-0 break-words">{n.title}</span>
                   </span>
+                  </span>
                 </button>
                 {isOpen ? (
-                  <div className="px-4 pb-4">
+                  <div className="pb-4 pl-16 pr-4">
                     {n.body ? <p className="whitespace-pre-wrap break-words text-sm text-foreground/90">{n.body}</p> : null}
                     <NoteAttachmentList attachments={n.attachments} />
                     {n.edited ? <p className="mt-2 text-xs text-muted">（編集済み）</p> : null}
+                    {n.link ? (
+                      <Link
+                        href={n.link.href}
+                        className={`${n.body ? "mt-3 " : ""}inline-flex items-center gap-1 rounded-lg bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground`}
+                      >
+                        {n.link.label}
+                        <ChevronIcon />
+                      </Link>
+                    ) : null}
                   </div>
                 ) : null}
               </li>
