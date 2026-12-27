@@ -56,6 +56,27 @@ try {
   let body = await admin.textContent("body");
   log("seeded promo item appears in list", body.includes("オリジナルタオル"));
 
+  // admin: 編集を押さなくても、画像や名前を押すと詳細が見られる
+  await admin.getByTestId("admin-promo-open").click();
+  const detail = admin.getByRole("dialog", { name: "オリジナルタオル" });
+  await detail.waitFor();
+  const detailText = await detail.innerText();
+  log("詳細にポイント・残り・掲載先・説明が出る", ["1pt", "残2個", "自社スタッフのみ", "夏用タオル"].every((w) => detailText.includes(w)));
+  log("詳細で画像5枚が見られる", (await detail.getByTestId("promo-image-slider").locator("img").count()) === 5);
+  log("詳細には入力欄が無い（見るだけ）", (await detail.locator("input, textarea, select").count()) === 0);
+  if (process.env.SHOT) {
+    await admin.setViewportSize({ width: 390, height: 844 });
+    await admin.screenshot({ path: `${process.env.SHOT}/promo-detail.png` });
+    await admin.setViewportSize({ width: 1280, height: 720 });
+  }
+  await detail.getByRole("button", { name: "閉じる" }).click();
+  log("詳細を閉じられる", (await detail.count()) === 0);
+  await admin.getByTestId("admin-promo-open").click();
+  await detail.getByRole("button", { name: "編集" }).click();
+  log("詳細から編集画面を開ける", (await admin.getByRole("heading", { name: /販促品を編集/ }).isVisible()) && (await detail.count()) === 0);
+  await admin.reload();
+  await admin.locator("[data-dashboard-tabs]").getByText("販促品", { exact: true }).click();
+
   // admin: edit modal opens pre-filled, edit name, save
   await admin.getByRole("button", { name: "編集" }).click();
   await admin.waitForTimeout(300);
