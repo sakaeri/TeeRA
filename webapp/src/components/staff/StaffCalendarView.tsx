@@ -131,6 +131,7 @@ export function StaffCalendarView({
   bulkReportCount = 0,
   releasedShifts = [],
   startPaidLeaveFor = null,
+  startDay = null,
 }: {
   year: number;
   month: number;
@@ -142,13 +143,15 @@ export function StaffCalendarView({
   releasedShifts?: ReleasedShiftRow[];
   // この会社への、有給が選ばれた休み希望の画面を最初から開く
   startPaidLeaveFor?: string | null;
+  // この日の詳細を最初から開く（お知らせの「カレンダーで見る」から）
+  startDay?: string | null;
 }) {
   const [paidLeaveFor, setPaidLeaveFor] = useState(startPaidLeaveFor);
   const [showWizard, setShowWizard] = useState(Boolean(startPaidLeaveFor));
   // 「＋」で開く、何をするか選ぶメニュー（業務報告／シフト希望）
   const [showMenu, setShowMenu] = useState(false);
   const [wizardInitialDate, setWizardInitialDate] = useState<string | null>(null);
-  const [selectedDay, setSelectedDay] = useState<string | null>(null);
+  const [selectedDay, setSelectedDay] = useState<string | null>(startDay);
   const [companyFilter, setCompanyFilter] = useState("");
   const todayStr = todayJst();
   // 月送り（押した瞬間に次の月の枠を出す・指に合わせて動く・横スワイプ中は縦に動かない）
@@ -416,7 +419,11 @@ export function StaffCalendarView({
             setSelectedDay(null);
             setShowWizard(true);
           }}
-          onClose={() => setSelectedDay(null)}
+          onClose={() => {
+            setSelectedDay(null);
+            // 読み込み直した時に、また開かないように
+            if (startDay) window.history.replaceState(null, "", `/staff?y=${year}&m=${month}`);
+          }}
         />
       ) : null}
 

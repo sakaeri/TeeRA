@@ -35,6 +35,10 @@ export default async function StaffHomePage({
   const year = Number(sp.y) || today.year;
   const month = Number(sp.m) || today.month;
 
+  // お知らせの「カレンダーで見る」から：その日の詳細を最初から開く
+  const monthPrefix = `${year}-${String(month).padStart(2, "0")}-`;
+  const startDay = typeof sp.day === "string" && /^\d{4}-\d{2}-\d{2}$/.test(sp.day) && sp.day.startsWith(monthPrefix) ? sp.day : null;
+
   const myMemberships = await listMyMemberships(userId);
   const companyIds = myMemberships.map((m) => m.companyId);
   // 休み希望を有給で取れる日数（雇用の人で付与されて残りがある会社だけ1以上）
@@ -129,8 +133,8 @@ export default async function StaffHomePage({
     <main className="mx-auto flex w-full max-w-4xl flex-1 flex-col bg-white px-1 pb-24 pt-2 sm:block sm:bg-transparent sm:px-6 sm:py-10">
       <RequiredDocumentsBanner items={missingDocuments} />
       <StaffNoticesSection notices={notices} />
-      {/* 有給の「使う」から来た時は、申請の画面だけを出す */}
-      {paidLeaveFor ? null : <TodayShiftPopup
+      {/* 有給の「使う」やお知らせから来た時は、その画面だけを出す */}
+      {paidLeaveFor || startDay ? null : <TodayShiftPopup
         shifts={[...todayShifts, ...pastUnsubmitted.slice(0, PAST_IN_POPUP)]}
         moreUnsubmittedCount={Math.max(pastUnsubmitted.length - PAST_IN_POPUP, 0)}
         taskNamesByWorkplace={taskNamesByWorkplace}
@@ -138,6 +142,7 @@ export default async function StaffHomePage({
       />}
       <StaffCalendarView
         startPaidLeaveFor={paidLeaveFor}
+        startDay={startDay}
         year={year}
         month={month}
         companies={myMemberships.map((m) => ({

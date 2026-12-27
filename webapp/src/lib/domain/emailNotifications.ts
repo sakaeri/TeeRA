@@ -982,7 +982,7 @@ export async function notifyStaffPayslipIssued(salarySlipId: string) {
   const title = revised ? "給料明細が修正されました" : "給料明細が届きました";
   const body = `${slip.company.name}の${y}年${m}月分`;
   await prisma.staffNotice.create({
-    data: { companyId: slip.companyId, staffUserId: slip.staffUserId, message: `【${title}】\n${body}（メニューの「給料明細」から見られます）` },
+    data: { companyId: slip.companyId, staffUserId: slip.staffUserId, message: `【${title}】\n${body}` },
   });
   await sendPushToUser(slip.staffUserId, { title, body, url: "/staff/payslips" });
 }
@@ -1037,7 +1037,7 @@ export async function notifyStaffInvoiceReviewed(staffInvoiceId: string) {
     data: {
       companyId: invoice.companyId,
       staffUserId: invoice.staffUserId,
-      message: `【${title}】\n${body}${approved ? "" : "\nメニューの「請求書」から内容を確かめて、もう一度提出してください。"}`,
+      message: `【${title}】\n${body}${approved ? "" : "\n内容を確かめて、もう一度提出してください。"}`,
     },
   });
   await sendPushToUser(invoice.staffUserId, {
@@ -1081,7 +1081,7 @@ export async function notifyStaffInvoiceRequested(staffInvoiceId: string) {
     data: {
       companyId: invoice.companyId,
       staffUserId: invoice.staffUserId,
-      message: `【${title}】\n${body}\nメニューの「請求書」から内容を確かめて、「この内容で発行する」を押してください。`,
+      message: `【${title}】\n${body}\n内容を確かめて、「この内容で発行する」を押してください。`,
     },
   });
   await sendPushToUser(invoice.staffUserId, {
