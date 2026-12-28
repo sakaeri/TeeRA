@@ -23,9 +23,9 @@ import { CreateRecordButton, type CreateRecordOption } from "@/components/compan
 import { todayJstParts, earliestAllowedMonth, cutoffMonthString } from "@/lib/date";
 import Link from "next/link";
 import { DraftInvoiceActions } from "@/components/company/DraftInvoiceActions";
-import { PaidCheck, PaidNote } from "@/components/company/PaidCheck";
+import { PaidCheck, PaidMode, PaidNote } from "@/components/company/PaidCheck";
 import { PaidSortedList } from "@/components/company/PaidSortedList";
-import { listOverdueInvoices, paidRank, paidState } from "@/lib/domain/paidCheck";
+import { listOverdueInvoices, paidRank, paidState, usedInvoicePaid } from "@/lib/domain/paidCheck";
 import { PdfLink } from "@/components/PdfLink";
 import { IssueHistory } from "@/components/company/IssueHistory";
 import { invoiceRecipientName } from "@/lib/invoiceRecipient";
@@ -72,7 +72,7 @@ export default async function InvoicesPage({
   // チームマネージャー/リーダーは自チームに紐づく取引先しか選べない（本部
   // 管理者/編集者は全社分）。
   let clients = allClients;
-  // 「入金済み」の✓を付けられる依頼主（リーダーのチームの分は見るだけ）
+  // 「入金済み」にできる依頼主（リーダーのチームの分は見るだけ）
   let canMarkPaid = new Set(allClients.map((c) => c.id));
   if (!isCompanyScopeAdmin(membership)) {
     const myTeamIds = membership.teamMemberships.map((tm) => tm.teamId);
@@ -186,14 +186,14 @@ export default async function InvoicesPage({
   const bankAccounts = invoiceData ? await listBankAccounts(membership.companyId) : [];
   const draftInvoices = invoicesThisMonth.filter((inv) => inv.status !== "ISSUED");
   const issuedInvoices = invoicesThisMonth.filter((inv) => inv.status === "ISSUED");
-  // 「入金済み」の✓。残りの件数・金額は、この月に1つでも✓を付けてから出す。期限切れは、使い始めた月からの分だけ
+  // 「入金済み」の記録。使ったことが無い会社には「入金済みを記録する」だけ出す。期限切れは、使い始めた月からの分だけ
   const paidByInvoice = new Map(
     issuedInvoices.map((inv) => [
       inv.id,
       paidState(inv, computeInvoiceTotals({ lines: inv.lines, registered: Boolean(inv.invoiceRegistrationNumberSnapshot) }).total),
     ]),
   );
-  const usesPaidCheck = [...paidByInvoice.values()].some((p) => p.paidOn);
+  const usedPaid = await usedInvoicePaid(membership.companyId, periodLabel);
   const unpaid = [...paidByInvoice.values()].filter((p) => !p.paidOn);
   const overdue = invoiceData ? [] : (await listOverdueInvoices(membership.companyId, accessibleClientIds)).filter((o) => !minMonth || o.periodLabel >= minMonth);
   const overdueIds = new Set(overdue.map((o) => o.id));
@@ -324,21 +324,26 @@ export default async function InvoicesPage({
                 ))}
               </div>
             ) : null}
-            {usesPaidCheck ? (
-              <p className="mb-2 text-sm font-semibold" data-testid="paid-summary">
-                {unpaid.length > 0 ? (
-                  `未入金 ${unpaid.length}件・${unpaid.reduce((sum, p) => sum + p.amount, 0).toLocaleString()}円`
-                ) : [...paidByInvoice.values()].some((p) => p.diff !== 0) ? (
-                  <span className="text-red-700">入金の後に金額が変わった請求書があります</span>
-                ) : (
-                  <span className="text-emerald-700">すべて入金済み</span>
-                )}
-              </p>
-            ) : null}
             {issuedInvoices.length === 0 ? (
               <p className="text-sm text-muted">この月に発行された請求書はありません。</p>
             ) : (
-              <PaidSortedList key={periodLabel} rows={
+              <PaidMode
+                key={periodLabel}
+                kind="invoice"
+                used={usedPaid}
+                summary={
+                  unpaid.length > 0 ? (
+                    <span>
+                      未入金 {unpaid.length}件・{unpaid.reduce((sum, p) => sum + p.amount, 0).toLocaleString()}円
+                    </span>
+                  ) : [...paidByInvoice.values()].some((p) => p.diff !== 0) ? (
+                    <span className="text-red-700">入金の後に金額が変わった請求書があります</span>
+                  ) : (
+                    <span>すべて入金済み</span>
+                  )
+                }
+              >
+              <PaidSortedList rows={
                 issuedInvoices.map((inv) => {
                   const paid = paidByInvoice.get(inv.id)!;
                   const clientName = inv.companyRelationship.clientCompany?.name ?? inv.companyRelationship.proxyName ?? "";
@@ -349,8 +354,7 @@ export default async function InvoicesPage({
                   );
                   return { id: inv.id, rank: paidRank(paid, overdueIds.has(inv.id)), node: (
                     // 名前・金額・PDFを1行にそろえる（発行日時はPDFに書いてあるので一覧には出さない）
-                    <li key={inv.id} className="flex items-center gap-3 rounded-lg border border-border bg-white/60 px-4 py-2.5 text-sm" data-testid="issued-row">
-                      {canMarkPaid.has(inv.companyRelationshipId) ? <PaidCheck kind="invoice" id={inv.id} name={clientName} state={paid} /> : null}
+                    <li key={inv.id} className="flex items-center gap-2 rounded-lg border sm:gap-3 border-border bg-white/60 px-4 py-2.5 text-sm" data-testid="issued-row">
                       <div className="min-w-0 flex-1">
                       <Link
                         href={`/company/invoices?month=${periodLabel}&client=${inv.companyRelationshipId}`}
@@ -366,6 +370,7 @@ export default async function InvoicesPage({
                       />
                       </div>
                       <span className="shrink-0 tabular-nums text-muted">{paid.amount.toLocaleString()}円</span>
+                      {canMarkPaid.has(inv.companyRelationshipId) ? <PaidCheck kind="invoice" id={inv.id} name={clientName} state={paid} /> : null}
                       <PdfLink
                         href={`/api/invoices/${inv.id}/pdf?issueId=${latestIssue.id}`}
                         className="shrink-0 rounded-md border border-primary/40 px-2.5 py-1 text-xs font-semibold text-primary hover:bg-primary/5"
@@ -376,6 +381,7 @@ export default async function InvoicesPage({
                   ) };
                 })
               } />
+              </PaidMode>
             )}
           </section>
         </>

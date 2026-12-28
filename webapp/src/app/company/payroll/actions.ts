@@ -477,7 +477,7 @@ export async function setContractorTaxExclusiveAction(salarySlipId: string, taxE
   revalidatePath("/company/payroll");
 }
 
-// 発行履歴の「振込済み」の✓（paidAmount は画面に出ていた金額。null で取り消し）
+// 発行履歴の「振込済み」の記録（paidAmount は画面に出ていた金額。null で取り消し）
 export async function setSalarySlipPaidAction(salarySlipId: string, paidAmount: number | null) {
   const { userId } = await assertAccess(salarySlipId);
   await prisma.salarySlip.updateMany({ where: { id: salarySlipId, status: "ISSUED" }, data: paidData(paidAmount, userId) });
@@ -490,7 +490,7 @@ export async function setStaffInvoicePaidAction(invoiceId: string, paidAmount: n
   revalidatePath("/company/payroll");
 }
 
-// 残りをまとめて振込済みにする（もう✓が付いているものは変えない）
+// 残りをまとめて振込済みにする（もう済みのものは変えない）
 export async function markPayrollPaidAction(
   slips: { salarySlipId: string; paidAmount: number }[],
   invoices: { invoiceId: string; paidAmount: number }[],

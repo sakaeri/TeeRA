@@ -1,6 +1,6 @@
 "use client";
 
-import { useOptimistic, useTransition } from "react";
+import { createContext, useContext, useOptimistic, useState, useTransition, type ReactNode } from "react";
 import { markPayrollPaidAction, setSalarySlipPaidAction, setStaffInvoicePaidAction } from "@/app/company/payroll/actions";
 import { setInvoicePaidAction } from "@/app/company/invoices/actions";
 import type { PaidState } from "@/lib/domain/paidCheck";
@@ -11,17 +11,41 @@ const save = (kind: PaidKind, id: string, amount: number | null) =>
   kind === "slip" ? setSalarySlipPaidAction(id, amount) : kind === "staffInvoice" ? setStaffInvoicePaidAction(id, amount) : setInvoicePaidAction(id, amount);
 const wordOf = (kind: PaidKind) => (kind === "invoice" ? "入金" : "振込");
 
-// 発行履歴の行の左端の丸い✓。押すと「振込済み」「入金済み」、もう一度押すと取り消し
+// 使わない会社の行に空きやボタンが並ばないよう、「振込済みを記録する」を押すまで何も出さない。
+// 一度使った会社は（used）、その月から先は最初から出す。開いている間は、全部取り消しても出したまま
+const PaidModeContext = createContext(false);
+
+export function PaidMode({ kind, used, summary, children }: { kind: PaidKind; used: boolean; summary: ReactNode; children: ReactNode }) {
+  const [open, setOpen] = useState(used);
+  return (
+    <PaidModeContext value={open}>
+      {open ? (
+        <div className="mb-2 flex min-h-7 flex-wrap items-center justify-between gap-2 text-sm font-semibold" data-testid="paid-summary">
+          {summary}
+        </div>
+      ) : (
+        <div className="-mt-1 mb-1 flex justify-end">
+          <button type="button" onClick={() => setOpen(true)} className="px-1 py-1 text-xs text-foreground/70 underline" data-testid="paid-start">
+            {wordOf(kind)}済みを記録する
+          </button>
+        </div>
+      )}
+      {children}
+    </PaidModeContext>
+  );
+}
+
+// 行の「未振込」「未入金」のボタン。押すと「済 12/25」、もう一度押すと取り消し
 export function PaidCheck({ kind, id, name, state }: { kind: PaidKind; id: string; name: string; state: PaidState }) {
+  const open = useContext(PaidModeContext);
   const [pending, startTransition] = useTransition();
   const [paid, setPaid] = useOptimistic(state.paidOn !== null);
+  if (!open) return null;
   return (
     <button
       type="button"
-      role="checkbox"
-      aria-checked={paid}
-      aria-label={`${name}を${wordOf(kind)}済みにする`}
-      title={`${wordOf(kind)}済み`}
+      aria-pressed={paid}
+      aria-label={`${name}：${paid ? `${wordOf(kind)}済み（押すと取り消し）` : `未${wordOf(kind)}（押すと${wordOf(kind)}済み）`}`}
       disabled={pending}
       data-testid="paid-check"
       onClick={() =>
@@ -30,60 +54,54 @@ export function PaidCheck({ kind, id, name, state }: { kind: PaidKind; id: strin
           await save(kind, id, paid ? null : state.amount);
         })
       }
-      className="-my-2 -ml-2 -mr-1 flex h-10 w-10 shrink-0 items-center justify-center rounded-full"
+      className={`w-[4.25rem] shrink-0 whitespace-nowrap rounded-full border py-2 text-center text-[11px] leading-none ${
+        paid ? "border-primary/10 bg-primary/10 font-semibold text-primary" : "border-foreground/25 bg-white text-foreground/70"
+      }`}
     >
-      <span
-        className={`flex h-6 w-6 items-center justify-center rounded-full border text-xs font-bold ${
-          paid ? "border-emerald-600 bg-emerald-600 text-white" : "border-border bg-white text-border hover:border-emerald-600 hover:text-emerald-600"
-        }`}
-      >
-        ✓
-      </span>
+      {paid ? `済 ${state.paidOn ?? ""}` : `未${wordOf(kind)}`}
     </button>
   );
 }
 
-// 名前の下の小さい文字：「振込済み 12/25」「支払期限 11/30 を過ぎています」と、✓の後に変わった差額（押すと今の金額で済みにする）
+// 名前の下の小さい文字：支払期限を過ぎた請求書と、済みにした後に変わった差額（押すと今の金額で済みにする）
 export function PaidNote({ kind, id, state, overdue }: { kind: PaidKind; id: string; state: PaidState; overdue?: string | null }) {
   const [pending, startTransition] = useTransition();
   if (!state.paidOn) {
     return overdue ? (
       <span className="block text-xs font-semibold text-red-700" data-testid="invoice-overdue">
-        期限 {overdue} を過ぎています
+        期限切れ {overdue}
       </span>
     ) : null;
   }
+  if (state.diff === 0) return null;
   const word = wordOf(kind);
   const diff = `${state.diff > 0 ? "+" : "−"}${Math.abs(state.diff).toLocaleString()}円`;
   return (
-    <span className="flex flex-wrap items-center gap-x-2 text-xs text-emerald-700" data-testid="paid-note">
-      {word}済み {state.paidOn}
-      {state.diff !== 0 ? (
-        <button
-          type="button"
-          disabled={pending}
-          data-testid="paid-diff"
-          onClick={() => {
-            if (!confirm(`${word}済みにした後で、金額が${diff}変わりました。今の ${state.amount.toLocaleString()}円 で${word}済みにしますか？`)) return;
-            startTransition(() => save(kind, id, state.amount));
-          }}
-          className="rounded-full bg-red-100 px-2 py-0.5 font-semibold text-red-800 disabled:opacity-60"
-        >
-          差額 {diff}
-        </button>
-      ) : null}
-    </span>
+    <button
+      type="button"
+      disabled={pending}
+      data-testid="paid-diff"
+      onClick={() => {
+        if (!confirm(`${word}済みにした後で、金額が${diff}変わりました。今の ${state.amount.toLocaleString()}円 で${word}済みにしますか？`)) return;
+        startTransition(() => save(kind, id, state.amount));
+      }}
+      className="mt-0.5 rounded-full bg-red-100 px-2 py-0.5 text-xs font-semibold text-red-800 disabled:opacity-60"
+    >
+      差額 {diff}
+    </button>
   );
 }
 
-// 給料明細：残りをまとめて振込済みにする
+// 給料明細：まだの人をまとめて振込済みにする
 export function MarkAllPaidButton({
   slips,
   invoices,
+  label,
   message,
 }: {
   slips: { salarySlipId: string; paidAmount: number }[];
   invoices: { invoiceId: string; paidAmount: number }[];
+  label: string;
   message: string;
 }) {
   const [pending, startTransition] = useTransition();
@@ -98,7 +116,7 @@ export function MarkAllPaidButton({
       }}
       className="rounded-md border border-primary/40 bg-white px-2.5 py-1 text-xs font-semibold text-primary hover:bg-primary/5 disabled:opacity-60"
     >
-      残りも振込済みにする
+      {label}
     </button>
   );
 }
