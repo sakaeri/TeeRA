@@ -7,6 +7,7 @@ import { fillPersonName } from "./_lib/personName.mjs";
 // ・✓を1つも付けていない間は、残りの金額・まとめるボタン・期限切れの赤い表示は出ない
 // ・付けると日付と残りが出る。もう一度押すと取り消せる
 // ・付けた後に金額が変わったら差額を出し、押すと今の金額で済みにできる
+// ・並び順は画面を開いた時だけ変わる（差額・期限切れ → 残り → 済み）。押した時は動かない
 // ・期限切れの請求書は、使い始めた月からの分だけ赤く出て、ほかの月の分も案内する
 
 function log(label, ok, detail) {
@@ -73,17 +74,23 @@ try {
     `insert into "StaffInvoice" (id, "companyId", "staffUserId", "targetMonth", status, total, "submittedAt", "chargeSettledAt", "updatedAt") values (gen_random_uuid()::text, '${companyId}', '${addStaff("鈴木一郎")}', '${m1}', 'APPROVED', 50000, now(), now(), now()) returning id;`,
   );
   const row = (name) => admin.getByTestId("issued-row").filter({ hasText: name });
+  const names = async () => (await admin.getByTestId("issued-row").getByRole("link").allInnerTexts()).map((t) => t.split("\n")[0]).filter((t) => t !== "PDF").join("・");
   const summary = admin.getByTestId("paid-summary");
 
   // --- 給料：振込済み ---
   await admin.goto(`http://localhost:3000/company/payroll?month=${m1}`);
   await row("山田花子").waitFor();
   log("使っていない間は、残りの金額もまとめるボタンも出ない", (await summary.count()) === 0 && (await admin.getByTestId("mark-all-paid").count()) === 0);
+  log("使っていない間は今まで通りの順", (await names()) === "鈴木一郎・山田花子・佐藤太郎", await names());
   await row("山田花子").getByTestId("paid-check").click();
   await summary.waitFor();
+  log("押した時は行が動かない", (await names()) === "鈴木一郎・山田花子・佐藤太郎", await names());
   log("✓を付けると「振込済み ◯/◯」が出る", (await row("山田花子").innerText()).includes(`振込済み ${today}`));
   log("残りは2人・130,000円", (await summary.innerText()).includes("未振込 2人・130,000円"), await summary.innerText());
   log("付けた時の金額と人が残る", psql(`select "paidAmount" || '|' || ("paidByUserId" is not null)::text from "SalarySlip" where id='${slipA}';`) === "100000|true");
+  await admin.reload();
+  await summary.waitFor();
+  log("開き直すと、残りが上・振込済みが下になる", (await names()) === "鈴木一郎・佐藤太郎・山田花子", await names());
   await shot("paid-payroll");
 
   await row("山田花子").getByTestId("paid-check").click();
@@ -104,6 +111,7 @@ try {
   await admin.reload();
   await admin.getByTestId("paid-diff").waitFor();
   log("振込の後に金額が増えたら差額が出て、「すべて振込済み」にはしない", (await row("山田花子").innerText()).includes("差額 +3,000円") && !(await summary.innerText()).includes("すべて振込済み"));
+  log("差額がある人は一番上に出る", (await names()).startsWith("山田花子"), await names());
   await shot("paid-diff");
   await admin.getByTestId("paid-diff").click();
   await summary.getByText("すべて振込済み").waitFor();
@@ -131,6 +139,9 @@ try {
   log("入金済みと残りが出る", (await row("みどりゴルフ場").innerText()).includes(`入金済み ${today}`) && (await summary.innerText()) === "未入金 2件・300,000円", await summary.innerText());
   log("期限を過ぎた分だけ赤く出る（今日が期限の分は出ない）", (await admin.getByTestId("invoice-overdue").count()) === 1 && (await row("あおぞら商事").getByTestId("invoice-overdue").count()) === 1);
   log("使い始める前の月の分は、期限切れとして案内しない", (await admin.getByTestId("overdue-months").count()) === 0);
+  await admin.reload();
+  await summary.waitFor();
+  log("開き直すと、期限切れ → 残り → 入金済みの順", (await names()) === "あおぞら商事・さくら物流・みどりゴルフ場", await names());
   await shot("paid-invoices");
   await admin.goto(`http://localhost:3000/company/invoices?month=${m0}`);
   const other = admin.getByTestId("overdue-months");

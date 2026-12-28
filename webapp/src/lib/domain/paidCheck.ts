@@ -24,6 +24,9 @@ export function paidState(row: { paidAt: Date | null; paidAmount: number | null 
   return { amount, paidOn: `${m}/${d}`, diff: amount - (row.paidAmount ?? amount) };
 }
 
+// 発行履歴の並び順：0＝急ぐもの（差額・期限切れ）、1＝残り、2＝済み
+export const paidRank = (state: PaidState, overdue = false) => (state.diff !== 0 || overdue ? 0 : state.paidOn ? 2 : 1);
+
 // 支払期限を過ぎた、まだ入金の✓が無い請求書。✓を使い始めた月より前の分は出さない（使っていない会社には何も出ない）
 export async function listOverdueInvoices(companyId: string, relationshipIds: Set<string>) {
   const first = await prisma.invoice.findFirst({

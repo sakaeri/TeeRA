@@ -21,7 +21,8 @@ import { approvedStaffInvoiceStaffIds, checkStaffInvoiceRates, listReceivedStaff
 import { listUnapprovedWork } from "@/lib/domain/workReports";
 import type { ComputedWorkLine } from "@/lib/domain/payroll";
 import { MarkAllPaidButton, PaidCheck, PaidNote } from "@/components/company/PaidCheck";
-import { paidState } from "@/lib/domain/paidCheck";
+import { PaidSortedList } from "@/components/company/PaidSortedList";
+import { paidRank, paidState } from "@/lib/domain/paidCheck";
 import { SlipPeriodLine, CreateNextSlipButton } from "@/components/company/SlipPeriodLine";
 import { ReceivedStaffInvoiceList, ReceivedStaffInvoiceView, type ReceivedInvoiceDetail } from "@/components/company/ReceivedStaffInvoices";
 
@@ -631,8 +632,8 @@ export default async function PayrollPage({
                   )}
                 </div>
               ) : null}
-              <ul className="flex flex-col gap-1">
-                {approvedInvoices.map((inv) => (
+              <PaidSortedList key={targetMonth} rows={[
+                ...approvedInvoices.map((inv) => ({ id: inv.id, rank: paidRank(invoicePaid.get(inv.id)!), node: (
                   <li key={inv.id} className={ISSUED_ROW_CLASS} data-testid="issued-row">
                     {canMarkPaid.has(inv.staffUserId) ? <PaidCheck kind="staffInvoice" id={inv.id} name={inv.staff.name} state={invoicePaid.get(inv.id)!} /> : null}
                     <div className="min-w-0 flex-1">
@@ -661,14 +662,14 @@ export default async function PayrollPage({
                       PDF
                     </PdfLink>
                   </li>
-                ))}
-                {issuedSlips.map((slip) => {
+                ) })),
+                ...issuedSlips.map((slip) => {
                   // 一覧にはこのスタッフの最新発行分のPDFだけを出す。過去分は
                   // 詳細（編集画面）の発行履歴から辿れる。
                   const latestIssue = slip.issues.reduce((latest, i) =>
                     i.issuedAt > latest.issuedAt ? i : latest,
                   );
-                  return (
+                  return { id: slip.id, rank: paidRank(slipPaid.get(slip.id)!), node: (
                     // 名前・金額・PDFを1行にそろえる（発行日時はPDFに書いてあるので一覧には出さない）
                     <li key={slip.id} className={ISSUED_ROW_CLASS} data-testid="issued-row">
                       {canMarkPaid.has(slip.staffUserId) ? <PaidCheck kind="slip" id={slip.id} name={slip.staff.name} state={slipPaid.get(slip.id)!} /> : null}
@@ -684,9 +685,9 @@ export default async function PayrollPage({
                         PDF
                       </PdfLink>
                     </li>
-                  );
-                })}
-              </ul>
+                  ) };
+                }),
+              ]} />
               </>
             )}
           </section>

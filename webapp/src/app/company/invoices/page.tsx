@@ -24,7 +24,8 @@ import { todayJstParts, earliestAllowedMonth, cutoffMonthString } from "@/lib/da
 import Link from "next/link";
 import { DraftInvoiceActions } from "@/components/company/DraftInvoiceActions";
 import { PaidCheck, PaidNote } from "@/components/company/PaidCheck";
-import { listOverdueInvoices, paidState } from "@/lib/domain/paidCheck";
+import { PaidSortedList } from "@/components/company/PaidSortedList";
+import { listOverdueInvoices, paidRank, paidState } from "@/lib/domain/paidCheck";
 import { PdfLink } from "@/components/PdfLink";
 import { IssueHistory } from "@/components/company/IssueHistory";
 import { invoiceRecipientName } from "@/lib/invoiceRecipient";
@@ -337,8 +338,8 @@ export default async function InvoicesPage({
             {issuedInvoices.length === 0 ? (
               <p className="text-sm text-muted">この月に発行された請求書はありません。</p>
             ) : (
-              <ul className="flex flex-col gap-1">
-                {issuedInvoices.map((inv) => {
+              <PaidSortedList key={periodLabel} rows={
+                issuedInvoices.map((inv) => {
                   const paid = paidByInvoice.get(inv.id)!;
                   const clientName = inv.companyRelationship.clientCompany?.name ?? inv.companyRelationship.proxyName ?? "";
                   // 一覧にはこの依頼主の最新発行分のPDFだけを出す。過去分は
@@ -346,7 +347,7 @@ export default async function InvoicesPage({
                   const latestIssue = inv.issues.reduce((latest, i) =>
                     i.issuedAt > latest.issuedAt ? i : latest,
                   );
-                  return (
+                  return { id: inv.id, rank: paidRank(paid, overdueIds.has(inv.id)), node: (
                     // 名前・金額・PDFを1行にそろえる（発行日時はPDFに書いてあるので一覧には出さない）
                     <li key={inv.id} className="flex items-center gap-3 rounded-lg border border-border bg-white/60 px-4 py-2.5 text-sm" data-testid="issued-row">
                       {canMarkPaid.has(inv.companyRelationshipId) ? <PaidCheck kind="invoice" id={inv.id} name={clientName} state={paid} /> : null}
@@ -372,9 +373,9 @@ export default async function InvoicesPage({
                         PDF
                       </PdfLink>
                     </li>
-                  );
-                })}
-              </ul>
+                  ) };
+                })
+              } />
             )}
           </section>
         </>
