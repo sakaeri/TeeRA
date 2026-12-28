@@ -140,12 +140,13 @@ try {
     els.map((el) => {
       const name = el.querySelector("a span").getBoundingClientRect();
       const link = el.querySelector("a");
-      const amount = [...el.children].find((c) => /円$/.test(c.textContent) && c.tagName === "SPAN").getBoundingClientRect();
+      const amount = [...el.children].find((c) => /円(請求書)?$/.test(c.textContent) && c.tagName === "SPAN").getBoundingClientRect();
       const right = Math.max(...[...link.querySelectorAll("span")].map((x) => x.getBoundingClientRect().right));
-      return { name: name.width, gap: amount.left - right, range: link.textContent };
+      return { name: name.width, gap: amount.left - right, range: link.textContent, height: el.getBoundingClientRect().height };
     }),
   );
   log("何枚もある人の名前と期間が見えて、金額と重ならない", boxes.length === 2 && boxes.every((b) => b.name >= 70 && b.gap >= 0 && b.range.includes("〜")), JSON.stringify(boxes));
+  log("何枚もある人の行は2段に収まる", boxes.every((b) => b.height <= 66), JSON.stringify(boxes.map((b) => b.height)));
   await shot("paid-weekly");
 
   // --- 請求書：入金済み ---

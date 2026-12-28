@@ -648,21 +648,21 @@ export default async function PayrollPage({
                       }
                       className="block font-medium text-primary"
                     >
-                      {/* 名前を1行目、札と期間は2行目（横に並べると、スマホで名前がつぶれて見えなくなる） */}
+                      {/* 左に名前と期間、右に金額と札で、2段に収める（スマホで名前がつぶれないように） */}
                       <span className="block truncate underline">{inv.staff.name}</span>
-                      <span className="mt-0.5 flex flex-wrap items-center gap-x-1.5 gap-y-0.5">
-                      <span className="shrink-0 whitespace-nowrap rounded-full bg-emerald-100 px-1.5 py-0.5 text-[10px] text-emerald-800">請求書</span>
                       {/* 週払いなどで同じ人の請求書が何枚もある時は、どの期間の分かを添えて見分けられるようにする */}
                       {approvedInvoices.filter((x) => x.staffUserId === inv.staffUserId).length > 1 ? (
-                        <span className="shrink-0 text-xs font-normal text-muted no-underline" data-testid="invoice-work-range">
+                        <span className="mt-0.5 block whitespace-nowrap text-xs font-normal text-muted" data-testid="invoice-work-range">
                           {workRangeLabel(inv.workLines)}
                         </span>
                       ) : null}
-                      </span>
                     </Link>
                     <PaidNote kind="staffInvoice" id={inv.id} state={invoicePaid.get(inv.id)!} />
                     </div>
-                    <span className="shrink-0 tabular-nums text-muted">{inv.total.toLocaleString()}円</span>
+                    <span className="flex shrink-0 flex-col items-end gap-0.5 tabular-nums text-muted">
+                      {inv.total.toLocaleString()}円
+                      <span className="whitespace-nowrap rounded-full bg-emerald-100 px-1.5 py-0.5 text-[10px] leading-none text-emerald-800">請求書</span>
+                    </span>
                     {canMarkPaid.has(inv.staffUserId) ? <PaidCheck kind="staffInvoice" id={inv.id} name={inv.staff.name} state={invoicePaid.get(inv.id)!} /> : null}
                     <PdfLink href={`/api/staff-invoices/${inv.id}/pdf`} className={PDF_BUTTON_CLASS}>
                       PDF
