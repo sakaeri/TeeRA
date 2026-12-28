@@ -20,6 +20,9 @@ import { DraftSlipActions } from "@/components/company/DraftSlipActions";
 import { approvedStaffInvoiceStaffIds, checkStaffInvoiceRates, listReceivedStaffInvoices, listStaffInvoiceMessages, staffInvoiceOpenCost, sanitizeExpenses, salarySlipRequestCost, usesStaffConfirmation } from "@/lib/domain/staffInvoices";
 import { listUnapprovedWork } from "@/lib/domain/workReports";
 import type { ComputedWorkLine } from "@/lib/domain/payroll";
+import { MarkAllPaidButton, PaidCheck, PaidNote } from "@/components/company/PaidCheck";
+import { PaidSortedList } from "@/components/company/PaidSortedList";
+import { paidRank, paidState } from "@/lib/domain/paidCheck";
 import { SlipPeriodLine, CreateNextSlipButton } from "@/components/company/SlipPeriodLine";
 import { ReceivedStaffInvoiceList, ReceivedStaffInvoiceView, type ReceivedInvoiceDetail } from "@/components/company/ReceivedStaffInvoices";
 
@@ -393,6 +396,17 @@ export default async function PayrollPage({
   const receivedInvoices = await listReceivedStaffInvoices(membership.companyId, targetMonth, accessibleStaffIds);
   // 承認するまで（確認待ち・差し戻し中）は「業務委託のスタッフから届いた請求書」の欄、承認したら「発行履歴」に移す
   const approvedInvoices = receivedInvoices.filter((inv) => inv.status === "APPROVED");
+  // 「振込済み」の✓。残りの人数・金額と「残りも振込済みにする」は、この月に1つでも✓を付けてから出す
+  const canMarkPaid = new Set(staff.filter((s) => canManageAny(membership, s.teams.map((t) => t.teamId))).map((s) => s.userId));
+  const slipPaid = new Map(issuedSlips.map((s) => [s.id, paidState(s, getTotals(s).net)]));
+  const invoicePaid = new Map(approvedInvoices.map((i) => [i.id, paidState(i, i.total)]));
+  const paidRows = [...slipPaid.values(), ...invoicePaid.values()];
+  const usesPaidCheck = paidRows.some((r) => r.paidOn);
+  const unpaidSlips = issuedSlips.filter((s) => canMarkPaid.has(s.staffUserId) && !slipPaid.get(s.id)!.paidOn);
+  const unpaidInvoices = approvedInvoices.filter((i) => canMarkPaid.has(i.staffUserId) && !invoicePaid.get(i.id)!.paidOn);
+  const unpaidLabel = `${new Set([...unpaidSlips, ...unpaidInvoices].map((r) => r.staffUserId)).size}人・${(
+    unpaidSlips.reduce((sum, s) => sum + slipPaid.get(s.id)!.amount, 0) + unpaidInvoices.reduce((sum, i) => sum + i.total, 0)
+  ).toLocaleString()}円`;
   const receivedRows = await Promise.all(
     receivedInvoices.filter((inv) => inv.status !== "APPROVED").map(async (inv) => ({
       id: inv.id,
@@ -599,9 +613,30 @@ export default async function PayrollPage({
             {issuedSlips.length === 0 && approvedInvoices.length === 0 ? (
               <p className="text-sm text-muted">この月に発行された給与明細はありません。</p>
             ) : (
-              <ul className="flex flex-col gap-1">
-                {approvedInvoices.map((inv) => (
-                  <li key={inv.id} className={ISSUED_ROW_CLASS}>
+              <>
+              {usesPaidCheck ? (
+                <div className="mb-2 flex flex-wrap items-center justify-between gap-2 text-sm" data-testid="paid-summary">
+                  {unpaidSlips.length + unpaidInvoices.length > 0 ? (
+                    <>
+                      <span className="font-semibold">未振込 {unpaidLabel}</span>
+                      <MarkAllPaidButton
+                        slips={unpaidSlips.map((s) => ({ salarySlipId: s.id, paidAmount: slipPaid.get(s.id)!.amount }))}
+                        invoices={unpaidInvoices.map((i) => ({ invoiceId: i.id, paidAmount: i.total }))}
+                        message={`残りの${unpaidLabel}を、振込済みにしますか？`}
+                      />
+                    </>
+                  ) : paidRows.some((r) => r.diff !== 0) ? (
+                    <span className="font-semibold text-red-700">振込の後に金額が変わった人がいます</span>
+                  ) : (
+                    <span className="font-semibold text-emerald-700">すべて振込済み</span>
+                  )}
+                </div>
+              ) : null}
+              <PaidSortedList key={targetMonth} rows={[
+                ...approvedInvoices.map((inv) => ({ id: inv.id, rank: paidRank(invoicePaid.get(inv.id)!), node: (
+                  <li key={inv.id} className={ISSUED_ROW_CLASS} data-testid="issued-row">
+                    {canMarkPaid.has(inv.staffUserId) ? <PaidCheck kind="staffInvoice" id={inv.id} name={inv.staff.name} state={invoicePaid.get(inv.id)!} /> : null}
+                    <div className="min-w-0 flex-1">
                     <Link
                       href={
                         // 支払明細から作った請求書は、その支払明細の画面で見る
@@ -609,7 +644,7 @@ export default async function PayrollPage({
                           ? slipHref(slipById.get(inv.sourceSalarySlipId) ?? { staffUserId: inv.staffUserId, sequence: 1 })
                           : `/company/payroll?month=${targetMonth}&staffInvoice=${inv.id}`
                       }
-                      className="flex min-w-0 flex-1 items-center gap-1.5 font-medium text-primary"
+                      className="flex min-w-0 items-center gap-1.5 font-medium text-primary"
                     >
                       <span className="min-w-0 truncate underline">{inv.staff.name}</span>
                       {/* 週払いなどで同じ人の請求書が何枚もある時は、どの期間の分かを添えて見分けられるようにする */}
@@ -620,33 +655,40 @@ export default async function PayrollPage({
                       ) : null}
                       <span className="shrink-0 whitespace-nowrap rounded-full bg-emerald-100 px-1.5 py-0.5 text-[10px] text-emerald-800 no-underline">請求書</span>
                     </Link>
+                    <PaidNote kind="staffInvoice" id={inv.id} state={invoicePaid.get(inv.id)!} />
+                    </div>
                     <span className="shrink-0 tabular-nums text-muted">{inv.total.toLocaleString()}円</span>
                     <PdfLink href={`/api/staff-invoices/${inv.id}/pdf`} className={PDF_BUTTON_CLASS}>
                       PDF
                     </PdfLink>
                   </li>
-                ))}
-                {issuedSlips.map((slip) => {
+                ) })),
+                ...issuedSlips.map((slip) => {
                   // 一覧にはこのスタッフの最新発行分のPDFだけを出す。過去分は
                   // 詳細（編集画面）の発行履歴から辿れる。
                   const latestIssue = slip.issues.reduce((latest, i) =>
                     i.issuedAt > latest.issuedAt ? i : latest,
                   );
-                  return (
+                  return { id: slip.id, rank: paidRank(slipPaid.get(slip.id)!), node: (
                     // 名前・金額・PDFを1行にそろえる（発行日時はPDFに書いてあるので一覧には出さない）
-                    <li key={slip.id} className={ISSUED_ROW_CLASS}>
-                      <Link href={slipHref(slip)} className="min-w-0 flex-1 truncate font-medium text-primary underline">
+                    <li key={slip.id} className={ISSUED_ROW_CLASS} data-testid="issued-row">
+                      {canMarkPaid.has(slip.staffUserId) ? <PaidCheck kind="slip" id={slip.id} name={slip.staff.name} state={slipPaid.get(slip.id)!} /> : null}
+                      <div className="min-w-0 flex-1">
+                      <Link href={slipHref(slip)} className="block truncate font-medium text-primary underline">
                         {slip.staff.name}
                         {partLabels.get(slip.id) ? <span className="ml-1.5 text-xs font-normal text-muted no-underline">{partLabels.get(slip.id)}</span> : null}
                       </Link>
+                      <PaidNote kind="slip" id={slip.id} state={slipPaid.get(slip.id)!} />
+                      </div>
                       <span className="shrink-0 tabular-nums text-muted">{getTotals(slip).net.toLocaleString()}円</span>
                       <PdfLink href={`/api/salary-slips/${slip.id}/pdf?issueId=${latestIssue.id}`} className={PDF_BUTTON_CLASS}>
                         PDF
                       </PdfLink>
                     </li>
-                  );
-                })}
-              </ul>
+                  ) };
+                }),
+              ]} />
+              </>
             )}
           </section>
         </>

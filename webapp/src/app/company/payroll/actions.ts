@@ -21,6 +21,7 @@ import { requireCompanyAdminOrEditor } from "@/lib/auth/session";
 import { canManageAny } from "@/lib/auth/permissions";
 import { prisma } from "@/lib/prisma";
 import { getStaffTeamIds } from "@/lib/domain/teams";
+import { paidData } from "@/lib/domain/paidCheck";
 import {
   addCustomLine,
   updateLine,
@@ -473,5 +474,38 @@ export async function cancelSalarySlipRequestAction(salarySlipId: string): Promi
 export async function setContractorTaxExclusiveAction(salarySlipId: string, taxExclusive: boolean) {
   const { membership, slip } = await assertAccess(salarySlipId);
   await setContractorTaxExclusive({ companyId: membership.companyId, staffUserId: slip.staffUserId, taxExclusive });
+  revalidatePath("/company/payroll");
+}
+
+// 発行履歴の「振込済み」の✓（paidAmount は画面に出ていた金額。null で取り消し）
+export async function setSalarySlipPaidAction(salarySlipId: string, paidAmount: number | null) {
+  const { userId } = await assertAccess(salarySlipId);
+  await prisma.salarySlip.updateMany({ where: { id: salarySlipId, status: "ISSUED" }, data: paidData(paidAmount, userId) });
+  revalidatePath("/company/payroll");
+}
+
+export async function setStaffInvoicePaidAction(invoiceId: string, paidAmount: number | null) {
+  const { userId } = await assertStaffInvoiceAccess(invoiceId);
+  await prisma.staffInvoice.updateMany({ where: { id: invoiceId, status: "APPROVED" }, data: paidData(paidAmount, userId) });
+  revalidatePath("/company/payroll");
+}
+
+// 残りをまとめて振込済みにする（もう✓が付いているものは変えない）
+export async function markPayrollPaidAction(
+  slips: { salarySlipId: string; paidAmount: number }[],
+  invoices: { invoiceId: string; paidAmount: number }[],
+) {
+  if (!Array.isArray(slips) || !Array.isArray(invoices) || slips.length + invoices.length > 2000) throw new Error("invalid");
+  const { userId } = await requireCompanyAdminOrEditor();
+  for (const s of slips) await assertAccess(String(s.salarySlipId), { allowLocked: true });
+  for (const i of invoices) await assertStaffInvoiceAccess(String(i.invoiceId));
+  await prisma.$transaction([
+    ...slips.map((s) =>
+      prisma.salarySlip.updateMany({ where: { id: String(s.salarySlipId), status: "ISSUED", paidAt: null }, data: paidData(s.paidAmount, userId) }),
+    ),
+    ...invoices.map((i) =>
+      prisma.staffInvoice.updateMany({ where: { id: String(i.invoiceId), status: "APPROVED", paidAt: null }, data: paidData(i.paidAmount, userId) }),
+    ),
+  ]);
   revalidatePath("/company/payroll");
 }

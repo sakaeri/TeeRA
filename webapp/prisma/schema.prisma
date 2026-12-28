@@ -1494,6 +1494,10 @@ model SalarySlip {
   lineOrder            Json             @default("[]")
   createdAt            DateTime         @default(now())
   updatedAt            DateTime         @updatedAt
+  // 発行履歴の「振込済み」の✓（会社の控え）。paidAmount は✓を付けた時の金額（後から変わったら差額を出す）
+  paidAt               DateTime?
+  paidAmount           Int?
+  paidByUserId         String?
 
   company Company           @relation(fields: [companyId], references: [id], onDelete: Cascade)
   staff   User              @relation(fields: [staffUserId], references: [id], onDelete: Cascade)
@@ -1628,6 +1632,10 @@ model StaffInvoice {
   showWorkplace      Boolean            @default(true)
   createdAt          DateTime           @default(now())
   updatedAt          DateTime           @updatedAt
+  // 発行履歴の「振込済み」の✓（会社の控え）。paidAmount は✓を付けた時の金額（後から変わったら差額を出す）
+  paidAt             DateTime?
+  paidAmount         Int?
+  paidByUserId       String?
 
   company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
   staff   User    @relation(fields: [staffUserId], references: [id], onDelete: Cascade)
@@ -1699,6 +1707,10 @@ model Invoice {
   status                            InvoiceStatus @default(DRAFT)
   createdAt                         DateTime      @default(now())
   updatedAt                         DateTime      @updatedAt
+  // 発行履歴の「入金済み」の✓（会社の控え）。paidAmount は✓を付けた時の金額（後から変わったら差額を出す）
+  paidAt                            DateTime?
+  paidAmount                        Int?
+  paidByUserId                      String?
 
   issuingCompany      Company             @relation(fields: [issuingCompanyId], references: [id], onDelete: Cascade)
   companyRelationship CompanyRelationship @relation(fields: [companyRelationshipId], references: [id], onDelete: Cascade)

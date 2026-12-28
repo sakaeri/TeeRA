@@ -7,6 +7,7 @@ import { requireCompanyAdminOrEditor } from "@/lib/auth/session";
 import { canManageAny } from "@/lib/auth/permissions";
 import { prisma } from "@/lib/prisma";
 import { getClientTeamIds } from "@/lib/domain/teams";
+import { paidData } from "@/lib/domain/paidCheck";
 import {
   addCustomLine,
   updateLine,
@@ -276,4 +277,11 @@ export async function setInvoiceLineOrderAction(invoiceId: string, lineOrder: st
   await assertAccess(invoiceId);
   if (!Array.isArray(lineOrder)) throw new Error("invalid");
   await setInvoiceLineOrder(invoiceId, lineOrder);
+}
+
+// 発行履歴の「入金済み」の✓（paidAmount は画面に出ていた金額。null で取り消し）
+export async function setInvoicePaidAction(invoiceId: string, paidAmount: number | null) {
+  const { userId } = await assertAccess(invoiceId);
+  await prisma.invoice.updateMany({ where: { id: invoiceId, status: "ISSUED" }, data: paidData(paidAmount, userId) });
+  revalidatePath("/company/invoices");
 }
