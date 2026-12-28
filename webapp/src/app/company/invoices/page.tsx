@@ -358,7 +358,7 @@ export default async function InvoicesPage({
                       <div className="min-w-0 flex-1">
                       <Link
                         href={`/company/invoices?month=${periodLabel}&client=${inv.companyRelationshipId}`}
-                        className="line-clamp-2 font-medium text-primary underline"
+                        className="block truncate font-medium text-primary underline"
                       >
                         {clientName}
                       </Link>

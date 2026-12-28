@@ -649,7 +649,7 @@ export default async function PayrollPage({
                       className="block font-medium text-primary"
                     >
                       {/* 名前を1行目、札と期間は2行目（横に並べると、スマホで名前がつぶれて見えなくなる） */}
-                      <span className="line-clamp-2 underline">{inv.staff.name}</span>
+                      <span className="block truncate underline">{inv.staff.name}</span>
                       <span className="mt-0.5 flex flex-wrap items-center gap-x-1.5 gap-y-0.5">
                       <span className="shrink-0 whitespace-nowrap rounded-full bg-emerald-100 px-1.5 py-0.5 text-[10px] text-emerald-800">請求書</span>
                       {/* 週払いなどで同じ人の請求書が何枚もある時は、どの期間の分かを添えて見分けられるようにする */}
@@ -680,7 +680,7 @@ export default async function PayrollPage({
                     <li key={slip.id} className={ISSUED_ROW_CLASS} data-testid="issued-row">
                       <div className="min-w-0 flex-1">
                       <Link href={slipHref(slip)} className="block font-medium text-primary">
-                        <span className="line-clamp-2 underline">{slip.staff.name}</span>
+                        <span className="block truncate underline">{slip.staff.name}</span>
                         {partLabels.get(slip.id) ? <span className="block text-xs font-normal text-muted">{partLabels.get(slip.id)}</span> : null}
                       </Link>
                       <PaidNote kind="slip" id={slip.id} state={slipPaid.get(slip.id)!} />
