@@ -35,11 +35,12 @@ export function PaidMode({ kind, used, summary, children }: { kind: PaidKind; us
   );
 }
 
-// 行の「未振込」「未入金」のボタン。押すと「済 12/25」、もう一度押すと取り消し
+// 行の「未振込」「未入金」のボタン。押すと「振込済」「入金済」、もう一度押すと取り消し
+// （押した日は実際に振り込んだ日とは限らないので、出さない）
 export function PaidCheck({ kind, id, name, state }: { kind: PaidKind; id: string; name: string; state: PaidState }) {
   const open = useContext(PaidModeContext);
   const [pending, startTransition] = useTransition();
-  const [paid, setPaid] = useOptimistic(state.paidOn !== null);
+  const [paid, setPaid] = useOptimistic(state.paid);
   if (!open) return null;
   return (
     <button
@@ -54,11 +55,11 @@ export function PaidCheck({ kind, id, name, state }: { kind: PaidKind; id: strin
           await save(kind, id, paid ? null : state.amount);
         })
       }
-      className={`w-[4.25rem] shrink-0 whitespace-nowrap rounded-full border py-2 text-center text-[11px] leading-none ${
+      className={`w-14 shrink-0 whitespace-nowrap rounded-full border py-2 text-center text-[11px] leading-none ${
         paid ? "border-primary/10 bg-primary/10 font-semibold text-primary" : "border-foreground/25 bg-white text-foreground/70"
       }`}
     >
-      {paid ? `済 ${state.paidOn ?? ""}` : `未${wordOf(kind)}`}
+      {paid ? `${wordOf(kind)}済` : `未${wordOf(kind)}`}
     </button>
   );
 }
@@ -66,7 +67,7 @@ export function PaidCheck({ kind, id, name, state }: { kind: PaidKind; id: strin
 // 名前の下の小さい文字：支払期限を過ぎた請求書と、済みにした後に変わった差額（押すと今の金額で済みにする）
 export function PaidNote({ kind, id, state, overdue }: { kind: PaidKind; id: string; state: PaidState; overdue?: string | null }) {
   const [pending, startTransition] = useTransition();
-  if (!state.paidOn) {
+  if (!state.paid) {
     return overdue ? (
       <span className="block text-xs font-semibold text-red-700" data-testid="invoice-overdue">
         期限切れ {overdue}

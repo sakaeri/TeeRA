@@ -402,8 +402,8 @@ export default async function PayrollPage({
   const invoicePaid = new Map(approvedInvoices.map((i) => [i.id, paidState(i, i.total)]));
   const paidRows = [...slipPaid.values(), ...invoicePaid.values()];
   const usedPaid = await usedPayrollPaid(membership.companyId, targetMonth);
-  const unpaidSlips = issuedSlips.filter((s) => canMarkPaid.has(s.staffUserId) && !slipPaid.get(s.id)!.paidOn);
-  const unpaidInvoices = approvedInvoices.filter((i) => canMarkPaid.has(i.staffUserId) && !invoicePaid.get(i.id)!.paidOn);
+  const unpaidSlips = issuedSlips.filter((s) => canMarkPaid.has(s.staffUserId) && !slipPaid.get(s.id)!.paid);
+  const unpaidInvoices = approvedInvoices.filter((i) => canMarkPaid.has(i.staffUserId) && !invoicePaid.get(i.id)!.paid);
   const unpaidLabel = `${new Set([...unpaidSlips, ...unpaidInvoices].map((r) => r.staffUserId)).size}人・${(
     unpaidSlips.reduce((sum, s) => sum + slipPaid.get(s.id)!.amount, 0) + unpaidInvoices.reduce((sum, i) => sum + i.total, 0)
   ).toLocaleString()}円`;
@@ -624,7 +624,7 @@ export default async function PayrollPage({
                       <MarkAllPaidButton
                         slips={unpaidSlips.map((s) => ({ salarySlipId: s.id, paidAmount: slipPaid.get(s.id)!.amount }))}
                         invoices={unpaidInvoices.map((i) => ({ invoiceId: i.id, paidAmount: i.total }))}
-                        label={paidRows.some((r) => r.paidOn) ? "残りも振込済みにする" : "全員を振込済みにする"}
+                        label={paidRows.some((r) => r.paid) ? "残りも振込済みにする" : "全員を振込済みにする"}
                         message={`未振込の${unpaidLabel}を、振込済みにしますか？`}
                       />
                     </>

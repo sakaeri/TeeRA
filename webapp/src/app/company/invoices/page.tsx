@@ -194,7 +194,7 @@ export default async function InvoicesPage({
     ]),
   );
   const usedPaid = await usedInvoicePaid(membership.companyId, periodLabel);
-  const unpaid = [...paidByInvoice.values()].filter((p) => !p.paidOn);
+  const unpaid = [...paidByInvoice.values()].filter((p) => !p.paid);
   const overdue = invoiceData ? [] : (await listOverdueInvoices(membership.companyId, accessibleClientIds)).filter((o) => !minMonth || o.periodLabel >= minMonth);
   const overdueIds = new Set(overdue.map((o) => o.id));
   const overdueOtherMonths = new Map<string, number>();

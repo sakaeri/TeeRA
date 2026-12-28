@@ -12,20 +12,18 @@ export function paidData(amount: number | null, userId: string) {
 
 export type PaidState = {
   amount: number;
-  // 済みにした日（「12/25」）。まだなら null
-  paidOn: string | null;
+  paid: boolean;
   // 済みにした後に変わった金額（+3000）。同じなら0
   diff: number;
 };
 
 export function paidState(row: { paidAt: Date | null; paidAmount: number | null }, amount: number): PaidState {
-  if (!row.paidAt) return { amount, paidOn: null, diff: 0 };
-  const [, m, d] = new Date(row.paidAt.getTime() + 9 * 3600e3).toISOString().slice(0, 10).split("-").map(Number);
-  return { amount, paidOn: `${m}/${d}`, diff: amount - (row.paidAmount ?? amount) };
+  if (!row.paidAt) return { amount, paid: false, diff: 0 };
+  return { amount, paid: true, diff: amount - (row.paidAmount ?? amount) };
 }
 
 // 発行履歴の並び順：0＝急ぐもの（差額・期限切れ）、1＝残り、2＝済み
-export const paidRank = (state: PaidState, overdue = false) => (state.diff !== 0 || overdue ? 0 : state.paidOn ? 2 : 1);
+export const paidRank = (state: PaidState, overdue = false) => (state.diff !== 0 || overdue ? 0 : state.paid ? 2 : 1);
 
 // この月までに「振込済み」「入金済み」を使ったことがあるか（あれば、発行履歴に最初からボタンを出す）
 export async function usedPayrollPaid(companyId: string, targetMonth: string) {

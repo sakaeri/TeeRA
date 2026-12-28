@@ -6,7 +6,7 @@ import { fillPersonName } from "./_lib/personName.mjs";
 // 発行履歴の記録（給料明細＝振込済み、依頼主への請求書＝入金済み）：
 // ・使っていない間は、見出しの下の「振込済みを記録する」だけで、行には何も出ない。押すと「未振込」のボタンと残りが出る
 // ・使った会社は、その月から先は最初からボタンが出る（前の月には出ない）
-// ・「未振込」を押すと「済 ◯/◯」。もう一度押すと取り消せる
+// ・「未振込」を押すと「振込済」。もう一度押すと取り消せる
 // ・付けた後に金額が変わったら差額を出し、押すと今の金額で済みにできる
 // ・並び順は画面を開いた時だけ変わる（差額・期限切れ → 残り → 済み）。押した時は動かない
 // ・期限切れの請求書は、使い始めた月からの分だけ赤く出て、ほかの月の分も案内する
@@ -26,7 +26,6 @@ function psql(sql) {
 const jst = new Date(Date.now() + 9 * 3600e3);
 const monthAgo = (n) => new Date(Date.UTC(jst.getUTCFullYear(), jst.getUTCMonth() - n, 1)).toISOString().slice(0, 7);
 const dayFrom = (n) => new Date(jst.getTime() + n * 86400e3).toISOString().slice(0, 10);
-const today = `${jst.getUTCMonth() + 1}/${jst.getUTCDate()}`;
 const [m0, m1, m2] = [monthAgo(0), monthAgo(1), monthAgo(2)];
 const suffix = Date.now();
 
@@ -90,7 +89,7 @@ try {
   await row("山田花子").getByTestId("paid-check").click();
   await summary.getByText("残りも振込済みにする").waitFor();
   log("押した時は行が動かない", (await names()) === "鈴木一郎・山田花子・佐藤太郎", await names());
-  log("押すと「済 ◯/◯」になる", (await row("山田花子").innerText()).includes(`済 ${today}`));
+  log("押すと「振込済」になる（日付は出さない）", (await row("山田花子").getByTestId("paid-check").innerText()) === "振込済");
   log("残りは2人・130,000円", (await summary.innerText()).includes("未振込 2人・130,000円"), await summary.innerText());
   log("付けた時の金額と人が残る", psql(`select "paidAmount" || '|' || ("paidByUserId" is not null)::text from "SalarySlip" where id='${slipA}';`) === "100000|true");
   await admin.reload();
@@ -169,7 +168,7 @@ try {
   await admin.getByRole("button", { name: "入金済みを記録する" }).click();
   await row("みどりゴルフ場").getByTestId("paid-check").click();
   await summary.getByText("未入金 2件").waitFor();
-  log("入金済みと残りが出る", (await row("みどりゴルフ場").innerText()).includes(`済 ${today}`) && (await summary.innerText()) === "未入金 2件・300,000円", await summary.innerText());
+  log("入金済みと残りが出る", (await row("みどりゴルフ場").getByTestId("paid-check").innerText()) === "入金済" && (await summary.innerText()) === "未入金 2件・300,000円", await summary.innerText());
   log("期限を過ぎた分だけ赤く出る（今日が期限の分は出ない）", (await admin.getByTestId("invoice-overdue").count()) === 1 && (await row("あおぞら商事").getByTestId("invoice-overdue").count()) === 1);
   await admin.goto(`http://localhost:3000/company/invoices?month=${m2}`);
   await row("みどりゴルフ場").waitFor();
