@@ -91,6 +91,11 @@ try {
   const setEnd = async (date) => {
     await admin.getByTestId("slip-period-open").click();
     await admin.getByTestId("slip-period-end").fill(date);
+    if (process.env.SHOT) {
+      await admin.setViewportSize({ width: 390, height: 700 });
+      await admin.screenshot({ path: `${process.env.SHOT}/period.png` });
+      await admin.setViewportSize({ width: 1280, height: 720 });
+    }
     await admin.getByTestId("slip-period-save").click();
     await admin.getByTestId("slip-period-dialog").waitFor({ state: "detached" });
   };
@@ -180,8 +185,17 @@ try {
   await admin.waitForTimeout(1500);
   await admin.screenshot({ path: "/tmp/claude-0/-home-user-TeeRA/080a6f73-edd8-511c-aeae-9c93d46ffc7b/scratchpad/weekly-list.png", fullPage: true });
 
-  // 3枚目：月の終わりまで。「＋次の分を作る」は出ない
-  await admin.getByTestId("list-create-next").click();
+  // 3枚目：月の終わりまで。「＋新しく作成」で名前を選んでも、次の分を作れる
+  await admin.getByRole("button", { name: "＋新しく作成" }).click();
+  const option = admin.getByRole("button", { name: /週払太郎.*次の分/ });
+  log("「＋新しく作成」に、明細がある人も「次の分 ◯/16〜」と出る", (await option.innerText()).includes(`次の分 ${mm}/16〜`));
+  await option.click();
+  if (process.env.SHOT) {
+    await admin.setViewportSize({ width: 390, height: 700 });
+    await admin.screenshot({ path: `${process.env.SHOT}/create-next.png` });
+    await admin.setViewportSize({ width: 1280, height: 720 });
+  }
+  await admin.getByRole("button", { name: "次の分を作る", exact: true }).click();
   await admin.waitForURL(/seq=3/);
   await admin.getByRole("heading", { name: "勤務内訳" }).waitFor();
   log("3枚目には20日の勤務だけ", shiftLines(slipOf(3)) === d20);

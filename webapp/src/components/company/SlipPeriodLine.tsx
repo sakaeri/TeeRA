@@ -72,7 +72,7 @@ export function SlipPeriodLine({
       <div
         role="dialog"
         aria-label="対象期間"
-        className="relative w-full max-w-sm rounded-2xl bg-white p-5 text-sm shadow-xl"
+        className="relative w-full max-w-sm rounded-2xl bg-white p-5 text-sm text-foreground shadow-xl"
         onClick={(e) => e.stopPropagation()}
         data-testid="slip-period-dialog"
       >
@@ -81,7 +81,7 @@ export function SlipPeriodLine({
         </button>
         <p className="font-semibold">どの日までの分にしますか？</p>
         <p className="mt-1 text-xs text-muted">
-          週払いなどで途中までの分を先に払う時に選びます。それより後の勤務は、スタッフに確認を依頼した後の「＋次の分を作る」で次の明細に入ります。
+          週払いなど、途中までの分を先に払う時に選びます。残りは、確認を依頼した後に「＋新しく作成」から作れます。
         </p>
         <label className="mt-3 flex items-center gap-2">
           〜

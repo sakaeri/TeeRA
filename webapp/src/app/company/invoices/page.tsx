@@ -19,7 +19,7 @@ import { prisma } from "@/lib/prisma";
 import { InvoiceEditor } from "@/components/company/InvoiceEditor";
 import { FinanceTabs } from "@/components/company/FinanceTabs";
 import { MonthNavBar } from "@/components/company/MonthNavBar";
-import { CreateRecordButton } from "@/components/company/CreateRecordButton";
+import { CreateRecordButton, type CreateRecordOption } from "@/components/company/CreateRecordButton";
 import { todayJstParts, earliestAllowedMonth, cutoffMonthString } from "@/lib/date";
 import Link from "next/link";
 import { DraftInvoiceActions } from "@/components/company/DraftInvoiceActions";
@@ -180,10 +180,18 @@ export default async function InvoicesPage({
   const bankAccounts = invoiceData ? await listBankAccounts(membership.companyId) : [];
   const draftInvoices = invoicesThisMonth.filter((inv) => inv.status !== "ISSUED");
   const issuedInvoices = invoicesThisMonth.filter((inv) => inv.status === "ISSUED");
-  // ＋新しく作成の選択肢は、この月にまだ何も無い依頼主だけに絞る
-  // （既にある人は下書き中/発行履歴の行から直接開けるため）。
-  const clientsWithRecordIds = new Set(invoicesThisMonth.map((inv) => inv.companyRelationshipId));
-  const clientsAvailableForNewInvoice = clients.filter((c) => !clientsWithRecordIds.has(c.id));
+  // ＋新しく作成の選択肢。この月に請求書がある依頼主は、状態を出して今ある請求書を開く
+  const invoiceByClient = new Map(invoicesThisMonth.map((inv) => [inv.companyRelationshipId, inv]));
+  const createOptions: CreateRecordOption[] = clients.map((c) => {
+    const inv = invoiceByClient.get(c.id);
+    return {
+      id: c.id,
+      name: c.clientCompany?.name ?? c.proxyName ?? "",
+      ...(inv
+        ? { existing: { chip: inv.status === "ISSUED" ? "発行済み" : "下書き", href: `/company/invoices?month=${periodLabel}&client=${c.id}` } }
+        : {}),
+    };
+  });
   const selectedClient = companyRelationshipId ? allClients.find((c) => c.id === companyRelationshipId) : undefined;
   // 現場の名前（依頼主名）と、請求書の宛名（直していればその名前）
   const selectedClientName = selectedClient?.clientCompany?.name ?? selectedClient?.proxyName ?? "";
@@ -246,7 +254,7 @@ export default async function InvoicesPage({
                 targetMonth={periodLabel}
                 paramName="client"
                 label="依頼主"
-                options={clientsAvailableForNewInvoice.map((c) => ({ id: c.id, name: c.clientCompany?.name ?? c.proxyName ?? "" }))}
+                options={createOptions}
               />
             </div>
             {draftInvoices.length === 0 ? (
