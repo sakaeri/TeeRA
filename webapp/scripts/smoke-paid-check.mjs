@@ -126,6 +126,28 @@ try {
   await summary.getByText("すべて振込済み").waitFor();
   log("差額を押すと今の金額で振込済みになる", psql(`select "paidAmount" from "SalarySlip" where id='${slipA}';`) === "103000");
 
+  // --- 週払いで何枚もある人：スマホでも名前・期間・金額が重ならずに見える ---
+  const weekly = addStaff("アレクサン　マリア");
+  for (const [seq, d1, d2, total] of [[1, "10", "13", 1170000], [2, "16", "19", 70000]]) {
+    const work = JSON.stringify([d1, d2].map((d) => ({ shiftId: `x${d}`, description: `${m1}-${d} 確認`, hours: 1, rate: 1, amount: 1 })));
+    psql(
+      `insert into "StaffInvoice" (id, "companyId", "staffUserId", "targetMonth", sequence, status, total, "workLines", "submittedAt", "chargeSettledAt", "updatedAt") values (gen_random_uuid()::text, '${companyId}', '${weekly}', '${m1}', ${seq}, 'APPROVED', ${total}, '${work}'::jsonb, now(), now(), now());`,
+    );
+  }
+  await admin.reload();
+  await row("アレクサン").first().waitFor();
+  const boxes = await row("アレクサン").evaluateAll((els) =>
+    els.map((el) => {
+      const name = el.querySelector("a span").getBoundingClientRect();
+      const link = el.querySelector("a");
+      const amount = [...el.children].find((c) => /円$/.test(c.textContent) && c.tagName === "SPAN").getBoundingClientRect();
+      const right = Math.max(...[...link.querySelectorAll("span")].map((x) => x.getBoundingClientRect().right));
+      return { name: name.width, gap: amount.left - right, range: link.textContent };
+    }),
+  );
+  log("何枚もある人の名前と期間が見えて、金額と重ならない", boxes.length === 2 && boxes.every((b) => b.name >= 70 && b.gap >= 0 && b.range.includes("〜")), JSON.stringify(boxes));
+  await shot("paid-weekly");
+
   // --- 請求書：入金済み ---
   const addInvoice = (name, month, amount, due) => {
     const rel =
