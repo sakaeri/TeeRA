@@ -646,16 +646,19 @@ export default async function PayrollPage({
                           ? slipHref(slipById.get(inv.sourceSalarySlipId) ?? { staffUserId: inv.staffUserId, sequence: 1 })
                           : `/company/payroll?month=${targetMonth}&staffInvoice=${inv.id}`
                       }
-                      className="flex min-w-0 items-center gap-1.5 font-medium text-primary"
+                      className="block font-medium text-primary"
                     >
-                      <span className="min-w-0 truncate underline">{inv.staff.name}</span>
+                      {/* 名前を1行目、札と期間は2行目（横に並べると、スマホで名前がつぶれて見えなくなる） */}
+                      <span className="line-clamp-2 underline">{inv.staff.name}</span>
+                      <span className="mt-0.5 flex flex-wrap items-center gap-x-1.5 gap-y-0.5">
+                      <span className="shrink-0 whitespace-nowrap rounded-full bg-emerald-100 px-1.5 py-0.5 text-[10px] text-emerald-800">請求書</span>
                       {/* 週払いなどで同じ人の請求書が何枚もある時は、どの期間の分かを添えて見分けられるようにする */}
                       {approvedInvoices.filter((x) => x.staffUserId === inv.staffUserId).length > 1 ? (
                         <span className="shrink-0 text-xs font-normal text-muted no-underline" data-testid="invoice-work-range">
                           {workRangeLabel(inv.workLines)}
                         </span>
                       ) : null}
-                      <span className="shrink-0 whitespace-nowrap rounded-full bg-emerald-100 px-1.5 py-0.5 text-[10px] text-emerald-800 no-underline">請求書</span>
+                      </span>
                     </Link>
                     <PaidNote kind="staffInvoice" id={inv.id} state={invoicePaid.get(inv.id)!} />
                     </div>
@@ -676,9 +679,9 @@ export default async function PayrollPage({
                     // 名前・金額・PDFを1行にそろえる（発行日時はPDFに書いてあるので一覧には出さない）
                     <li key={slip.id} className={ISSUED_ROW_CLASS} data-testid="issued-row">
                       <div className="min-w-0 flex-1">
-                      <Link href={slipHref(slip)} className="block truncate font-medium text-primary underline">
-                        {slip.staff.name}
-                        {partLabels.get(slip.id) ? <span className="ml-1.5 text-xs font-normal text-muted no-underline">{partLabels.get(slip.id)}</span> : null}
+                      <Link href={slipHref(slip)} className="block font-medium text-primary">
+                        <span className="line-clamp-2 underline">{slip.staff.name}</span>
+                        {partLabels.get(slip.id) ? <span className="block text-xs font-normal text-muted">{partLabels.get(slip.id)}</span> : null}
                       </Link>
                       <PaidNote kind="slip" id={slip.id} state={slipPaid.get(slip.id)!} />
                       </div>
