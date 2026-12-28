@@ -279,7 +279,7 @@ export async function setInvoiceLineOrderAction(invoiceId: string, lineOrder: st
   await setInvoiceLineOrder(invoiceId, lineOrder);
 }
 
-// 発行履歴の「入金済み」の✓（paidAmount は画面に出ていた金額。null で取り消し）
+// 発行履歴の「入金済み」の記録（paidAmount は画面に出ていた金額。null で取り消し）
 export async function setInvoicePaidAction(invoiceId: string, paidAmount: number | null) {
   const { userId } = await assertAccess(invoiceId);
   await prisma.invoice.updateMany({ where: { id: invoiceId, status: "ISSUED" }, data: paidData(paidAmount, userId) });
