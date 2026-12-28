@@ -122,6 +122,13 @@ try {
   log("「一覧に戻る」をクリックすると一覧画面（対象未選択）に戻る", !url.searchParams.has("staff"));
   body = await admin.textContent("body");
   log("一覧に戻ると、作成した明細が「下書き中」に表示される", body.includes("対象月ナビ確認スタッフ"));
+  await admin.getByRole("button", { name: "＋新しく作成" }).click();
+  await admin.getByRole("button", { name: "対象月ナビ確認スタッフ 下書き", exact: true }).click();
+  await admin.getByRole("button", { name: "開く", exact: true }).click();
+  await admin.waitForURL(/staff=/);
+  log("下書きがある人も「＋新しく作成」に出て、選ぶと今ある明細が開く", new URL(admin.url()).searchParams.get("staff") === staffUserId && psql(`select count(*) from "SalarySlip" where "staffUserId"='${staffUserId}';`) === "1");
+  await admin.click("text=一覧に戻る");
+  await admin.waitForTimeout(300);
 
   // --- カットオフ月では「前の月」が無効化される ---
   for (let i = 0; i < 2; i++) {

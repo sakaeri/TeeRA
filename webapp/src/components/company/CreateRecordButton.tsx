@@ -1,14 +1,24 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
+import { createNextSalarySlipAction } from "@/app/company/payroll/actions";
+
+export type CreateRecordOption = {
+  id: string;
+  name: string;
+  // この月に既にある時：札（「下書き」など）と、開く先
+  existing?: { chip: string; href: string };
+  // 週払いで次の分を作れる時：いちばん後の明細と、始まりの日（「12/8」）
+  next?: { slipId: string; fromLabel: string };
+};
 
 // 月送りナビと作成対象（スタッフ/依頼主）選択を分離したことに伴い、
 // 「＋新しく作成」→ポップアップで対象を選択→明細編集画面へ、という
 // 導線を給与計算・請求書の両ページで共通化した部品。件数が多い会社でも
-// 選びやすいよう、名前で絞り込む検索欄付きのリストにしている
-// （呼び出し元は、この月に既に下書き/発行済みがある対象をあらかじめ
-// optionsから除外して渡す）。
+// 選びやすいよう、名前で絞り込む検索欄付きのリストにしている。
+// この月に既にある対象も、名前が見つからず迷わないよう下に並べ、
+// 選ぶと次の分を作る（週払い）か、今ある明細を開く。
 export function CreateRecordButton({
   basePath,
   targetMonth,
@@ -20,14 +30,20 @@ export function CreateRecordButton({
   targetMonth: string;
   paramName: string;
   label: string;
-  options: { id: string; name: string }[];
+  options: CreateRecordOption[];
 }) {
   const [open, setOpen] = useState(false);
   const [selected, setSelected] = useState("");
   const [query, setQuery] = useState("");
   const router = useRouter();
+  const [pending, startTransition] = useTransition();
 
-  const filteredOptions = options.filter((o) => o.name.toLowerCase().includes(query.trim().toLowerCase()));
+  // まだ無い人 → 次の分を作れる人 → もうある人
+  const order = (o: CreateRecordOption) => (o.next ? 1 : o.existing ? 2 : 0);
+  const filteredOptions = options
+    .filter((o) => o.name.toLowerCase().includes(query.trim().toLowerCase()))
+    .sort((a, b) => order(a) - order(b));
+  const chosen = options.find((o) => o.id === selected);
 
   function close() {
     setOpen(false);
@@ -36,7 +52,19 @@ export function CreateRecordButton({
   }
 
   function handleCreate() {
-    if (!selected) return;
+    if (!chosen) return;
+    const { next, existing } = chosen;
+    if (next) {
+      startTransition(async () => {
+        const r = await createNextSalarySlipAction(next.slipId);
+        router.push(`${basePath}?month=${r.targetMonth}&staff=${r.staffUserId}&seq=${r.sequence}`);
+      });
+      return;
+    }
+    if (existing) {
+      router.push(existing.href);
+      return;
+    }
     const params = new URLSearchParams({ month: targetMonth, [paramName]: selected });
     router.push(`${basePath}?${params.toString()}`);
   }
@@ -75,11 +103,16 @@ export function CreateRecordButton({
                     key={o.id}
                     type="button"
                     onClick={() => setSelected(o.id)}
-                    className={`block w-full px-3 py-2 text-left text-sm hover:bg-background ${
+                    className={`flex w-full items-center gap-2 px-3 py-2 text-left text-sm hover:bg-background ${
                       selected === o.id ? "bg-primary/10 font-semibold text-primary" : ""
                     }`}
                   >
-                    {o.name}
+                    <span className="min-w-0 flex-1 truncate">{o.name}</span>
+                    {o.next ? (
+                      <span className="shrink-0 rounded-full bg-accent/25 px-2 py-0.5 text-[11px] font-semibold text-primary">次の分 {o.next.fromLabel}〜</span>
+                    ) : o.existing ? (
+                      <span className="shrink-0 rounded-full bg-background px-2 py-0.5 text-[11px] font-normal text-muted">{o.existing.chip}</span>
+                    ) : null}
                   </button>
                 ))
               )}
@@ -95,10 +128,10 @@ export function CreateRecordButton({
               <button
                 type="button"
                 onClick={handleCreate}
-                disabled={!selected}
+                disabled={!chosen || pending}
                 className="rounded-lg bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground disabled:opacity-40"
               >
-                作成へ進む
+                {chosen?.next ? "次の分を作る" : chosen?.existing ? "開く" : "作成へ進む"}
               </button>
             </div>
           </div>

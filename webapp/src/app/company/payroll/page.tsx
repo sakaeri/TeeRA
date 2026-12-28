@@ -9,7 +9,7 @@ import { prisma } from "@/lib/prisma";
 import { SalarySlipEditor } from "@/components/company/SalarySlipEditor";
 import { FinanceTabs } from "@/components/company/FinanceTabs";
 import { MonthNavBar } from "@/components/company/MonthNavBar";
-import { CreateRecordButton } from "@/components/company/CreateRecordButton";
+import { CreateRecordButton, type CreateRecordOption } from "@/components/company/CreateRecordButton";
 import { todayJstParts, earliestAllowedMonth, cutoffMonthString } from "@/lib/date";
 import { redirect } from "next/navigation";
 import Link from "next/link";
@@ -370,10 +370,23 @@ export default async function PayrollPage({
     const [, m, d] = next.fromDay.split("-").map(Number);
     nextFromBySlipId.set(s.id, `${m}/${d}`);
   }
-  // ＋新しく作成の選択肢は、この月にまだ何も無いスタッフだけに絞る
-  // （既にある人は下書き中/発行履歴の行から直接開けるため）。
-  const staffWithRecordIds = new Set(slipsThisMonth.map((s) => s.staffUserId));
-  const staffAvailableForNewSlip = staff.filter((s) => !staffWithRecordIds.has(s.userId));
+  // ＋新しく作成の選択肢。この月に明細がある人は、いちばん後の明細の状態も出す
+  // （週払いは次の分を作り、それ以外は今ある明細を開く）
+  const latestSlipByStaff = new Map<string, (typeof slipsThisMonth)[number]>();
+  for (const s of slipsThisMonth) {
+    if (s.sequence > (latestSlipByStaff.get(s.staffUserId)?.sequence ?? 0)) latestSlipByStaff.set(s.staffUserId, s);
+  }
+  const createOptions: CreateRecordOption[] = staff.map((s) => {
+    const slip = latestSlipByStaff.get(s.userId);
+    if (!slip) return { id: s.userId, name: s.name };
+    const fromLabel = nextFromBySlipId.get(slip.id);
+    return {
+      id: s.userId,
+      name: s.name,
+      existing: { chip: slip.status === "ISSUED" ? "発行済み" : slip.status === "REQUESTED" ? "確認待ち" : "下書き", href: slipHref(slip) },
+      ...(fromLabel ? { next: { slipId: slip.id, fromLabel } } : {}),
+    };
+  });
   const selectedStaffName = staffUserId ? (allStaff.find((s) => s.userId === staffUserId)?.name ?? "") : "";
 
   // 業務委託のスタッフから届いた請求書（自分が扱えるスタッフの分だけ）
@@ -500,7 +513,7 @@ export default async function PayrollPage({
                 targetMonth={targetMonth}
                 paramName="staff"
                 label="スタッフ"
-                options={staffAvailableForNewSlip.map((s) => ({ id: s.userId, name: s.name }))}
+                options={createOptions}
               />
             </div>
             {draftSlips.length === 0 ? (
