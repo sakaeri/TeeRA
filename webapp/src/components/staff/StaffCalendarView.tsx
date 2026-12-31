@@ -32,8 +32,8 @@ type ShiftRow = {
   taskName: string | null;
   // ON_HOLD＝依頼主の都合で予定が変わり、会社が振り替え先を調整している最中
   status: string;
-  // 募集から入ったシフトの、募集の備考と後から書き足されたお知らせ
-  recruitmentNote: string | null;
+  // 会社からの備考（シフトを作った時・募集のもの）と、募集に後から書き足されたお知らせ
+  note: string | null;
   announcements: { id: string; body: string; createdAt: string }[];
 };
 
@@ -553,7 +553,7 @@ function DayDetailPanel({
                       </span>
                     ) : null
                   }
-                  defaultOpen={state === "unsubmitted" || state === "rejected" || s.announcements.length > 0}
+                  defaultOpen={state === "unsubmitted" || state === "rejected" || s.announcements.length > 0 || Boolean(s.note)}
                 >
                   {state === "hold" ? (
                     <p className="font-medium text-foreground">
@@ -563,7 +563,7 @@ function DayDetailPanel({
                   <p>所属会社：{s.companyName}</p>
                   {s.taskName ? <p>業務内容：{s.taskName}</p> : null}
                   {s.reportedTimeLabel ? <p>予定：{scheduled}</p> : null}
-                  {s.recruitmentNote ? <p className="whitespace-pre-wrap wrap-anywhere">備考：{s.recruitmentNote}</p> : null}
+                  {s.note ? <p className="whitespace-pre-wrap wrap-anywhere text-foreground" data-testid="shift-note">備考：{s.note}</p> : null}
                   {s.announcements.map((a) => (
                     <div key={a.id} className="mt-1 rounded-lg bg-accent/15 px-3 py-2 text-foreground">
                       <p className="text-[10px] font-semibold text-primary">お知らせ</p>
