@@ -17,6 +17,7 @@ import {
   sendClientTimeChangeEmail,
   sendRecruitmentAnnouncementEmail,
   sendStaffShiftNoticeEmail,
+  sendClientOrderEmail,
 } from "@/lib/email";
 import type { RecruitmentCancelImpact } from "@/lib/domain/cancellation";
 import { sendPushToUser, sendPushToUsers } from "@/lib/push";
@@ -60,10 +61,11 @@ function shiftTimeLabel(shift: { isAllDay: boolean; isUndecided: boolean; startT
 // 公開募集（オーダー/公開どちらも）経由のシフトのみ、応募条件/服装/持ち物/
 // 集合場所などの詳細をリマインドメールにも載せる — 募集ページを開き直さ
 // なくても当日必要な持ち物・服装を確認できるようにするため。
-function recruitmentEmailDetails(recruitment: { note: string | null; extraItems: unknown } | null) {
-  if (!recruitment) return { recruitmentNote: null, recruitmentExtraItems: [] };
+// 会社がシフトを作る時に書いた「スタッフへの備考」（shiftNote）があれば、画面と同じくそちらを出す。
+function recruitmentEmailDetails(recruitment: { note: string | null; extraItems: unknown } | null, shiftNote: string | null) {
+  if (!recruitment) return { recruitmentNote: shiftNote, recruitmentExtraItems: [] };
   return {
-    recruitmentNote: recruitment.note,
+    recruitmentNote: shiftNote ?? recruitment.note,
     recruitmentExtraItems: recruitment.extraItems as { label: string; value: string }[],
   };
 }
@@ -455,7 +457,7 @@ export async function runShiftStartReminders(now = new Date()) {
       timeLabel: shiftTimeLabel(shift),
       taskLabel: shift.taskName,
       appUrl: await personalUrl(shift.staffUserId, "/staff/timecard?focus=today"),
-      ...recruitmentEmailDetails(shift.publicRecruitment),
+      ...recruitmentEmailDetails(shift.publicRecruitment, shift.noteForStaff ? shift.note : null),
     });
     await sendPushToUser(shift.staffUserId, {
       title: "まもなくシフト開始です",
@@ -491,7 +493,7 @@ export async function runShiftStartReminders(now = new Date()) {
         taskLabel: shift.taskName,
         appUrl: await personalUrl(shift.staffUserId, "/staff/timecard?focus=today"),
         isAllDay: true,
-        ...recruitmentEmailDetails(shift.publicRecruitment),
+        ...recruitmentEmailDetails(shift.publicRecruitment, shift.noteForStaff ? shift.note : null),
       });
       await sendPushToUser(shift.staffUserId, {
         title: "本日のシフトがあります",
@@ -705,6 +707,68 @@ async function noticeStaffAboutShift(params: { staffUserId: string; companyId: s
       title: params.title,
       message: params.message,
       appUrl: await personalUrl(params.staffUserId, "/staff"),
+    });
+  }
+}
+
+// 業務報告を差し戻した・会社が直して確認をお願いしたことを、本人に知らせる（気づかないと承認と給料が止まるため）。
+// 業務報告の画面とメニューの数字に出ているので、「お知らせ」には残さない。
+export async function notifyStaffWorkReportReturned(workReportId: string, kind: "REJECTED" | "CORRECTED") {
+  const report = await prisma.workReport.findUnique({
+    where: { id: workReportId },
+    include: { staff: true, shift: { select: { date: true } } },
+  });
+  if (!report || report.staff.isProxy) return;
+  const day = `${report.shift.date.getUTCMonth() + 1}/${report.shift.date.getUTCDate()}`;
+  const { title, message } =
+    kind === "REJECTED"
+      ? {
+          title: "業務報告を直してください",
+          message: `${day}の業務報告を直して、もう一度出してください。${report.rejectionReason ? `直す所：${report.rejectionReason.slice(0, 200)}` : ""}`,
+        }
+      : {
+          title: "業務報告を確認してください",
+          message: `${day}の業務報告が直されました${report.correctionSummary ? `（${report.correctionSummary}）` : ""}。合っているか確認してください。`,
+        };
+  const delivered = await sendPushToUser(report.staffUserId, { title, body: message, url: "/staff/timecard" });
+  if (delivered > 0 || !report.staff.email) return;
+  await sendStaffShiftNoticeEmail(report.staff.email, {
+    staffName: report.staff.name,
+    title,
+    message,
+    appUrl: await personalUrl(report.staffUserId, "/staff/timecard"),
+    buttonLabel: "業務報告を開く",
+  });
+}
+
+// 依頼主（本アカウント）がオーダーを出したら、取引のある派遣会社の本部に知らせる。何日分まとめて出しても1通。
+// プッシュが1台にも届かなかった時は、会社の通知用メールアドレスへメールで送る。
+export async function notifyAgenciesOfClientOrder(params: { clientCompanyId: string; title: string; dates: Date[] }) {
+  const today = new Date(`${todayJst()}T00:00:00.000Z`);
+  const dates = params.dates.filter((d) => d >= today).sort((a, b) => a.getTime() - b.getTime());
+  if (dates.length === 0) return;
+  const relationships = await prisma.companyRelationship.findMany({
+    where: { clientCompanyId: params.clientCompanyId, status: "ACTIVE" },
+    include: { agencyCompany: true, clientCompany: { select: { name: true } } },
+  });
+  const labels = dates.slice(0, 5).map((d) => `${d.getUTCMonth() + 1}/${d.getUTCDate()}`).join("・");
+  const dateLabel = `${labels}${dates.length > 5 ? `など${dates.length}日分` : ""}`;
+  const path = `/company/calendar?date=${dates[0].toISOString().slice(0, 10)}`;
+  for (const { agencyCompany, clientCompany } of new Map(relationships.map((r) => [r.agencyCompanyId, r])).values()) {
+    if (!agencyCompany) continue;
+    const clientName = clientCompany?.name ?? "依頼主";
+    const delivered = await sendPushToUsers(await companyAdminUserIds(agencyCompany.id), {
+      title: "依頼主からオーダーが届きました",
+      body: `${clientName}・${dateLabel} ${params.title}`,
+      url: path,
+    });
+    if (delivered > 0 || !agencyCompany.notificationEmail) continue;
+    await sendClientOrderEmail(agencyCompany.notificationEmail, {
+      companyName: agencyCompany.name,
+      clientName,
+      dateLabel,
+      title: params.title,
+      reviewUrl: await inboxUrl(agencyCompany.id, agencyCompany.notificationEmail, path),
     });
   }
 }

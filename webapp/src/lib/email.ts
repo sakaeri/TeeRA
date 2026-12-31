@@ -369,9 +369,9 @@ export async function sendShiftReminderEmail(
   const extraItemsHtml = (params.recruitmentExtraItems ?? []).map((i) => infoRow(i.label, i.value)).join("");
   const recruitmentDetailsHtml =
     extraItemsHtml || params.recruitmentNote
-      ? `<p style="margin:16px 0 4px;font-size:12px;font-weight:bold;color:#8b968e;">募集時の詳細</p>
+      ? `<p style="margin:16px 0 4px;font-size:12px;font-weight:bold;color:#8b968e;">${extraItemsHtml ? "募集時の詳細" : "備考"}</p>
          ${extraItemsHtml}
-         ${params.recruitmentNote ? `<p style="margin:8px 0 0;font-size:13px;line-height:1.6;">${escapeHtml(params.recruitmentNote)}</p>` : ""}`
+         ${params.recruitmentNote ? `<p style="margin:8px 0 0;font-size:13px;line-height:1.6;white-space:pre-wrap;">${escapeHtml(params.recruitmentNote)}</p>` : ""}`
       : "";
   await sendMail(
     to,
@@ -422,7 +422,7 @@ export async function sendShiftTimeChangedEmail(
 }
 
 // シフトがなくなった・勤務先が変わった等を、プッシュ通知を受け取れない人に知らせる
-export async function sendStaffShiftNoticeEmail(to: string, params: { staffName: string; title: string; message: string; appUrl: string }) {
+export async function sendStaffShiftNoticeEmail(to: string, params: { staffName: string; title: string; message: string; appUrl: string; buttonLabel?: string }) {
   await sendMail(
     to,
     `【TeeRA】${params.title}`,
@@ -430,7 +430,7 @@ export async function sendStaffShiftNoticeEmail(to: string, params: { staffName:
       params.title,
       `${greeting(params.staffName)}
        <p style="margin:0 0 12px;font-size:14px;line-height:1.6;">${escapeHtml(params.message)}</p>
-       ${button(params.appUrl, "シフトを確認する")}`,
+       ${button(params.appUrl, params.buttonLabel ?? "シフトを確認する")}`,
     ),
   );
 }
@@ -494,6 +494,24 @@ export async function sendClientTimeChangeEmail(
        ${infoRow("依頼主", params.clientName)}
        ${params.lines.map((l) => infoRow("変更", l)).join("")}
        <p style="margin:12px 0 0;font-size:13px;line-height:1.6;">スタッフ本人には、新しい出勤時間をお知らせ済みです。</p>
+       ${button(params.reviewUrl, "カレンダーで確認する")}`,
+    ),
+  );
+}
+
+export async function sendClientOrderEmail(
+  to: string,
+  params: { companyName: string; clientName: string; dateLabel: string; title: string; reviewUrl: string },
+) {
+  await sendMail(
+    to,
+    "【TeeRA】依頼主からオーダーが届きました",
+    emailLayout(
+      "依頼主からオーダーが届きました",
+      `${companyGreeting(params.companyName)}
+       ${infoRow("依頼主", params.clientName)}
+       ${infoRow("日付", params.dateLabel)}
+       ${infoRow("内容", params.title)}
        ${button(params.reviewUrl, "カレンダーで確認する")}`,
     ),
   );
