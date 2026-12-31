@@ -11,7 +11,7 @@ case "${1:-}" in
   契約と単価) TESTS="base-wage-follow closing-day rate-versioning rate-no-charge staff-rate-history staff-rate-versioning staff-task-rate-payroll staff-task-rate-end inhouse-task-and-wage-revision workplace-transfer task-name-rate-split" ;;
   請求と手当) TESTS="allowances allowance-deduction allowance-scope staff-company-allowances staff-cancel-fee invoice-unbilled-earlier invoice-missing-shifts invoice-grouping invoice-custom-lines-edit staff-invoices staff-invoice-deduction staff-invoice-month company-staff-invoices team-finance" ;;
   ログイン) TESTS="login-guards account-security magic-link-auth login-code signup-codes invite invite-login-flow" ;;
-  お知らせ) TESTS="staff-notice-kinds shift-note shift-release-notice shift-time-change bulk-shift-time recruitment-announcement announcement-pinned staff-payslips promo promo-favorites" ;;
+  お知らせ) TESTS="staff-notice-kinds shift-note return-order-notices shift-release-notice shift-time-change bulk-shift-time recruitment-announcement announcement-pinned staff-payslips promo promo-favorites" ;;
   *) echo "使い方：calc.sh 給料|契約と単価|請求と手当|ログイン|お知らせ [テストの名前…]"; exit 2 ;;
 esac
 shift

@@ -13,6 +13,7 @@ import {
   revokeWorkReportApproval,
   issuedDocumentsForShift,
 } from "@/lib/domain/workReports";
+import { notifyStaffWorkReportReturned } from "@/lib/domain/emailNotifications";
 
 async function assertCanApprove(workReportId: string, companyId: string, teamId: string | null) {
   const report = await prisma.workReport.findUniqueOrThrow({
@@ -91,6 +92,7 @@ export async function rejectWorkReportAction(workReportId: string, reason: strin
     if (!canManage(membership, report.shift.teamId)) throw new Error("forbidden");
 
     await rejectWorkReport({ workReportId, approverUserId: userId, reason });
+    await notifyStaffWorkReportReturned(workReportId, "REJECTED").catch((err) => console.error("[notify] report rejected failed", err));
     revalidatePath("/company/settings");
     revalidatePath("/company");
     return { status: "ok" as const };
@@ -172,6 +174,9 @@ export async function correctWorkReportAction(input: {
       workplaceChange,
       taskName: input.taskName === undefined ? undefined : input.taskName.trim() || null,
     });
+    if (result === "WAITING_STAFF") {
+      await notifyStaffWorkReportReturned(input.workReportId, "CORRECTED").catch((err) => console.error("[notify] report corrected failed", err));
+    }
     revalidatePath("/company/settings");
     revalidatePath("/company");
     return { status: "ok" as const, result };

@@ -42,6 +42,7 @@ import {
   notifyStaffShiftReleased,
   notifyStaffShiftTimeChanged,
   notifyAgencyOfClientTimeChanges,
+  notifyAgenciesOfClientOrder,
   notifyRecruitmentAnnouncement,
   notifyStaffWorkplaceChanged,
 } from "@/lib/domain/emailNotifications";
@@ -224,6 +225,12 @@ export async function createPublicRecruitmentAction(input: {
     maxEntriesByDate: input.maxEntriesByDate,
     createdByUserId: userId,
   });
+  // 依頼主として出したオーダーなら、取引のある派遣会社に知らせる（取引が無ければ誰にも送らない）
+  await notifyAgenciesOfClientOrder({
+    clientCompanyId: membership.companyId,
+    title: input.title,
+    dates: input.dates.map((d) => new Date(`${d}T00:00:00.000Z`)),
+  }).catch((err) => console.error("[notify] client order failed", err));
   revalidatePath("/company/calendar");
 }
 
