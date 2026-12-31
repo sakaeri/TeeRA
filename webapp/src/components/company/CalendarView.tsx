@@ -4553,10 +4553,11 @@ function AssignShiftModal({
             <p className="text-xs text-muted">選んだ{dates.length}日分、同じ内容のシフトがそれぞれ作成されます。</p>
           ) : null}
 
-          <Field label="備考（任意）">
+          <Field label="スタッフへの備考（任意）">
             <textarea
               value={note}
               onChange={(e) => setNote(e.target.value)}
+              placeholder="集合場所・服装・持ち物など"
               rows={3}
               className="w-full rounded-lg border border-border px-3 py-2 text-sm"
             />
@@ -4617,7 +4618,7 @@ function AssignShiftModal({
           </div>
           {note ? (
             <div className="px-4 py-3">
-              <dt className="mb-1 text-muted">備考</dt>
+              <dt className="mb-1 text-muted">スタッフへの備考</dt>
               <dd className="font-medium whitespace-pre-wrap wrap-anywhere">{note}</dd>
             </div>
           ) : null}

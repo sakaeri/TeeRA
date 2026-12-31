@@ -350,6 +350,7 @@ export async function createAssignedShift(params: {
         isAllDay: params.isAllDay,
         isUndecided: params.isUndecided,
         note: params.note,
+        noteForStaff: Boolean(params.note?.trim()),
         createdVia: "ASSIGN",
       },
     });

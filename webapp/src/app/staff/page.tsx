@@ -175,8 +175,8 @@ export default async function StaffHomePage({
             clockedOut: Boolean(s.workReport?.clockOut),
             taskName: report.reportedTaskName ?? s.taskName ?? s.workReport?.taskName ?? null,
             status: s.status,
-            // 募集から入ったシフトなら、募集の備考と追加のお知らせ
-            recruitmentNote: s.publicRecruitment?.note ?? null,
+            // 会社がシフトを作る時に書いた「スタッフへの備考」か、募集から入ったシフトなら募集の備考。追加のお知らせも出す
+            note: (s.noteForStaff ? s.note : null) ?? s.publicRecruitment?.note ?? null,
             announcements: (s.publicRecruitment?.announcements ?? []).map((a) => ({
               id: a.id,
               body: a.body,

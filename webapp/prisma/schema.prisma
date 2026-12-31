@@ -997,6 +997,9 @@ model Shift {
   isAllDay              Boolean         @default(false)
   isUndecided           Boolean         @default(false)
   note                  String?
+  // noteをスタッフにも見せるか。「スタッフへの備考」として書いた分だけtrue
+  // （それより前に書いた備考は社内メモかもしれないので見せない。募集の題名などもnoteに入る）
+  noteForStaff          Boolean         @default(false)
   status                ShiftStatus     @default(CONFIRMED)
   // このシフトを入れた会社（シフトを作った会社、オーダー経由ならオーダーを出した会社）。依頼主の現場のシフトを
   // 派遣会社が入れたことを、依頼主のカレンダーに「派遣会社が入力」と出すために使う。昔のシフトは空
