@@ -125,6 +125,37 @@ try {
     psql(`select count(*) from "Shift" s join "WorkReport" w on w."shiftId"=s.id where s."staffUserId"='${staffId}' and s."startTime"='19:00' and w."approvalStatus"='APPROVED' and w."computedMinutes"=150;`) === String(picks.length),
   );
 
+  // --- 勤務先キャンセルも入れられる（請求書・給料明細の「この月のキャンセル」に出る） ---
+  await past.getByRole("radio", { name: "勤務先キャンセル" }).click();
+  log("キャンセルの時は時刻・休憩を聞かず、社内は選べない", (await past.locator('input[type="time"]').count()) === 0 && (await past.getByTestId("past-work-workplace").locator('option[value=""]').count()) === 0);
+  const addCancel = async (date) => {
+    await past.getByTestId("past-dates-picker").locator(`button[data-date="${date}"]`).click();
+    if (process.env.SHOT) { await page.setViewportSize({ width: 390, height: 844 }); await page.screenshot({ path: `${process.env.SHOT}/past-cancel.png` }); await page.setViewportSize({ width: 1280, height: 720 }); }
+    await past.getByRole("button", { name: /追加する/ }).click();
+    await past.getByTestId("past-work-message").waitFor({ timeout: 20000 });
+    return past.getByTestId("past-work-message").innerText();
+  };
+  const cancels = () =>
+    psql(`select count(*) from "Shift" s join "WorkReport" w on w."shiftId"=s.id join "ShiftCancellation" c on c."shiftId"=s.id where s."staffUserId"='${staffId}' and s."companyRelationshipId"='${placedRel}' and s.date='${today}' and w.outcome='CANCELLED_BY_EMPLOYER' and w."approvalStatus"='APPROVED' and c."feeReviewPending";`);
+  const beforeCancels = Number(cancels());
+  const added = await addCancel(today);
+  log("勤務先キャンセルを追加すると、承認済みのキャンセルの記録ができる", added.includes("1日分のキャンセルを追加しました") && Number(cancels()) === beforeCancels + 1, added);
+  await past.getByRole("radio", { name: "出勤" }).click();
+  await past.getByRole("radio", { name: "勤務先キャンセル" }).click();
+  const again = await addCancel(today);
+  log("同じ日・同じ勤務先のキャンセルは二重に入らない", again.includes("同じ勤務先のシフトかキャンセルがあります") && Number(cancels()) === beforeCancels + 1, again);
+  {
+    const other = await page.context().newPage();
+    await other.goto(`http://localhost:3000/company/payroll?month=${today.slice(0, 7)}&staff=${staffId}`);
+    await other.getByText("勤務先キャンセル（会社が入力）").first().waitFor({ timeout: 20000 });
+    log("給料明細の「この月のキャンセル」に出る", true);
+    psql(`update "Company" set "agencyEnabled"=true where id='${companyId}';`);
+    await other.goto(`http://localhost:3000/company/invoices?month=${today.slice(0, 7)}&client=${placedRel}`);
+    await other.getByText("勤務先キャンセル（会社が入力）").first().waitFor({ timeout: 20000 });
+    log("請求書の「この月のキャンセル」に出る", true);
+    await other.close();
+  }
+
   // --- これからの日は選べない ---
   const tomorrow = new Date(Date.now() + 33 * 3600e3).toISOString().slice(0, 10);
   const tomorrowButton = past.getByTestId("past-dates-picker").locator(`button[data-date="${tomorrow}"]`);

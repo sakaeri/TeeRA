@@ -491,7 +491,7 @@ export async function listPayrollCancellations(params: { companyId: string; staf
       date: { gte: start, lt: end },
       cancellation: { is: { OR: [{ staffPayAmount: null }, { staffPayAmount: { lte: 0 } }] } },
     },
-    include: { cancellation: true, workReport: { select: { taskName: true } } },
+    include: { cancellation: true, workReport: { select: { taskName: true, enteredByCompanyUserId: true } } },
     orderBy: { date: "asc" },
   });
   const workplaces = await resolveWorkplaceNamesByShiftId(shifts.map((s) => s.id));
@@ -517,7 +517,7 @@ export async function listPayrollCancellations(params: { companyId: string; staf
       date: s.date.toISOString().slice(0, 10),
       who: workplaces.get(s.id) ?? "社内",
       taskName: s.workReport?.taskName ?? s.taskName,
-      reasonLabel: cancellationReasonText(c),
+      reasonLabel: cancellationReasonText(c, Boolean(s.workReport?.enteredByCompanyUserId)),
       hintLabel:
         billed != null && billed > 0
           ? `依頼主に請求したキャンセル料：${billed.toLocaleString()}円`
@@ -532,11 +532,11 @@ export async function listPayrollCancellations(params: { companyId: string; staf
   });
 }
 
-function cancellationReasonText(c: { source: string; transferredByStaff: boolean }) {
+function cancellationReasonText(c: { source: string; transferredByStaff: boolean }, enteredByCompany: boolean) {
   if (c.transferredByStaff) return "振替（スタッフが別の現場に変更）";
   if (c.source === "CLIENT_APP") return "依頼主取消（アプリ）";
   if (c.source === "CLIENT_REPORTED") return "依頼主取消（電話等）";
-  if (c.source === "STAFF_REPORTED") return "勤務先キャンセル（スタッフ報告）";
+  if (c.source === "STAFF_REPORTED") return enteredByCompany ? "勤務先キャンセル（会社が入力）" : "勤務先キャンセル（スタッフ報告）";
   return "自社都合";
 }
 
