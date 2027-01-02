@@ -18,7 +18,7 @@ import { PdfLink } from "@/components/PdfLink";
 import { listAllowances } from "@/lib/domain/allowances";
 import { IssueHistory } from "@/components/company/IssueHistory";
 import { DraftSlipActions } from "@/components/company/DraftSlipActions";
-import { approvedStaffInvoiceStaffIds, checkStaffInvoiceRates, listReceivedStaffInvoices, listStaffInvoiceMessages, staffInvoiceOpenCost, sanitizeExpenses, salarySlipRequestCost, usesStaffConfirmation } from "@/lib/domain/staffInvoices";
+import { parseLastIssued, approvedStaffInvoiceStaffIds, checkStaffInvoiceRates, listReceivedStaffInvoices, listStaffInvoiceMessages, staffInvoiceOpenCost, sanitizeExpenses, salarySlipRequestCost, usesStaffConfirmation } from "@/lib/domain/staffInvoices";
 import { listUnapprovedWork } from "@/lib/domain/workReports";
 import type { ComputedWorkLine } from "@/lib/domain/payroll";
 import { MarkAllPaidButton, PaidCheck, PaidMode, PaidNote } from "@/components/company/PaidCheck";
@@ -154,7 +154,8 @@ export default async function PayrollPage({
       revising: boolean;
       fixReason: string | null;
       messages: Awaited<ReturnType<typeof listStaffInvoiceMessages>>;
-      invoiceId: string | null;
+      // スタッフが発行した請求書（発行履歴に出す。直している間は、前に発行したもの）
+      issued: { invoiceId: string; issuedAt: string } | null;
       costNote: string | null;
       taxExclusive: boolean;
       // 会社が決めた項目（設定＞手当の「業務委託の請求書で選ぶ」）。＋追加で選べる
@@ -221,6 +222,7 @@ export default async function PayrollPage({
       };
     }
     const linkedInvoice = staffConfirms ? await prisma.staffInvoice.findUnique({ where: { sourceSalarySlipId: slip.id } }) : null;
+    const issuedInvoiceAt = slip.status === "INVOICED" ? linkedInvoice?.submittedAt : parseLastIssued(linkedInvoice?.lastIssued)?.invoice.submittedAt;
     const slipQuota = staffConfirms ? await pdfQuotaRemaining(membership.companyId, targetMonth) : null;
     // 残業の行がある勤務（勤務の行は残業の前までなので、「丸めて計算」は出さない）
     const overtimeShiftIds = new Set(slip.lines.filter((l) => l.kind === "OVERTIME" && l.shiftId).map((l) => l.shiftId!));
@@ -323,7 +325,10 @@ export default async function PayrollPage({
             revising: slip.status === "DRAFT" && Boolean(linkedInvoice?.lastIssued),
             fixReason: linkedInvoice?.returnReason ?? null,
             messages: linkedInvoice ? await listStaffInvoiceMessages(linkedInvoice.id, "COMPANY", company.name) : [],
-            invoiceId: linkedInvoice?.id ?? null,
+            issued:
+              linkedInvoice && issuedInvoiceAt && (slip.status === "INVOICED" || slip.status === "DRAFT")
+                ? { invoiceId: linkedInvoice.id, issuedAt: issuedInvoiceAt.toISOString() }
+                : null,
             costNote:
               (await salarySlipRequestCost({ ...slip, staffInvoice: linkedInvoice })) === "free"
                 ? null
@@ -522,6 +527,13 @@ export default async function PayrollPage({
                 : null
             }
           />
+          {slipData.staffRequest?.issued ? (
+            <IssueHistory
+              kind="staffInvoice"
+              docId={slipData.staffRequest.issued.invoiceId}
+              issues={[{ id: slipData.staffRequest.issued.invoiceId, issuedAt: slipData.staffRequest.issued.issuedAt }]}
+            />
+          ) : null}
           {slipData.issues.length ? <IssueHistory kind="salary" docId={slipData.id} issues={slipData.issues} /> : null}
         </>
       ) : (
