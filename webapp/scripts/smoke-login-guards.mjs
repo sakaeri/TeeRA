@@ -134,8 +134,9 @@ try {
   for (let i = 1; i <= 5; i++) {
     const form = await tryChange(`wrong${i}`, "mynewpass1");
     await form.getByText(i < 5 ? "正しくありません" : "ロックしています").waitFor();
-    if (i < 5) await dPage.waitForFunction((count) => count >= 0, i);
     while (i < 5 && Number(psql(`select "failedPasswordAttempts" from "User" where id='${d.id}';`)) < i) await dPage.waitForTimeout(100);
+    // 回数は返事より先に増える。返事が届くと欄が空に戻るので、届いてから次を入れる
+    await form.getByRole("button", { name: "パスワードを変更する" }).and(dPage.locator(":enabled")).waitFor();
   }
   const locked = await tryChange("oldpass11", "mynewpass1");
   await dPage.waitForTimeout(1500);
