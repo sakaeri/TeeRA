@@ -157,6 +157,40 @@ try {
   log("給料明細の画面で土日祝を空欄にすると、どちらも3000円", slipLine(fixWeekday).startsWith("3000|") && slipLine(fixSaturday).startsWith("3000|"));
   await page.setViewportSize({ width: 1280, height: 720 });
 
+  // --- 「変更」：今の金額が最初から入っていて、いつからかも選べる。土日祝だけでも変えられる ---
+  const lastVersion = (table, rateTable, fk) =>
+    psql(`select v.amount||'|'||v."holidayAmount"||'|'||to_char(v."effectiveFrom",'YYYY-MM-DD') from "${table}" v join "${rateTable}" r on r.id=v."${fk}" where r."taskName"='キャディ' and r."companyRelationshipId"='${relId}' order by v."createdAt" desc limit 1;`);
+  const changeHoliday = async (panel, holiday, shot) => {
+    await panel.locator("li").filter({ hasText: "キャディ" }).getByRole("button", { name: "変更", exact: true }).first().click();
+    const dialog = page.getByTestId("rate-settings-dialog");
+    const before = [await dialog.getByPlaceholder("金額", { exact: true }).inputValue(), await dialog.getByLabel("土日祝の金額").inputValue()].join("|");
+    const save = dialog.getByRole("button", { name: "保存", exact: true });
+    const idle = await save.isDisabled();
+    await dialog.getByLabel("いつから").fill("2026-12-20");
+    await dialog.getByLabel("土日祝の金額").fill(holiday);
+    if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/${shot}.png` });
+    await save.click();
+    await dialog.waitFor({ state: "detached", timeout: 15000 });
+    return { before, idle };
+  };
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto(`http://localhost:3000/company/roster?staff=${staffId}`);
+  await staffPanel.getByRole("button", { name: "業務内容単価" }).click();
+  const s = await changeHoliday(staffPanel, "1600", "rate-staff");
+  log("スタッフ：今の金額が最初から入っていて、何も変えなければ保存できない", s.before === "1200|1500" && s.idle);
+  log("スタッフ：土日祝だけ、日付を決めて変えられる", lastVersion("StaffTaskRateVersion", "StaffTaskRate", "staffTaskRateId") === "1200|1600|2026-12-20");
+  // 依頼主一覧のタブはパソコンの幅の時だけ出るので、開いてから幅を戻す
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await page.goto("http://localhost:3000/company/roster");
+  await page.click("text=依頼主一覧");
+  await page.getByText(clientName).first().click();
+  await page.setViewportSize({ width: 390, height: 844 });
+  await clientPanel.getByRole("button", { name: "単価", exact: true }).click();
+  const c = await changeHoliday(clientPanel, "2700", "rate-client");
+  log("依頼主：今の金額が最初から入っていて、何も変えなければ保存できない", c.before === "2000|2500" && c.idle);
+  log("依頼主：土日祝だけ、日付を決めて変えられる", lastVersion("CompanyPlacementRateVersion", "CompanyPlacementRate", "placementRateId") === "2000|2700|2026-12-20");
+  await page.setViewportSize({ width: 1280, height: 720 });
+
   // --- カレンダーの祝日表示 ---
   await page.goto("http://localhost:3000/company/calendar?y=2026&m=11");
   await page.waitForTimeout(800);

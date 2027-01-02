@@ -68,6 +68,9 @@ type PlacementRate = {
   unpriced: boolean;
   // 今の単価の種類（「変更」を開いた時に最初から選んでおく）
   currentWageType?: "HOURLY" | "DAILY" | "MONTHLY" | null;
+  // 今の単価の金額（「変更」を開いた時に最初から入れておく）
+  currentAmount?: number | null;
+  currentHolidayAmount?: number | null;
   // 今の単価が「請求なし」（時間の丸め・残業は出さない）
   noCharge?: boolean;
   // 時給の時間の丸め（null＝依頼主の設定と同じ）
@@ -1407,8 +1410,8 @@ function PlacementRatesTab({
   function startAmend(r: PlacementRate) {
     setAmendingId(r.id);
     setAmendWageType(r.currentWageType ?? "HOURLY");
-    setAmendAmount("");
-    setAmendHolidayAmount("");
+    setAmendAmount(r.currentAmount ? String(r.currentAmount) : "");
+    setAmendHolidayAmount(r.currentHolidayAmount ? String(r.currentHolidayAmount) : "");
     setAmendEffectiveFrom(todayJst());
     setAmendNoCharge(Boolean(r.noCharge));
     setAmendRounding(initialRounding(r));
@@ -1424,8 +1427,15 @@ function PlacementRatesTab({
 
   // 「変更」の画面で、何を変えようとしているか
   function amendPlan(r: PlacementRate) {
-    // 単価：請求なしに切り替えた時か、金額を入れた時だけ新しい単価にする（開始日つきで履歴に残る）
-    const rateChanged = amendNoCharge ? !r.noCharge : Number(amendAmount) > 0;
+    // 単価：請求なしに切り替えた時か、金額（土日祝だけでも）・種類・開始日を変えた時だけ新しい単価にする（開始日つきで履歴に残る）
+    const amount = Number(amendAmount) || 0;
+    const holiday = Number(amendHolidayAmount) || 0;
+    const rateChanged = amendNoCharge
+      ? !r.noCharge
+      : amount > 0 &&
+        (amount !== (r.currentAmount ?? 0) || holiday !== (r.currentHolidayAmount ?? 0) || amendWageType !== r.currentWageType || amendEffectiveFrom !== todayJst());
+    // 平日の金額を消したまま・土日祝だけ入れたままでは保存しない
+    const rateValid = amendNoCharge || amount > 0 || (!r.currentAmount && holiday === 0);
     const wageType = rateChanged ? (amendNoCharge ? null : amendWageType) : (r.currentWageType ?? null);
     const noCharge = rateChanged ? amendNoCharge : Boolean(r.noCharge);
     const showRounding = wageType === "HOURLY" && !noCharge;
@@ -1439,7 +1449,7 @@ function PlacementRatesTab({
     // 今この業務内容と同じ規定のほかの業務内容（キャンセル規定を変える時、まとめて変えられる）
     const siblings =
       currentCancelKey === "none" ? [] : rates.filter((x) => x.id !== r.id && cancelRuleKey(effectiveCancelRule(x, clientCancelRule)) === currentCancelKey);
-    const valid = (!showOvertime || ot.valid) && cancelRule !== null;
+    const valid = rateValid && (!showOvertime || ot.valid) && cancelRule !== null;
     const changed = rateChanged || roundingChanged || overtimeChanged || cancelChanged;
     return { rateChanged, showRounding, showOvertime, roundingChanged, overtime: ot, overtimeChanged, cancelRule, cancelChanged, siblings, valid, changed };
   }
@@ -1611,7 +1621,6 @@ function PlacementRatesTab({
             <RateSettingSection title="単価">
               <p className="mb-2 text-xs text-muted">
                 今：<span className="font-semibold text-foreground">{r.currentLabel}</span>
-                {amendNoCharge ? null : "（変える時だけ金額を入れてください）"}
               </p>
             <div className="flex flex-wrap items-end gap-2">
               <label className="flex w-full items-center gap-1.5 text-xs font-semibold" data-testid="amend-no-charge">
@@ -1651,9 +1660,9 @@ function PlacementRatesTab({
               />
                 </>
               ) : null}
-              {plan.rateChanged ? (
+              {!amendNoCharge || plan.rateChanged ? (
               <label className="flex flex-col gap-0.5 text-xs">
-                <span className="text-muted">開始日</span>
+                <span className="text-muted">いつから</span>
                 <input
                   type="date"
                   value={amendEffectiveFrom}

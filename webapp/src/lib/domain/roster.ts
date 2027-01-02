@@ -607,6 +607,9 @@ export async function getStaffMonthDetail(params: {
         ended: r.versions.length > 0 && r.versions[0].wageType === null,
         // 今の単価の種類（「単価を変更」を開いた時に最初から選んでおく）
         currentWageType: r.followsBaseWage ? (baseWageNow?.wageType ?? null) : (current?.wageType ?? null),
+        // 「基本給と同じ」の行は金額を入れない（入れた時だけ、この単価で計算するようになる）
+        currentAmount: r.followsBaseWage ? null : (current?.amount ?? null),
+        currentHolidayAmount: r.followsBaseWage ? null : (current?.holidayAmount ?? null),
         // 時給の時間の丸め（COMPANY＝会社の基本設定と同じ／CLIENT＝依頼主の同じ業務内容と同じ／CUSTOM）
         rounding: { source: r.roundingSource, minutes: r.roundingMinutes, mode: r.roundingMode },
         // 残業（null＝残業なし）

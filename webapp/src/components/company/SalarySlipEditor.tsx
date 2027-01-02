@@ -38,6 +38,7 @@ import {
   setSalarySlipLineOrderAction,
   requestSalarySlipToStaffAction,
   cancelSalarySlipRequestAction,
+  applySlipRecalcAction,
   reopenIssuedStaffInvoiceAction,
   cancelSalarySlipRevisionAction,
   setContractorTaxExclusiveAction,
@@ -104,6 +105,8 @@ export function SalarySlipEditor({
     hidePaidLeave: boolean;
     totals: Totals;
     unresolved: UnresolvedShift[];
+    // 発行した後に直している時：今の単価・業務報告で計算し直すと変わるもの
+    recalc?: RecalcItem[];
     // スタッフの請求書で受け取った（ので載せていない）勤務の数
     invoicedShiftCount?: number;
     // 雇用契約まわりで勤務が入らない理由（同意待ち・契約がない・開始日より前）
@@ -364,6 +367,7 @@ export function SalarySlipEditor({
       {slip.contractNotice ? <ContractNotice notice={slip.contractNotice} staffName={staffName} staffUserId={staffUserId} /> : null}
       {isEditable && slip.unapprovedWork && slip.unapprovedWork.length > 0 ? <UnapprovedWorkNotice items={slip.unapprovedWork} /> : null}
       {slip.unresolved.length > 0 ? <UnresolvedWarning salarySlipId={slip.id} staffUserId={staffUserId} unresolved={slip.unresolved} /> : null}
+      {isEditable && slip.recalc && slip.recalc.length > 0 ? <RecalcNotice salarySlipId={slip.id} items={slip.recalc} /> : null}
       {isEditable && slip.missedShifts && slip.missedShifts.some((m) => m.leftover) ? (
         <MissedEarlierShifts salarySlipId={slip.id} items={slip.missedShifts.filter((m) => m.leftover)} leftover />
       ) : null}
@@ -778,6 +782,59 @@ function AddLineModal({
         </div>
       </div>
     </div>
+  );
+}
+
+type RecalcItem = { key: string; date: string | null; label: string; before: number | null; after: number | null; detail: string | null; manual: boolean };
+
+// 発行した後に単価や業務報告が変わった勤務。「直す」を押したものだけ、今の計算に変わる
+function RecalcNotice({ salarySlipId, items }: { salarySlipId: string; items: RecalcItem[] }) {
+  const [pending, startTransition] = useTransition();
+  const apply = (keys: string[]) => startTransition(() => applySlipRecalcAction(salarySlipId, keys));
+  // 手で直した行は、まとめて直す時は触らない
+  const auto = items.filter((i) => !i.manual);
+  const yen = (n: number | null) => (n === null ? "なし" : `${n < 0 ? "−" : ""}${Math.abs(n).toLocaleString()}円`);
+  return (
+    <section className="rounded-2xl border border-sky-200 bg-sky-50 p-4 text-sm text-sky-950" data-testid="slip-recalc">
+      <div className="mb-1 flex items-center justify-between gap-2">
+        <p className="font-semibold">発行した後に変わった計算</p>
+        {auto.length > 1 ? (
+          <button
+            type="button"
+            disabled={pending}
+            onClick={() => apply(auto.map((i) => i.key))}
+            className="shrink-0 rounded-lg bg-primary px-3 py-1.5 text-xs font-semibold text-primary-foreground disabled:opacity-60"
+          >
+            まとめて直す
+          </button>
+        ) : null}
+      </div>
+      <ul className="divide-y divide-sky-200/70">
+        {items.map((i) => (
+          <li key={i.key} className="flex items-center justify-between gap-3 py-2" data-testid="slip-recalc-row">
+            <span className="min-w-0 flex-1">
+              <span className="block truncate">
+                {i.date ? <span className="mr-2 text-muted">{`${Number(i.date.slice(5, 7))}/${Number(i.date.slice(8, 10))}`}</span> : null}
+                {i.label}
+                {i.manual ? <span className="ml-1 rounded bg-white px-1 text-[10px] text-muted">手で直した行</span> : null}
+              </span>
+              <span className="block tabular-nums">
+                {yen(i.before)} → <span className="font-semibold">{yen(i.after)}</span>
+              </span>
+              {i.detail ? <span className="block text-xs text-muted">{i.detail}</span> : null}
+            </span>
+            <button
+              type="button"
+              disabled={pending}
+              onClick={() => apply([i.key])}
+              className="shrink-0 rounded-lg border border-primary bg-white px-3 py-1.5 text-xs font-semibold text-primary disabled:opacity-60"
+            >
+              直す
+            </button>
+          </li>
+        ))}
+      </ul>
+    </section>
   );
 }
 

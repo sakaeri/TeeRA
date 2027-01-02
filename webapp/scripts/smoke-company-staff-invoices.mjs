@@ -267,11 +267,20 @@ try {
   await admin.getByTestId("slip-invoice-revising").waitFor();
   log("「内容を修正する」で支払明細の下書きに戻る", state() === "DRAFT|DRAFT|26400|true");
   log("発行した行の金額はそのまま", lineSum() === issuedLines);
+  // 変わった計算を「9,600円 → 12,000円」と出し、押したものだけ直す（12日は手で4時間に直した行）
+  const recalcRows = admin.getByTestId("slip-recalc-row");
+  const recalcText = (await recalcRows.allInnerTexts()).join("\n");
+  log("変わった計算が出る（9,600円 → 12,000円、8 × 1,200円 → 8 × 1,500円）", recalcText.includes("9,600円 → 12,000円") && recalcText.includes("8 × 1,200円 → 8 × 1,500円"));
+  log("手で直した行には印が出て、まとめて直す対象にならない", recalcText.includes("4,800円 → 6,750円") && recalcText.includes("手で直した行") && (await admin.getByRole("button", { name: "まとめて直す" }).count()) === 0);
   if (process.env.SHOT) { await admin.setViewportSize({ width: 390, height: 844 }); await admin.screenshot({ path: `${process.env.SHOT}-revising.png` }); await admin.setViewportSize({ width: 1280, height: 720 }); }
   await staff.goto(`http://localhost:3000/staff/invoices?month=${month}`);
   const revRow = staff.getByTestId("staff-invoice-revising");
   log("スタッフには「会社が修正中」と前の金額が出る", /会社が修正中[\s\S]*26,400円/.test(await revRow.innerText()));
   log("直している間も、前に発行したPDFを見られる", (await staff.request.get(`http://localhost:3000/api/staff-invoices/${invoiceId}/pdf`)).status() === 200);
+
+  await recalcRows.filter({ hasText: "12,000円" }).getByRole("button", { name: "直す" }).click();
+  log("「直す」を押した勤務だけが今の計算になる", await waitDb(`select string_agg(amount::text, ',' order by amount) from "SalarySlipLine" where "salarySlipId"='${slipId}' and kind='SHIFT';`, "4800,12000"));
+  await recalcRows.filter({ hasText: "12,000円" }).waitFor({ state: "detached" });
 
   // 一覧の「修正をやめる」で元に戻る（削除はできない）
   const qty = () => main.locator('tr:has-text("SNS投稿") input[type=number]').first();

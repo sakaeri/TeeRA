@@ -3,7 +3,7 @@ import { confirmedPaidLeaveDatesForMonth } from "@/lib/domain/paidLeaveRequests"
 import { closingDayLabel } from "@/lib/closingPeriod";
 import { canManageAny, isCompanyScopeAdmin, isLeaderOnly } from "@/lib/auth/permissions";
 import { listStaff } from "@/lib/domain/roster";
-import { type SalaryContractNotice, payrollPeriod, getEmploymentType, getOrCreateSalarySlip, salaryContractNotice, listExcludedSalaryShifts, excludedLineItems, listPayrollCancellations, listMissedEarlierShifts, getTotals, listSalarySlipsForCompany, salarySlipRange, nextSalarySlipStart, salarySlipPartLabels, resolveWorkplaceNamesByShiftId, workLineLabel, buildSalarySlipPdfGroups, salarySlipPdfLineKey } from "@/lib/domain/payroll";
+import { type SalaryContractNotice, type SlipRecalcItem, listSlipRecalc, payrollPeriod, getEmploymentType, getOrCreateSalarySlip, salaryContractNotice, listExcludedSalaryShifts, excludedLineItems, listPayrollCancellations, listMissedEarlierShifts, getTotals, listSalarySlipsForCompany, salarySlipRange, nextSalarySlipStart, salarySlipPartLabels, resolveWorkplaceNamesByShiftId, workLineLabel, buildSalarySlipPdfGroups, salarySlipPdfLineKey } from "@/lib/domain/payroll";
 import { pdfQuotaRemaining } from "@/lib/domain/plans";
 import { prisma } from "@/lib/prisma";
 import { Prisma } from "@/generated/prisma/client";
@@ -134,6 +134,8 @@ export default async function PayrollPage({
       rateStartsFrom: string | null;
       workplaceName?: string;
     }[];
+    // 発行した後に直している時：今の単価・業務報告で計算し直すと変わるもの
+    recalc: SlipRecalcItem[];
     invoicedShiftCount: number;
     contractNotice: SalaryContractNotice | null;
     excludedShifts: (Awaited<ReturnType<typeof listExcludedSalaryShifts>>[number] & { earlier?: boolean })[];
@@ -296,6 +298,7 @@ export default async function PayrollPage({
       totals,
       issues: issues.map((i) => ({ id: i.id, issuedAt: i.issuedAt.toISOString(), chargedTee: i.chargedTee, hidden: i.hiddenAt !== null })),
       unresolved: slip.unresolved,
+      recalc: await listSlipRecalc(slip.id),
       invoicedShiftCount: slip.invoicedCount,
       contractNotice: slip.status === "DRAFT" ? await salaryContractNotice({ companyId: slip.companyId, staffUserId: slip.staffUserId, targetMonth: slip.targetMonth }) : null,
       excludedShifts:
