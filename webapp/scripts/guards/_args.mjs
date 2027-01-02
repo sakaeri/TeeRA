@@ -82,6 +82,7 @@ const TWEAKS = {
   createNextSalarySlipAction: (_, id) => [id("con-slip-first")],
   requestSalarySlipToStaffAction: (_, id) => [id("con-slip-draft")],
   cancelSalarySlipRequestAction: (_, id) => [id("con-slip-asked")],
+  applySlipRecalcAction: (_, id) => [id("con-slip-revising"), [id("con-shift6")]],
   reopenIssuedStaffInvoiceAction: (_, id) => [id("con-slip-first")],
   updateDeductionsAction: ([s]) => [s, [{ id: "d9", label: "確認", amount: 5 }]],
   removeDeductionAction: ([s]) => [s, "d1"],

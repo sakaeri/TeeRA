@@ -46,6 +46,7 @@ import {
   setSalarySlipShowWorkplace,
   setFollowsBaseWage,
   restoreExcludedSalaryShift,
+  applySlipRecalc,
   setSalarySlipLineOrder,
   skipPayrollCancellation,
   deleteDraftSalarySlip,
@@ -125,6 +126,14 @@ export async function dismissMissedEarlierShiftAction(salarySlipId: string, shif
 export async function restoreExcludedSalaryShiftAction(salarySlipId: string, shiftId: string) {
   await assertAccess(salarySlipId);
   await restoreExcludedSalaryShift(salarySlipId, String(shiftId));
+  revalidatePath("/company/payroll");
+}
+
+// 発行した後に直している明細を、選んだものだけ今の単価・業務報告で計算し直す
+export async function applySlipRecalcAction(salarySlipId: string, keys: string[]) {
+  await assertDraft(salarySlipId);
+  if (!Array.isArray(keys)) throw new Error("invalid");
+  await applySlipRecalc(salarySlipId, keys.map(String).slice(0, 500));
   revalidatePath("/company/payroll");
 }
 

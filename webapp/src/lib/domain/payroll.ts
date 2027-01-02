@@ -849,6 +849,40 @@ export async function moveContractStartEarlier(contractId: string, newStart: Dat
   return contract;
 }
 
+type AutoSlipRef = { id: string; companyId: string; staffUserId: string; targetMonth: string; sequence: number; periodEnd: string | null; includedShiftIds: unknown; excludedShiftIds: unknown; excludedLineKeys: unknown };
+
+// 承認済みの勤務と今の単価から、この明細に入る行を計算する（保存はしない）
+async function computeSlipAutoLines(slip: AutoSlipRef) {
+  const manuallyExcludedShiftIds = new Set((slip.excludedShiftIds as string[]) ?? []);
+  const excludedKeys = excludedKeysOf(slip.excludedLineKeys);
+  // 業務委託のスタッフが請求書（確認待ち・承認済み）に入れた勤務は、支払明細には載せない（二重に払わないため）
+  const invoiced = await staffInvoicedLineShiftIds(slip.companyId, slip.staffUserId);
+  // 週払い：同じ月のほかの明細に入れた勤務は入れない。この明細の「◯日まで」より後の勤務は次の明細へ
+  const otherSlips = await otherSlipsShiftIds(slip);
+  // ほかの月の、発行済みの明細に入れた勤務（前の月の分を入れた等）も入れない
+  const slipped = await slippedShiftIds(slip.companyId, slip.staffUserId, slip.id);
+  const range = await salarySlipRange(slip);
+  const { lines, unresolved, hasContract, deductionUses } = await computeApprovedWorkLines({
+    companyId: slip.companyId,
+    staffUserId: slip.staffUserId,
+    targetMonth: slip.targetMonth,
+    excludedShiftIds: new Set([...manuallyExcludedShiftIds, ...invoiced.work, ...otherSlips, ...slipped.work]),
+    excludedCancelPayShiftIds: new Set([...invoiced.cancelPay, ...otherSlips, ...slipped.cancelPay]),
+    includeCancelPay: true,
+    range: { start: range.period.start, end: range.end },
+    extraShiftIds: stringList(slip.includedShiftIds),
+  });
+  return { lines, unresolved, hasContract, deductionUses, excludedKeys, invoiced, otherSlips, range };
+}
+
+// その月の雇用契約が月給なら、その額（月の途中で終わった時も満額で入れ、日割りは手で直してもらう）
+async function monthlyWageForSlip(slip: { companyId: string; staffUserId: string; targetMonth: string }) {
+  const period = await payrollPeriod(slip.companyId, slip.targetMonth);
+  const picked = pickContractForPeriod(await contractsWithWageVersions(slip.companyId, slip.staffUserId), period);
+  const wage = picked ? resolveContractWageVersion(picked.contract.wageVersions, picked.date) : null;
+  return picked?.contract.template.wageType === "MONTHLY" && wage && wage.wageAmount > 0 ? { amount: wage.wageAmount } : null;
+}
+
 // 稼働支給額 always recalculates fresh from that month's approved shifts —
 // unfinalized months regenerate their SHIFT lines each time this runs, but
 // CUSTOM lines and deductions/leave settings are left untouched.
@@ -873,25 +907,7 @@ export async function regenerateShiftLines(params: { companyId: string; staffUse
   // から毎回フレッシュに再生成する。
   if (slip._count.issues > 0) return { slip, unresolved: [] as UnresolvedSalaryShift[], invoicedCount: 0 };
 
-  const manuallyExcludedShiftIds = new Set((slip.excludedShiftIds as string[]) ?? []);
-  const excludedKeys = excludedKeysOf(slip.excludedLineKeys);
-  // 業務委託のスタッフが請求書（確認待ち・承認済み）に入れた勤務は、支払明細には載せない（二重に払わないため）
-  const invoiced = await staffInvoicedLineShiftIds(params.companyId, params.staffUserId);
-  // 週払い：同じ月のほかの明細に入れた勤務は入れない。この明細の「◯日まで」より後の勤務は次の明細へ
-  const otherSlips = await otherSlipsShiftIds(slip);
-  // ほかの月の、発行済みの明細に入れた勤務（前の月の分を入れた等）も入れない
-  const slipped = await slippedShiftIds(params.companyId, params.staffUserId, slip.id);
-  const range = await salarySlipRange(slip);
-  const { lines, unresolved, hasContract, deductionUses } = await computeApprovedWorkLines({
-    companyId: params.companyId,
-    staffUserId: params.staffUserId,
-    targetMonth: params.targetMonth,
-    excludedShiftIds: new Set([...manuallyExcludedShiftIds, ...invoiced.work, ...otherSlips, ...slipped.work]),
-    excludedCancelPayShiftIds: new Set([...invoiced.cancelPay, ...otherSlips, ...slipped.cancelPay]),
-    includeCancelPay: true,
-    range: { start: range.period.start, end: range.end },
-    extraShiftIds: stringList(slip.includedShiftIds),
-  });
+  const { lines, unresolved, hasContract, deductionUses, excludedKeys, invoiced, otherSlips, range } = await computeSlipAutoLines(slip);
   // スタッフが請求書として発行した後に直している明細：発行した行の金額は勝手に変えず、
   // 後から承認した勤務など、まだどこにも入っていない勤務の行だけを足す
   if (slip.staffInvoice?.lastIssued) {
@@ -918,10 +934,7 @@ export async function regenerateShiftLines(params: { companyId: string; staffUse
     await prisma.salarySlip.update({ where: { id: slip.id }, data: { deductions: nextDeductions as never } });
   }
   const period = await payrollPeriod(params.companyId, params.targetMonth);
-  // その月の雇用契約が月給なら、その額（月の途中で終わった時も満額で入れ、日割りは手で直してもらう）
-  const picked = hasContract ? pickContractForPeriod(await contractsWithWageVersions(params.companyId, params.staffUserId), period) : null;
-  const periodWage = picked ? resolveContractWageVersion(picked.contract.wageVersions, picked.date) : null;
-  const monthlyWage = picked?.contract.template.wageType === "MONTHLY" && periodWage && periodWage.wageAmount > 0 ? { amount: periodWage.wageAmount } : null;
+  const monthlyWage = hasContract ? await monthlyWageForSlip(slip) : null;
   // スタッフが自分で出した請求書に入っている勤務（支払明細から作った請求書の分は、ほかの明細に入っているので数えない）
   const ownInvoiced = [...invoiced.work].filter((id) => !otherSlips.has(id));
   const invoicedCount =
@@ -1039,6 +1052,119 @@ export async function regenerateShiftLines(params: { companyId: string; staffUse
 
   // 「基本給と同じ」にした勤務先×業務内容は単価の行があるので、ここには出てこない
   return { slip, unresolved, invoicedCount };
+}
+
+// 発行した後に直している明細で、今の単価・業務報告で計算し直すと金額が変わるもの。
+// 勝手には変えず、画面に「9,600円 → 12,000円」と出して、押したものだけ直す
+export type SlipRecalcItem = {
+  key: string; // 勤務は shiftId、ほかは "MONTHLY" / "DEDUCTIONS"
+  date: string | null;
+  label: string;
+  // 行が無い時は null
+  before: number | null;
+  after: number | null;
+  // 「8 × 1,200円 → 9 × 1,200円」（勤務の行だけ）
+  detail: string | null;
+  // 手で直した行（まとめて直す時は触らない）
+  manual: boolean;
+};
+
+async function slipRecalc(salarySlipId: string) {
+  const slip = await prisma.salarySlip.findUniqueOrThrow({
+    where: { id: salarySlipId },
+    include: { lines: true, _count: { select: { issues: true } }, staffInvoice: { select: { lastIssued: true } } },
+  });
+  const none = { slip, items: [] as SlipRecalcItem[], freshByShift: new Map<string, ComputedWorkLine[]>(), monthly: null, deductions: [] as DeductionItem[] };
+  if (slip.status !== "DRAFT" || (slip._count.issues === 0 && !slip.staffInvoice?.lastIssued)) return none;
+  const auto = await computeSlipAutoLines(slip);
+  if (!auto.hasContract) return none;
+  const items: SlipRecalcItem[] = [];
+
+  const freshByShift = new Map<string, ComputedWorkLine[]>();
+  for (const l of auto.lines) {
+    if (!l.shiftId || (isAutoExtraLine(l) && l.kind !== "CANCEL_PAY" && auto.excludedKeys.has(extraLineKey(l)))) continue;
+    freshByShift.set(l.shiftId, [...(freshByShift.get(l.shiftId) ?? []), l]);
+  }
+  const currentByShift = new Map<string, typeof slip.lines>();
+  for (const l of slip.lines) if (l.shiftId) currentByShift.set(l.shiftId, [...(currentByShift.get(l.shiftId) ?? []), l]);
+  type Row = { kind?: string | null; description: string; hours: number; rate: number; amount: number };
+  const key = (rows: Row[]) =>
+    rows
+      .map((l) => `${l.kind ?? "SHIFT"}|${l.kind === "ALLOWANCE" ? l.description : ""}|${l.hours.toFixed(2)}|${l.rate}|${l.amount}`)
+      .sort()
+      .join("\n");
+  const sum = (rows: Row[]) => rows.reduce((n, l) => n + l.amount, 0);
+  const work = (rows: Row[]) => rows.find((l) => !l.kind || l.kind === "SHIFT");
+  const text = (l: Row) => `${Math.round(l.hours * 100) / 100} × ${l.rate.toLocaleString()}円`;
+  for (const shiftId of new Set([...currentByShift.keys(), ...freshByShift.keys()])) {
+    const before = currentByShift.get(shiftId) ?? [];
+    const after = freshByShift.get(shiftId) ?? [];
+    if (key(before) === key(after)) continue;
+    const shown = work(after) ?? work(before) ?? after[0] ?? before[0];
+    const [b, a] = [work(before), work(after)];
+    items.push({
+      key: shiftId,
+      date: shown.description.slice(0, 10),
+      label: shown.description.slice(11),
+      before: before.length ? sum(before) : null,
+      after: after.length ? sum(after) : null,
+      detail: b && a && text(b) !== text(a) ? `${text(b)} → ${text(a)}` : null,
+      manual: before.some((l) => l.isManuallyEdited),
+    });
+  }
+  items.sort((x, y) => x.date!.localeCompare(y.date!));
+
+  const monthlyLine = slip.lines.find((l) => l.autoKey === MONTHLY_SALARY_KEY);
+  const wage = monthlyLine ? await monthlyWageForSlip(slip) : null;
+  const monthly = monthlyLine && wage && wage.amount !== monthlyLine.amount ? { line: monthlyLine, amount: wage.amount } : null;
+  if (monthly) items.unshift({ key: "MONTHLY", date: null, label: "月給", before: monthly.line.amount, after: monthly.amount, detail: null, manual: monthly.line.isManuallyEdited });
+
+  // 勤務から入る控除（食堂の利用など）
+  const current = (slip.deductions as DeductionItem[]) ?? [];
+  const autoNow = autoDeductionItems(auto.deductionUses).filter((d) => ![...auto.excludedKeys].some((k) => k.startsWith(`${autoDeductionKey(d.id)}|`)));
+  const before = current.filter((d) => d.auto);
+  const sig = (list: DeductionItem[]) => list.map((d) => `${d.label}|${d.amount}`).sort().join("\n");
+  if (sig(before) !== sig(autoNow)) {
+    const total = (list: DeductionItem[]) => (list.length ? -list.reduce((n, d) => n + d.amount, 0) : null);
+    items.push({ key: "DEDUCTIONS", date: null, label: `控除（${[...new Set([...before, ...autoNow].map((d) => d.label))].join("・")}）`, before: total(before), after: total(autoNow), detail: null, manual: false });
+  }
+  return { slip, items, freshByShift, monthly, deductions: mergeAutoDeductions(current, autoNow) };
+}
+
+export async function listSlipRecalc(salarySlipId: string) {
+  return (await slipRecalc(salarySlipId)).items;
+}
+
+// 選んだものだけ、今の計算に直す
+export async function applySlipRecalc(salarySlipId: string, keys: string[]) {
+  const { slip, items, freshByShift, monthly, deductions } = await slipRecalc(salarySlipId);
+  const targets = items.filter((i) => keys.includes(i.key));
+  if (targets.length === 0) return;
+  await prisma.$transaction(async (tx) => {
+    await tx.$queryRaw`SELECT id FROM "SalarySlip" WHERE id = ${slip.id} FOR UPDATE`;
+    if ((await tx.salarySlip.findUniqueOrThrow({ where: { id: slip.id }, select: { status: true } })).status !== "DRAFT") throw new Error("not_draft");
+    for (const { key } of targets) {
+      if (key === "MONTHLY" && monthly) {
+        await renameLineOrderKey(tx, slip.id, salarySlipPdfLineKey(monthly.line), salarySlipPdfLineKey({ description: monthly.line.description, rate: monthly.amount }));
+        await tx.salarySlipLine.updateMany({ where: { id: monthly.line.id }, data: { hours: 1, rate: monthly.amount, amount: monthly.amount, isManuallyEdited: false } });
+      } else if (key === "DEDUCTIONS") {
+        await tx.salarySlip.update({ where: { id: slip.id }, data: { deductions: deductions as never } });
+      } else {
+        await tx.salarySlipLine.deleteMany({ where: { salarySlipId: slip.id, shiftId: key } });
+        await tx.salarySlipLine.createMany({
+          data: (freshByShift.get(key) ?? []).map((l) => ({
+            salarySlipId: slip.id,
+            shiftId: key,
+            kind: l.kind ?? ("SHIFT" as const),
+            description: l.description,
+            hours: l.hours,
+            rate: l.rate,
+            amount: l.amount,
+          })),
+        });
+      }
+    }
+  });
 }
 
 // 単価未設定の案内の「基本給のままでいい（次から聞かない）」：このスタッフのこの業務内容は基本給で計算すると覚える
@@ -1301,6 +1427,8 @@ export async function updateLine(lineId: string, changes: { hours?: number; rate
   const line = await prisma.salarySlipLine.findUniqueOrThrow({ where: { id: lineId } });
   const hours = changes.hours ?? line.hours;
   const rate = changes.rate ?? line.rate;
+  // 欄を触っただけで変えていない時は「手で直した行」にしない
+  if (hours === line.hours && rate === line.rate) return line;
   return prisma.$transaction(async (tx) => {
     // 手で足した行は単価が並び順の目印に入っているので、単価を直しても▲▼で決めた位置から動かないよう目印も直す
     if (line.kind !== "SHIFT" && rate !== line.rate) {
@@ -1354,6 +1482,8 @@ export async function deleteLine(lineId: string) {
         where: { id: line.salarySlipId },
         data: { excludedShiftIds: Array.from(excludedShiftIds) },
       });
+      // その勤務の手当・残業の行も一緒に消す（発行した後に直している時は、作り直しで消えないため）
+      await tx.salarySlipLine.deleteMany({ where: { salarySlipId: slip.id, shiftId: line.shiftId, kind: { in: ["ALLOWANCE", "OVERTIME"] } } });
     }
     await tx.salarySlipLine.delete({ where: { id: lineId } });
   });

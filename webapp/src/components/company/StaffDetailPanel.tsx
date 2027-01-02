@@ -87,6 +87,9 @@ type StaffTaskRate = {
   alignTo?: string | null;
   // 今の単価の種類（「変更」を開いた時に最初から選んでおく）
   currentWageType?: "HOURLY" | "DAILY" | "MONTHLY" | null;
+  // 今の単価の金額（「変更」を開いた時に最初から入れておく）
+  currentAmount?: number | null;
+  currentHolidayAmount?: number | null;
   // 時給の時間の丸め（COMPANY＝会社の基本設定と同じ／CLIENT＝依頼主の同じ業務内容と同じ／CUSTOM）
   rounding?: { source: string; minutes: number | null; mode: string | null };
   // 残業（null＝残業なし）
@@ -2212,8 +2215,8 @@ function StaffTaskRatesTab({
     setAmendWageType(r.currentWageType ?? defaultWageType);
     setMovingVersionId(null);
     setVersionError(null);
-    setAmendAmount("");
-    setAmendHolidayAmount("");
+    setAmendAmount(r.currentAmount ? String(r.currentAmount) : "");
+    setAmendHolidayAmount(r.currentHolidayAmount ? String(r.currentHolidayAmount) : "");
     setAmendEffectiveFrom(todayJst());
     setAmendRounding(initialRounding(r));
     setAmendOvertime(overtimeDraft(r.overtime ?? null));
@@ -2228,16 +2231,22 @@ function StaffTaskRatesTab({
         : "inherit";
   }
 
-  // 「変更」の画面で、何を変えようとしているか（単価は金額を入れた時だけ、開始日つきで新しい単価にする）
+  // 「変更」の画面で、何を変えようとしているか（単価は金額・種類・開始日を変えた時だけ、開始日つきで新しい単価にする）
   function amendPlan(r: StaffTaskRate) {
-    const rateChanged = Number(amendAmount) > 0;
+    const amount = Number(amendAmount) || 0;
+    const holiday = Number(amendHolidayAmount) || 0;
+    const rateChanged =
+      amount > 0 &&
+      (amount !== (r.currentAmount ?? 0) || holiday !== (r.currentHolidayAmount ?? 0) || amendWageType !== r.currentWageType || amendEffectiveFrom !== todayJst());
+    // 平日の金額を消したまま・土日祝だけ入れたままでは保存しない
+    const rateValid = amount > 0 || (!r.currentAmount && holiday === 0);
     const wageType = rateChanged ? amendWageType : (r.currentWageType ?? null);
     const showRounding = wageType === "HOURLY";
     const showOvertime = wageType === "HOURLY" || wageType === "DAILY";
     const roundingChanged = showRounding && amendRounding !== initialRounding(r);
     const ot = overtimeFromDraft(amendOvertime, r.overtime ?? null);
     const overtimeChanged = showOvertime && ot.changed;
-    const valid = !showOvertime || ot.valid;
+    const valid = rateValid && (!showOvertime || ot.valid);
     return { rateChanged, showRounding, showOvertime, roundingChanged, overtime: ot, overtimeChanged, valid, changed: rateChanged || roundingChanged || overtimeChanged };
   }
 
@@ -2663,7 +2672,7 @@ function StaffTaskRatesTab({
             <div className="flex flex-col gap-3">
             <RateSettingSection title="単価">
               <p className="mb-2 text-xs text-muted">
-                今：<span className="font-semibold text-foreground">{r.currentLabel}</span>（変える時だけ金額を入れてください）
+                今：<span className="font-semibold text-foreground">{r.currentLabel}</span>
               </p>
             <div className="flex flex-wrap items-end gap-2">
               <select
@@ -2695,9 +2704,8 @@ function StaffTaskRatesTab({
                 aria-label="土日祝の金額"
                 className="w-28 rounded-lg border border-border px-2 py-2 text-sm"
               />
-              {plan.rateChanged ? (
               <label className="flex flex-col gap-0.5 text-xs">
-                <span className="text-muted">開始日</span>
+                <span className="text-muted">いつから</span>
                 <input
                   type="date"
                   value={amendEffectiveFrom}
@@ -2705,7 +2713,6 @@ function StaffTaskRatesTab({
                   className="rounded-lg border border-border px-2 py-2 text-sm text-foreground"
                 />
               </label>
-              ) : null}
             </div>
             </RateSettingSection>
             {plan.showRounding ? (

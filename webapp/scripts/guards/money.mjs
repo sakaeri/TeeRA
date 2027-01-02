@@ -94,7 +94,7 @@ const invoicing = await import(path.join(root, "src/lib/domain/invoicing.ts"));
 const payroll = await import(path.join(root, "src/lib/domain/payroll.ts"));
 
 // 二重や抜けは「直しかけの書類がある間に、ほかの月の書類を触る」ような時に起きるので、そういう操作を多めに選ぶ
-const OFTEN = { "修正する": 5, "修正をやめる": 4, "前の月の分を入れる": 5, "発行": 5, "確認の依頼を取り消す": 3, "次の分を作る": 3, "スタッフに確認を依頼": 4, "スタッフが発行": 3, "スタッフが発行した請求書を直す": 4, "全部承認": 2, "請求書を出す": 4, "承認する": 3 };
+const OFTEN = { "修正する": 5, "修正をやめる": 4, "今の計算に直す": 4, "前の月の分を入れる": 5, "発行": 5, "確認の依頼を取り消す": 3, "次の分を作る": 3, "スタッフに確認を依頼": 4, "スタッフが発行": 3, "スタッフが発行した請求書を直す": 4, "全部承認": 2, "請求書を出す": 4, "承認する": 3 };
 
 async function step(pick, chance, focus) {
   const m = month(pick(chance(0.9) ? focus.months : MONTHS));
@@ -140,6 +140,7 @@ async function step(pick, chance, focus) {
     if (!doc) return ["明細を開く", m, staff];
     const line = doc.lines.length ? pick(doc.lines) : null;
     const earlier = (await payroll.listMissedEarlierShifts(doc)).map((s) => s.shiftId);
+    const recalc = (await payroll.listSlipRecalc(doc.id)).map((i) => i.key);
     const excluded = Array.isArray(doc.excludedShiftIds) && doc.excludedShiftIds.length ? pick(doc.excludedShiftIds) : null;
     const ops = doc.status !== "DRAFT"
       ? { "修正する": () => pay.reopenSalarySlipAction(doc.id), "次の分を作る": () => pay.createNextSalarySlipAction(doc.id), "確認の依頼を取り消す": () => pay.cancelSalarySlipRequestAction(doc.id), "もう一度発行": () => pay.issueSalarySlipAction(doc.id), ...(doc.status === "INVOICED" ? { "スタッフが発行した請求書を直す": () => pay.reopenIssuedStaffInvoiceAction(doc.id), "スタッフが発行した請求書を直す（2回同時に押す）": () => Promise.all([pay.reopenIssuedStaffInvoiceAction(doc.id), pay.reopenIssuedStaffInvoiceAction(doc.id)]) } : {}) }
@@ -148,6 +149,7 @@ async function step(pick, chance, focus) {
           "発行（2回同時に押す）": () => Promise.all([pay.issueSalarySlipAction(doc.id), pay.issueSalarySlipAction(doc.id)]),
           "スタッフに確認を依頼": () => pay.requestSalarySlipToStaffAction(doc.id),
           "下書きを消す": () => pay.deleteDraftSalarySlipAction(doc.id),
+          ...(recalc.length ? { "今の計算に直す": () => pay.applySlipRecalcAction(doc.id, chance(0.5) ? recalc : [pick(recalc)]) } : {}),
           ...((await prisma.salarySlipIssue.count({ where: { salarySlipId: doc.id } })) || (await prisma.staffInvoice.findUnique({ where: { sourceSalarySlipId: doc.id } }))?.lastIssued ? { "修正をやめる": () => pay.cancelSalarySlipRevisionAction(doc.id) } : {}),
           "◯日まで": () => pay.setSalarySlipPeriodEndAction(doc.id, chance(0.3) ? null : `${m}-${pick(["10", "16", "22"])}`),
           ...(line ? { "行を消す": () => pay.deleteLineAction(line.id), "行を直す": () => pay.updateLineAction(line.id, 1, 9999) } : {}),

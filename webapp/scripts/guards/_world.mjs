@@ -173,7 +173,7 @@ export async function seedContractor(w) {
   await prisma.teamMembership.create({ data: { id: `${w}-tm-con`, teamId: `${w}-team1`, userId: u, role: "TEAM_MEMBER" } });
   await prisma.contractTemplate.create({ data: { id: `${w}-con-tpl`, companyId: c, title: secret(w, "業務委託契約"), employmentType: "CONTRACTOR", jobDescription: "x", wageType: "DAILY", wageAmount: wage, contractStartDate: from, status: "LOCKED" } });
   await prisma.staffContract.create({ data: { id: `${w}-con-contract`, templateId: `${w}-con-tpl`, staffUserId: u, wageAmountSnapshot: wage, contractStartDate: from, consentedAt: from, status: "ACTIVE", wageVersions: { create: { id: `${w}-con-cwage`, wageAmount: wage, effectiveFrom: from } } } });
-  for (const [k, date] of [["1", inMonth(-1, 5)], ["2", inMonth(-1, 20)], ["3", inMonth(-2, 5)], ["4", inMonth(-2, 20)], ["5", inMonth(-4, 5)]]) {
+  for (const [k, date] of [["1", inMonth(-1, 5)], ["2", inMonth(-1, 20)], ["3", inMonth(-2, 5)], ["4", inMonth(-2, 20)], ["5", inMonth(-4, 5)], ["6", inMonth(-5, 5)]]) {
     await prisma.shift.create({ data: { id: `${w}-con-shift${k}`, companyId: c, teamId: `${w}-team1`, staffUserId: u, source: "INHOUSE", taskName: `${w}作業`, date, startTime: "09:00", endTime: "18:00", createdVia: "ASSIGN" } });
     await prisma.workReport.create({ data: { id: `${w}-con-rep${k}`, shiftId: `${w}-con-shift${k}`, staffUserId: u, outcome: "WORKED", clockIn: date, clockOut: new Date(date.getTime() + 9 * 3600e3), breakMinutes: 60, computedMinutes: 480, submittedAt: date, approvalStatus: "APPROVED", approvedAt: date } });
   }
@@ -181,6 +181,15 @@ export async function seedContractor(w) {
   await prisma.salarySlip.create({ data: { id: `${w}-con-slip-draft`, companyId: c, staffUserId: u, targetMonth: month(-1), lines: line(1, 1, inMonth(-1, 5)) } });
   await prisma.salarySlip.create({ data: { id: `${w}-con-slip-first`, companyId: c, staffUserId: u, targetMonth: month(-2), status: "INVOICED", periodEnd: ymd(inMonth(-2, 10)), lines: line(3, 3, inMonth(-2, 5)) } });
   await prisma.salarySlip.create({ data: { id: `${w}-con-slip-asked`, companyId: c, staffUserId: u, targetMonth: month(-4), status: "REQUESTED", lines: line(5, 5, inMonth(-4, 5)) } });
+  // スタッフが発行した後に、会社が直している途中の請求書（発行した時は今の単価より1円安い）
+  const old = { kind: "SHIFT", shiftId: `${w}-con-shift6`, description: `${ymd(inMonth(-5, 5))} 勤務`, hours: 1, rate: wage - 1, amount: wage - 1 };
+  await prisma.salarySlip.create({ data: { id: `${w}-con-slip-revising`, companyId: c, staffUserId: u, targetMonth: month(-5), lines: { create: old } } });
+  await prisma.staffInvoice.create({ data: { id: `${w}-con-sinv-revising`, companyId: c, staffUserId: u, targetMonth: month(-5), status: "DRAFT", submittedAt: inMonth(-5, 11), chargeSettledAt: inMonth(-5, 11), sourceSalarySlipId: `${w}-con-slip-revising`, total: wage - 1,
+    lastIssued: {
+      invoice: { workLines: [old], expenses: [], note: secret(w, "前に発行した請求書のメモ"), issuerName: "名前", issuerAddress: "住所", withholding: false, taxExclusive: false, showWorkplace: true, workSubtotal: wage - 1, taxAmount: 0, withholdingAmount: 0, expensesTotal: 0, total: wage - 1, submittedAt: inMonth(-5, 11).toISOString(), reviewedAt: inMonth(-5, 11).toISOString() },
+      slip: { deductions: [], removedDeductions: [], paidLeaveDaysUsed: 0, paidLeaveDailyRate: 0, paymentDay: null, note: null, periodEnd: null, groupShiftLines: true, showWorkplace: true, lineOrder: [], excludedShiftIds: [], includedShiftIds: [], excludedLineKeys: [] },
+      lines: [{ ...old, sortOrder: 0, isManuallyEdited: false, autoKey: null }],
+    } } });
   await prisma.staffInvoice.create({ data: { id: `${w}-con-sinv-issued`, companyId: c, staffUserId: u, targetMonth: month(-2), status: "APPROVED", submittedAt: inMonth(-2, 11), chargeSettledAt: inMonth(-2, 11), sourceSalarySlipId: `${w}-con-slip-first`, total: wage, note: secret(w, "発行した請求書のメモ") } });
   await prisma.staffInvoice.create({ data: { id: `${w}-con-sinv`, companyId: c, staffUserId: u, targetMonth: month(-4), status: "REQUESTED", requestedAt: new Date(), sourceSalarySlipId: `${w}-con-slip-asked`, total: wage, note: secret(w, "請求書のメモ") } });
 }

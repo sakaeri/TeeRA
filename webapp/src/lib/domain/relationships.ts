@@ -599,6 +599,8 @@ export async function getClientMonthDetail(params: {
         // 今の単価が「請求なし」（研修など）。時間の丸め・残業は関係ないので出さない
         noCharge: current?.amount === 0,
         currentWageType: current?.wageType ?? null,
+        currentAmount: current?.amount ?? null,
+        currentHolidayAmount: current?.holidayAmount ?? null,
         // 時給の時間の丸め（null＝依頼主の設定と同じ）
         rounding: r.roundingMinutes != null ? { minutes: r.roundingMinutes, mode: r.roundingMode ?? "DOWN" } : null,
         // 残業（null＝残業なし）
