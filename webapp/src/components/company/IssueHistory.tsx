@@ -14,9 +14,10 @@ function dateLabel(issue: Issue) {
 }
 
 // 給料明細・請求書の発行履歴。最新の発行分だけを出し、前に出したものはたたんでおく（1件ずつ消せる。最新は消せない）。
+// スタッフが発行した請求書（staffInvoice）は、いつも最新の1件だけ。
 // 消しても画面に出さないだけで、無料枠・Teeの数え方に使う記録は残す。
-export function IssueHistory({ kind, docId, issues }: { kind: "salary" | "invoice"; docId: string; issues: Issue[] }) {
-  const pdfBase = kind === "salary" ? `/api/salary-slips/${docId}/pdf` : `/api/invoices/${docId}/pdf`;
+export function IssueHistory({ kind, docId, issues }: { kind: "salary" | "invoice" | "staffInvoice"; docId: string; issues: Issue[] }) {
+  const pdfBase = `/api/${kind === "salary" ? "salary-slips" : kind === "invoice" ? "invoices" : "staff-invoices"}/${docId}/pdf`;
   const hide = kind === "salary" ? hideSalarySlipIssueAction : hideInvoiceIssueAction;
   const [pending, startTransition] = useTransition();
   const [open, setOpen] = useState(false);

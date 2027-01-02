@@ -133,7 +133,6 @@ export function SalarySlipEditor({
       revising: boolean;
       fixReason: string | null;
       messages: WorkReportThreadMessage[];
-      invoiceId: string | null;
       // 確認を依頼する時に1件分使うかの説明（「1Teeを使います」など。無料ならnull）
       costNote: string | null;
       taxExclusive: boolean;
@@ -176,10 +175,12 @@ export function SalarySlipEditor({
       if (!result.ok) setRequestMessage({ ok: false, text: result.message });
     });
   }
-  // スタッフが発行した請求書を直す・直すのをやめて前に発行した内容に戻す
-  function reviseInvoice() {
+  // 発行した後に直す・直すのをやめて前に発行した内容に戻す（給料明細も、スタッフが発行した請求書も同じボタン）
+  const revising = isEditable && (staffRequest ? staffRequest.revising : slip.issues.length > 0);
+  function revise() {
     setRequestMessage(null);
     startTransition(async () => {
+      if (slip.status === "ISSUED") return reopenSalarySlipAction(slip.id);
       const result = await reopenIssuedStaffInvoiceAction(slip.id);
       if (!result.ok) setRequestMessage({ ok: false, text: result.message });
     });
@@ -189,7 +190,7 @@ export function SalarySlipEditor({
     setRequestMessage(null);
     startTransition(async () => {
       const result = await cancelSalarySlipRevisionAction(slip.id);
-      if (!result.ok) setRequestMessage({ ok: false, text: "ほかの明細や請求書に入れた勤務があるため、元に戻せません。今の内容で確認を依頼してください。" });
+      if (!result.ok) setRequestMessage({ ok: false, text: `ほかの明細や請求書に入れた勤務があるため、元に戻せません。今の内容で${staffRequest ? "確認を依頼" : "発行"}してください。` });
     });
   }
   // 押したらすぐ切り替わって見えるように、画面側でも持っておく
@@ -290,6 +291,18 @@ export function SalarySlipEditor({
     </tr>
   );
 
+  const cancelRevisionButton = revising ? (
+    <button
+      type="button"
+      disabled={pending}
+      onClick={cancelRevision}
+      className="rounded-lg border border-border bg-white px-4 py-2 text-sm text-muted disabled:opacity-60"
+      data-testid="slip-cancel-revision"
+    >
+      修正をやめる
+    </button>
+  ) : null;
+
   return (
     <div className="flex flex-col gap-6">
       <p className="-mt-2 text-sm text-muted">
@@ -313,24 +326,6 @@ export function SalarySlipEditor({
             依頼を取り消して直す
           </button>
         </div>
-      ) : staffRequest?.state === "INVOICED" ? (
-        <div className="rounded-2xl bg-emerald-50 px-4 py-3 text-sm text-emerald-900" data-testid="slip-request-invoiced">
-          <p>スタッフが確認して、請求書を発行しました ✓</p>
-          {staffRequest.invoiceId ? (
-            <PdfLink href={`/api/staff-invoices/${staffRequest.invoiceId}/pdf`} className="mt-1 inline-block font-semibold text-primary underline">
-              請求書のPDFを見る
-            </PdfLink>
-          ) : null}
-          <button
-            type="button"
-            disabled={pending}
-            onClick={reviseInvoice}
-            className="mt-2 block rounded-lg border border-emerald-400 bg-white px-3 py-1.5 text-xs font-semibold text-emerald-900 disabled:opacity-60"
-            data-testid="slip-invoice-revise"
-          >
-            内容を修正する
-          </button>
-        </div>
       ) : staffRequest?.state === "FIX" ? (
         <div className="rounded-2xl bg-red-50 px-4 py-3 text-sm text-red-900" data-testid="slip-request-fix">
           <p className="font-semibold">スタッフから「直してほしい」と返ってきました。</p>
@@ -340,20 +335,6 @@ export function SalarySlipEditor({
               <WorkReportThread messages={staffRequest.messages} viewer="COMPANY" />
             </div>
           ) : null}
-        </div>
-      ) : null}
-
-      {staffRequest?.revising ? (
-        <div className="flex items-center justify-between gap-3 rounded-2xl bg-accent/10 px-4 py-3 text-sm text-primary" data-testid="slip-invoice-revising">
-          <p>発行した請求書を修正中</p>
-          <button
-            type="button"
-            disabled={pending}
-            onClick={cancelRevision}
-            className="shrink-0 rounded-lg border border-border bg-white px-3 py-1.5 text-xs text-muted disabled:opacity-60"
-          >
-            修正をやめる
-          </button>
         </div>
       ) : null}
 
@@ -379,7 +360,7 @@ export function SalarySlipEditor({
         <div className="mb-3 flex items-center justify-between">
           <h2 className="font-serif-jp text-lg font-bold text-primary">勤務内訳</h2>
           <span className="rounded-full bg-accent/20 px-2 py-0.5 text-xs text-accent">
-            {slip.status === "DRAFT" ? "下書き" : slip.status === "REQUESTED" ? "スタッフの確認待ち" : slip.status === "INVOICED" ? "請求書を発行済み" : "発行済み"}
+            {revising ? "修正中" : isEditable ? "下書き" : slip.status === "REQUESTED" ? "スタッフの確認待ち" : "発行済み"}
           </span>
         </div>
         {periodSlot}
@@ -566,30 +547,29 @@ export function SalarySlipEditor({
           </div>
         ) : null}
 
-        {staffRequest && (isEditable || slip.status === "REQUESTED" || slip.status === "INVOICED") ? (
-          isEditable ? (
-            <div className="mt-4 flex flex-col gap-2">
-              {pdfQuota ? (
-                <p className="text-xs text-muted">
-                  {pdfQuota.unlimited
-                    ? "PDF発行は無制限です（エンタープライズプラン）"
-                    : `${pdfQuota.monthLabel ?? "今月"}の無料発行枠（会社全体・給与明細と請求書の合算）：残り${pdfQuota.remaining}/${pdfQuota.quota}件`}
-                </p>
-              ) : null}
-              <p className="text-xs text-muted">業務委託の人は、この内容をスタッフに確認してもらい、スタッフが「この内容で発行する」を押すと請求書になります。</p>
-              <div className="flex gap-2">
-                <button
-                  type="button"
-                  disabled={pending}
-                  onClick={() => setConfirmRequest(true)}
-                  className="rounded-lg bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground disabled:opacity-60"
-                  data-testid="slip-request"
-                >
-                  スタッフに確認を依頼
-                </button>
-              </div>
+        {staffRequest && isEditable ? (
+          <div className="mt-4 flex flex-col gap-2">
+            {pdfQuota ? (
+              <p className="text-xs text-muted">
+                {pdfQuota.unlimited
+                  ? "PDF発行は無制限です（エンタープライズプラン）"
+                  : `${pdfQuota.monthLabel ?? "今月"}の無料発行枠（会社全体・給与明細と請求書の合算）：残り${pdfQuota.remaining}/${pdfQuota.quota}件`}
+              </p>
+            ) : null}
+            <p className="text-xs text-muted">業務委託の人は、この内容をスタッフに確認してもらい、スタッフが「この内容で発行する」を押すと請求書になります。</p>
+            <div className="flex gap-2">
+              <button
+                type="button"
+                disabled={pending}
+                onClick={() => setConfirmRequest(true)}
+                className="rounded-lg bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground disabled:opacity-60"
+                data-testid="slip-request"
+              >
+                スタッフに確認を依頼
+              </button>
+              {cancelRevisionButton}
             </div>
-          ) : null
+          </div>
         ) : isEditable ? (
           <div className="mt-4 flex flex-col gap-2">
             {pdfQuota ? (
@@ -608,9 +588,10 @@ export function SalarySlipEditor({
               >
                 PDFで明細を発行する
               </button>
+              {cancelRevisionButton}
             </div>
           </div>
-        ) : slip.status !== "ISSUED" ? null : (
+        ) : slip.status !== "ISSUED" && slip.status !== "INVOICED" ? null : (
           // 発行済みのPDFは下の発行履歴から直接開けるため、何も編集して
           // いない状態での「再発行する」ボタンは、同じ内容の重複PDFが
           // 増えるだけで実質的な意味が無く、紛らわしいので置かない。
@@ -619,7 +600,7 @@ export function SalarySlipEditor({
             <button
               type="button"
               disabled={pending}
-              onClick={() => startTransition(() => reopenSalarySlipAction(slip.id))}
+              onClick={revise}
               className="rounded-lg border border-primary px-4 py-2 text-sm text-primary disabled:opacity-60"
             >
               内容を修正する

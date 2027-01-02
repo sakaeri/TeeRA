@@ -240,7 +240,8 @@ try {
   await admin.getByRole("button", { name: "内容を修正する" }).click();
   await admin.waitForTimeout(600);
   body = await admin.textContent("body");
-  log("「内容を修正する」で下書きに戻る", body.includes("下書き"));
+  log("「内容を修正する」で直せるようになり、「修正をやめる」が出る", body.includes("修正中") && (await admin.getByTestId("slip-cancel-revision").isVisible()));
+  if (process.env.SHOT) { await admin.setViewportSize({ width: 390, height: 844 }); await admin.evaluate(() => window.scrollTo(0, document.body.scrollHeight)); await admin.screenshot({ path: `${process.env.SHOT}/pay-revise.png` }); await admin.setViewportSize({ width: 1280, height: 720 }); }
 
   const socialInsuranceInputAfterReopen = admin
     .locator("section", { hasText: "控除" })
