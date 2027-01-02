@@ -768,7 +768,7 @@ function AddLineModal({
 
 type RecalcItem = { key: string; date: string | null; label: string; before: number | null; after: number | null; detail: string | null; manual: boolean };
 
-// 発行した後に単価や業務報告が変わった勤務。「直す」を押したものだけ、今の計算に変わる
+// 発行した後に単価・時間・業務内容が変わった勤務。「直す」を押したものだけ、今の計算に変わる
 function RecalcNotice({ salarySlipId, items }: { salarySlipId: string; items: RecalcItem[] }) {
   const [pending, startTransition] = useTransition();
   const apply = (keys: string[]) => startTransition(() => applySlipRecalcAction(salarySlipId, keys));
@@ -778,7 +778,7 @@ function RecalcNotice({ salarySlipId, items }: { salarySlipId: string; items: Re
   return (
     <section className="rounded-2xl border border-sky-200 bg-sky-50 p-4 text-sm text-sky-950" data-testid="slip-recalc">
       <div className="mb-1 flex items-center justify-between gap-2">
-        <p className="font-semibold">発行した後に変わった計算</p>
+        <p className="font-semibold">発行した後に変わった勤務</p>
         {auto.length > 1 ? (
           <button
             type="button"
@@ -794,13 +794,14 @@ function RecalcNotice({ salarySlipId, items }: { salarySlipId: string; items: Re
         {items.map((i) => (
           <li key={i.key} className="flex items-center justify-between gap-3 py-2" data-testid="slip-recalc-row">
             <span className="min-w-0 flex-1">
-              <span className="block truncate">
+              <span className="block">
                 {i.date ? <span className="mr-2 text-muted">{`${Number(i.date.slice(5, 7))}/${Number(i.date.slice(8, 10))}`}</span> : null}
                 {i.label}
                 {i.manual ? <span className="ml-1 rounded bg-white px-1 text-[10px] text-muted">手で直した行</span> : null}
               </span>
               <span className="block tabular-nums">
-                {yen(i.before)} → <span className="font-semibold">{yen(i.after)}</span>
+                {i.before === i.after ? null : `${yen(i.before)} → `}
+                <span className="font-semibold">{yen(i.after)}</span>
               </span>
               {i.detail ? <span className="block text-xs text-muted">{i.detail}</span> : null}
             </span>

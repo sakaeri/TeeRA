@@ -289,6 +289,17 @@ try {
   log("「直す」を押した勤務だけが今の計算になる", await waitDb(`select string_agg(amount::text, ',' order by amount) from "SalarySlipLine" where "salarySlipId"='${slipId}' and kind='SHIFT';`, "4800,12000"));
   await recalcRows.filter({ hasText: "12,000円" }).waitFor({ state: "detached" });
 
+  // 金額は同じで業務内容だけ変えた勤務も出る
+  psql(`update "Shift" set "taskName"='作業' where "staffUserId"='${staffId}' and date='${month}-05';`);
+  await admin.reload();
+  const renamed = recalcRows.filter({ hasText: "キャディ → 作業" });
+  await renamed.waitFor({ timeout: 20000 });
+  if (process.env.SHOT) { await admin.setViewportSize({ width: 390, height: 844 }); await admin.screenshot({ path: `${process.env.SHOT}/renamed.png` }); await admin.setViewportSize({ width: 1280, height: 720 }); }
+  log("業務内容だけ変わった勤務も出る（金額は矢印なし）", /12,000円/.test(await renamed.innerText()) && !(await renamed.innerText()).includes("12,000円 →"));
+  await renamed.getByRole("button", { name: "直す" }).click();
+  log("「直す」で明細の業務内容が変わる", await waitDb(`select count(*) from "SalarySlipLine" where "salarySlipId"='${slipId}' and kind='SHIFT' and amount=12000 and description like '%作業%';`, "1"));
+  await renamed.waitFor({ state: "detached" });
+
   // 一覧の「修正をやめる」で元に戻る（削除はできない）
   const qty = () => main.locator('tr:has-text("SNS投稿") input[type=number]').first();
   await qty().fill("5");
@@ -315,6 +326,13 @@ try {
   await requestSlipToStaff(admin);
   // 26,400 − 5,000 ＋ 7,500 ＝ 28,900円
   log("直して確認を依頼できる（28,900円）", state() === "REQUESTED|REQUESTED|28900|true");
+  {
+    const list = await admin.context().newPage();
+    await list.goto(`http://localhost:3000/company/payroll?month=${psql(`select "targetMonth" from "StaffInvoice" where id='${invoiceId}';`)}`);
+    await list.getByText("スタッフの確認待ち").first().waitFor({ timeout: 20000 });
+    log("直して依頼した請求書は「スタッフから届いた請求書」に出ない", !(await list.locator("main").innerText()).includes("スタッフから届いた請求書"));
+    await list.close();
+  }
   log("直して依頼してもTeeは減らない", psql(`select "teeBalance" from "Company" where id='${companyId}';`) === "4");
   log("スタッフに「直しました」と届く", psql(`select count(*) from "StaffNotice" where "staffUserId"='${staffId}' and message like '%請求書を直しました%';`) === "1");
   await staff.goto(`http://localhost:3000/staff/invoices?month=${month}&company=${companyId}`);

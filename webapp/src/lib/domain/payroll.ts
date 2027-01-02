@@ -1054,7 +1054,7 @@ export async function regenerateShiftLines(params: { companyId: string; staffUse
   return { slip, unresolved, invoicedCount };
 }
 
-// 発行した後に直している明細で、今の単価・業務報告で計算し直すと金額が変わるもの。
+// 発行した後に直している明細で、今の単価・業務報告で計算し直すと金額・業務内容が変わるもの。
 // 勝手には変えず、画面に「9,600円 → 12,000円」と出して、押したものだけ直す
 export type SlipRecalcItem = {
   key: string; // 勤務は shiftId、ほかは "MONTHLY" / "DEDUCTIONS"
@@ -1088,9 +1088,13 @@ async function slipRecalc(salarySlipId: string) {
   const currentByShift = new Map<string, typeof slip.lines>();
   for (const l of slip.lines) if (l.shiftId) currentByShift.set(l.shiftId, [...(currentByShift.get(l.shiftId) ?? []), l]);
   type Row = { kind?: string | null; description: string; hours: number; rate: number; amount: number };
+  // 業務内容だけ変わった勤務（12,000円のまま「キャディ」→「作業」など）も見つける
+  // 土日祝の単価の行は「作業）（土日祝」と取れるので「作業・土日祝」と読みやすくする
+  const taskOf = (l: Row) => (parseAutoShiftDescription(l.description).taskName ?? "勤務").replace("）（", "・");
+  const nameOf = (l: Row) => (l.kind === "ALLOWANCE" ? l.description : !l.kind || l.kind === "SHIFT" ? taskOf(l) : "");
   const key = (rows: Row[]) =>
     rows
-      .map((l) => `${l.kind ?? "SHIFT"}|${l.kind === "ALLOWANCE" ? l.description : ""}|${l.hours.toFixed(2)}|${l.rate}|${l.amount}`)
+      .map((l) => `${l.kind ?? "SHIFT"}|${nameOf(l)}|${l.hours.toFixed(2)}|${l.rate}|${l.amount}`)
       .sort()
       .join("\n");
   const sum = (rows: Row[]) => rows.reduce((n, l) => n + l.amount, 0);
@@ -1105,7 +1109,7 @@ async function slipRecalc(salarySlipId: string) {
     items.push({
       key: shiftId,
       date: shown.description.slice(0, 10),
-      label: shown.description.slice(11),
+      label: b && a && taskOf(b) !== taskOf(a) ? `${taskOf(b)} → ${taskOf(a)}` : shown.description.slice(11),
       before: before.length ? sum(before) : null,
       after: after.length ? sum(after) : null,
       detail: b && a && text(b) !== text(a) ? `${text(b)} → ${text(a)}` : null,
