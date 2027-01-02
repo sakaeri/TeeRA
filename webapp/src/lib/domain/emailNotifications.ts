@@ -1142,7 +1142,7 @@ export async function notifyStaffInvoiceRequested(staffInvoiceId: string) {
   if (!invoice || invoice.status !== "REQUESTED") return;
   const [y, m] = invoice.targetMonth.split("-").map(Number);
   const title = "請求書の確認をお願いします";
-  const body = `${invoice.company.name}が${y}年${m}月分の請求書を作りました`;
+  const body = `${invoice.company.name}が${y}年${m}月分の請求書を${invoice.lastIssued ? "直しました" : "作りました"}`;
   await prisma.staffNotice.create({
     data: {
       companyId: invoice.companyId,

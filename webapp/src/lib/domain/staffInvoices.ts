@@ -1,7 +1,7 @@
 import "server-only";
 import { prisma } from "@/lib/prisma";
-import type { Prisma } from "@/generated/prisma/client";
-import { assertNotPaidElsewhere, computeApprovedWorkLines, getEmploymentType, payrollPeriod, lockPayDocuments, salarySlipRange, slippedShiftIds, staffInvoicedLineShiftIds, type ComputedWorkLine } from "@/lib/domain/payroll";
+import { Prisma, type SalarySlip, type SalarySlipLine, type StaffInvoice } from "@/generated/prisma/client";
+import { assertNotPaidElsewhere, computeApprovedWorkLines, getEmploymentType, payrollPeriod, lockPayDocuments, returnPaidLeaveDays, salarySlipRange, slippedShiftIds, staffInvoicedLineShiftIds, type ComputedWorkLine } from "@/lib/domain/payroll";
 import { hasRemainingPdfQuota } from "@/lib/domain/plans";
 import { postLedgerEntry } from "@/lib/domain/wallet";
 import { monthContaining } from "@/lib/closingPeriod";
@@ -964,6 +964,14 @@ export async function requestSalarySlipToStaff(params: { companyId: string; sala
   if (totals.total < 0) throw new StaffInvoiceError("請求金額がマイナスになっています。控除の金額を確かめてください。");
   const existing = slip.staffInvoice;
   const issuer = existing?.issuerName ? null : await issuerDefaults(slip.companyId, slip.staffUserId, slip.targetMonth);
+  // 発行した後に直した請求書：前に発行した内容から何が変わったかを、スタッフへのメッセージに入れる
+  const before = parseLastIssued(existing?.lastIssued);
+  const changes = before
+    ? describeStaffInvoiceChanges(
+        staffInvoiceSnapshot(before.invoice),
+        staffInvoiceSnapshot({ ...before.invoice, ...totals, workLines: content.workLines, expenses: content.expenses, note: slip.note }),
+      )
+    : null;
   const now = new Date();
   const data = {
     workLines: content.workLines,
@@ -1006,7 +1014,14 @@ export async function requestSalarySlipToStaff(params: { companyId: string; sala
     if (!row.chargeSettledAt) charged = await settleStaffInvoiceCharge(tx, row, params.userId);
     await tx.salarySlip.update({ where: { id: slip.id }, data: { status: "REQUESTED" } });
     await tx.staffInvoiceMessage.create({
-      data: { staffInvoiceId: row.id, author: "COMPANY", kind: "REQUEST", body: "確認を依頼しました", userId: params.userId, createdAt: now },
+      data: {
+        staffInvoiceId: row.id,
+        author: "COMPANY",
+        kind: before ? "REVISE" : "REQUEST",
+        body: before ? ["請求書を直しました", ...(changes ?? [])].join("\n") : "確認を依頼しました",
+        userId: params.userId,
+        createdAt: now,
+      },
     });
     return { invoice: row, charged };
   });
@@ -1023,6 +1038,78 @@ export async function cancelSalarySlipRequest(params: { companyId: string; salar
     prisma.staffInvoice.update({ where: { id: slip.staffInvoice.id }, data: { status: "DRAFT", requestedAt: null } }),
     prisma.salarySlip.update({ where: { id: slip.id }, data: { status: "DRAFT" } }),
   ]);
+}
+
+const INVOICE_KEEP = [
+  "workLines", "expenses", "note", "issuerName", "issuerAddress", "registrationNumber",
+  "bankName", "branchName", "accountType", "accountNumber", "accountHolderName",
+  "withholding", "taxExclusive", "showWorkplace", "periodRangeLabel",
+  "workSubtotal", "taxAmount", "withholdingAmount", "expensesTotal", "total",
+  "submittedAt", "reviewedAt",
+] as const;
+const SLIP_KEEP = [
+  "deductions", "removedDeductions", "paidLeaveDaysUsed", "paidLeaveDailyRate", "paymentDay", "note", "periodEnd",
+  "groupShiftLines", "showWorkplace", "lineOrder", "excludedShiftIds", "includedShiftIds", "excludedLineKeys",
+] as const;
+type LastIssued = {
+  invoice: Pick<StaffInvoice, (typeof INVOICE_KEEP)[number]>;
+  slip: Pick<SalarySlip, (typeof SLIP_KEEP)[number]>;
+  lines: Pick<SalarySlipLine, "kind" | "shiftId" | "description" | "hours" | "rate" | "amount" | "sortOrder" | "isManuallyEdited" | "autoKey">[];
+};
+const pickKeys = <T extends object, K extends keyof T>(row: T, keys: readonly K[]) => Object.fromEntries(keys.map((k) => [k, row[k]])) as Pick<T, K>;
+
+// 直している間の、前に発行した内容（直している間でなければ null）
+export function parseLastIssued(raw: unknown): LastIssued | null {
+  if (!raw || typeof raw !== "object") return null;
+  const kept = raw as LastIssued;
+  const date = (v: unknown) => (v ? new Date(v as string) : null);
+  return { ...kept, invoice: { ...kept.invoice, submittedAt: date(kept.invoice.submittedAt), reviewedAt: date(kept.invoice.reviewedAt) } };
+}
+
+// 内容を修正する：スタッフが発行した請求書を、会社が支払明細の下書きに戻して直す。
+// 請求書はスタッフのものなので、直したらもう一度確認してもらって発行し直す（同じ請求書のまま。追加の1件分はかからない）
+export async function reopenIssuedStaffInvoice(params: { companyId: string; salarySlipId: string }) {
+  await prisma.$transaction(async (tx) => {
+    const slip = await tx.salarySlip.findUnique({ where: { id: params.salarySlipId }, include: { staffInvoice: true, lines: true } });
+    if (!slip || slip.companyId !== params.companyId) throw new StaffInvoiceError("支払明細が見つかりません。");
+    const invoice = slip.staffInvoice;
+    // ほぼ同時に2回押しても、控えを取るのは1回だけ
+    const claimed = invoice ? await tx.staffInvoice.updateMany({ where: { id: invoice.id, status: "APPROVED" }, data: { status: "DRAFT", requestedAt: null, returnReason: null } }) : { count: 0 };
+    if (!invoice || slip.status !== "INVOICED" || claimed.count === 0) throw new StaffInvoiceError("いまは直せません。画面を更新してください。");
+    const kept: LastIssued = {
+      invoice: pickKeys(invoice, INVOICE_KEEP),
+      slip: pickKeys(slip, SLIP_KEEP),
+      lines: slip.lines.map((l) => pickKeys(l, ["kind", "shiftId", "description", "hours", "rate", "amount", "sortOrder", "isManuallyEdited", "autoKey"])),
+    };
+    await tx.staffInvoice.update({ where: { id: invoice.id }, data: { lastIssued: kept as unknown as Prisma.InputJsonValue } });
+    await tx.salarySlip.update({ where: { id: slip.id }, data: { status: "DRAFT" } });
+  });
+}
+
+// 修正をやめる：前に発行した内容に戻す
+export async function cancelIssuedStaffInvoiceRevision(params: { companyId: string; salarySlipId: string; userId: string }) {
+  const slip = await prisma.salarySlip.findUniqueOrThrow({ where: { id: params.salarySlipId }, include: { staffInvoice: true } });
+  const invoice = slip.staffInvoice;
+  const kept = parseLastIssued(invoice?.lastIssued);
+  if (slip.companyId !== params.companyId || slip.status !== "DRAFT" || invoice?.status !== "DRAFT" || !kept) throw new Error("not_revising");
+  await prisma.$transaction(async (tx) => {
+    // 直している間に、ほかの支払明細・請求書へ入れた勤務があれば戻さない（二重払いになる）
+    await assertNotPaidElsewhere(tx, slip, kept.lines);
+    const claimed = await tx.staffInvoice.updateMany({ where: { id: invoice.id, status: "DRAFT" }, data: { status: "APPROVED" } });
+    if (claimed.count === 0) throw new Error("not_revising");
+    await returnPaidLeaveDays(tx, slip, {
+      daysAfter: kept.slip.paidLeaveDaysUsed,
+      userId: params.userId,
+      note: `${slip.targetMonth}分の修正をやめたため、使用日数を戻しました`,
+    });
+    await tx.salarySlipLine.deleteMany({ where: { salarySlipId: slip.id } });
+    await tx.salarySlipLine.createMany({ data: kept.lines.map((l) => ({ ...l, salarySlipId: slip.id })) });
+    await tx.salarySlip.update({ where: { id: slip.id }, data: { ...(kept.slip as unknown as Prisma.SalarySlipUncheckedUpdateInput), status: "INVOICED" } });
+    await tx.staffInvoice.update({
+      where: { id: invoice.id },
+      data: { ...(kept.invoice as unknown as Prisma.StaffInvoiceUncheckedUpdateInput), requestedAt: null, returnReason: null, lastIssued: Prisma.DbNull },
+    });
+  });
 }
 
 // スタッフが会社の作った請求書を確かめて発行する（名前・住所・登録番号だけ直せる。振込先は今の登録を写す）
@@ -1066,6 +1153,7 @@ export async function issueStaffInvoiceByStaff(params: {
         submittedAt: now,
         reviewedAt: now,
         returnReason: null,
+        lastIssued: Prisma.DbNull,
       },
     });
     // 会社の支払明細から作った請求書なら、その支払明細は「請求書になった」にする

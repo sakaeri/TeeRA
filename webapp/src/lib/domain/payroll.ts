@@ -862,7 +862,7 @@ export async function regenerateShiftLines(params: { companyId: string; staffUse
         sequence: params.sequence ?? 1,
       },
     },
-    include: { _count: { select: { issues: true } } },
+    include: { _count: { select: { issues: true } }, staffInvoice: { select: { lastIssued: true } } },
   });
   if (slip.status !== "DRAFT") return { slip, unresolved: [] as UnresolvedSalaryShift[], invoicedCount: 0 };
   // 一度でも発行された明細を「内容を修正する」で下書きに戻した場合は、
@@ -892,6 +892,22 @@ export async function regenerateShiftLines(params: { companyId: string; staffUse
     range: { start: range.period.start, end: range.end },
     extraShiftIds: stringList(slip.includedShiftIds),
   });
+  // スタッフが請求書として発行した後に直している明細：発行した行の金額は勝手に変えず、
+  // 後から承認した勤務など、まだどこにも入っていない勤務の行だけを足す
+  if (slip.staffInvoice?.lastIssued) {
+    const added = await prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT id FROM "SalarySlip" WHERE id = ${slip.id} FOR UPDATE`;
+      const present = new Set((await tx.salarySlipLine.findMany({ where: { salarySlipId: slip.id, shiftId: { not: null } }, select: { shiftId: true } })).map((l) => l.shiftId));
+      const fresh = lines.filter((l) => l.shiftId && !present.has(l.shiftId) && (isShiftWorkLine(l) || isAutoExtraLine(l)) && (!isAutoExtraLine(l) || l.kind === "CANCEL_PAY" || !excludedKeys.has(extraLineKey(l))));
+      for (const l of fresh) {
+        await tx.salarySlipLine.create({
+          data: { salarySlipId: slip.id, shiftId: l.shiftId, kind: l.kind ?? "SHIFT", description: l.description, hours: l.hours, rate: l.rate, amount: l.amount },
+        });
+      }
+      return new Set(fresh.map((l) => l.shiftId));
+    });
+    return { slip, unresolved: unresolved.filter((u) => added.has(u.shiftId)), invoicedCount: 0 };
+  }
   // 食堂の利用など、勤務に付けた「給料から引くもの」を控除に入れ直す
   const currentDeductions = (slip.deductions as DeductionItem[]) ?? [];
   const nextDeductions = mergeAutoDeductions(
@@ -1578,7 +1594,7 @@ export function getTotals(slip: { lines: { amount: number }[]; deductions: unkno
 export async function listSalarySlipsForCompany(companyId: string, targetMonth: string) {
   return prisma.salarySlip.findMany({
     where: { companyId, targetMonth },
-    include: { staff: true, lines: { orderBy: [{ sortOrder: "asc" }, { id: "asc" }] }, issues: true, staffInvoice: { select: { status: true, returnReason: true } } },
+    include: { staff: true, lines: { orderBy: [{ sortOrder: "asc" }, { id: "asc" }] }, issues: true, staffInvoice: { select: { status: true, returnReason: true, lastIssued: true } } },
     orderBy: [{ createdAt: "asc" }, { sequence: "asc" }],
   });
 }
@@ -1744,7 +1760,7 @@ export async function salarySlipPartLabels(slips: { id: string; companyId: strin
 }
 
 // 明細を消す・前の内容に戻す時に、使用日数の差を有給の残日数にも反映する（退職などで所属が無ければ何もしない）
-async function returnPaidLeaveDays(
+export async function returnPaidLeaveDays(
   tx: Prisma.TransactionClient,
   slip: { companyId: string; staffUserId: string; targetMonth: string; paidLeaveDaysUsed: number },
   params: { daysAfter: number; userId: string; note: string },
@@ -1757,8 +1773,9 @@ async function returnPaidLeaveDays(
 }
 
 export async function deleteDraftSalarySlip(salarySlipId: string, userId: string) {
-  const slip = await prisma.salarySlip.findUniqueOrThrow({ where: { id: salarySlipId } });
-  if (slip.status !== "DRAFT") throw new Error("not_deletable");
+  const slip = await prisma.salarySlip.findUniqueOrThrow({ where: { id: salarySlipId }, include: { staffInvoice: { select: { lastIssued: true } } } });
+  // スタッフが発行した請求書を直している明細は消さない（「修正をやめる」で元に戻せる）
+  if (slip.status !== "DRAFT" || slip.staffInvoice?.lastIssued) throw new Error("not_deletable");
   // 週払いで後の分の明細があるものは消さない（期間がずれるため）
   const later = await prisma.salarySlip.count({
     where: { companyId: slip.companyId, staffUserId: slip.staffUserId, targetMonth: slip.targetMonth, sequence: { gt: slip.sequence } },

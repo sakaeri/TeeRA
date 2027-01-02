@@ -38,6 +38,8 @@ import {
   setSalarySlipLineOrderAction,
   requestSalarySlipToStaffAction,
   cancelSalarySlipRequestAction,
+  reopenIssuedStaffInvoiceAction,
+  cancelSalarySlipRevisionAction,
   setContractorTaxExclusiveAction,
 } from "@/app/company/payroll/actions";
 
@@ -124,6 +126,8 @@ export function SalarySlipEditor({
     // 業務委託の人：この支払明細の内容でスタッフに確認してもらい、請求書にする（雇用の人は null）
     staffRequest?: {
       state: "NONE" | "REQUESTED" | "INVOICED" | "FIX";
+      // スタッフが発行した後に、会社が直している途中
+      revising: boolean;
       fixReason: string | null;
       messages: WorkReportThreadMessage[];
       invoiceId: string | null;
@@ -167,6 +171,22 @@ export function SalarySlipEditor({
     startTransition(async () => {
       const result = await cancelSalarySlipRequestAction(slip.id);
       if (!result.ok) setRequestMessage({ ok: false, text: result.message });
+    });
+  }
+  // スタッフが発行した請求書を直す・直すのをやめて前に発行した内容に戻す
+  function reviseInvoice() {
+    setRequestMessage(null);
+    startTransition(async () => {
+      const result = await reopenIssuedStaffInvoiceAction(slip.id);
+      if (!result.ok) setRequestMessage({ ok: false, text: result.message });
+    });
+  }
+  function cancelRevision() {
+    if (!confirm("修正をやめて、前に発行した内容に戻します。よろしいですか？")) return;
+    setRequestMessage(null);
+    startTransition(async () => {
+      const result = await cancelSalarySlipRevisionAction(slip.id);
+      if (!result.ok) setRequestMessage({ ok: false, text: "ほかの明細や請求書に入れた勤務があるため、元に戻せません。今の内容で確認を依頼してください。" });
     });
   }
   // 押したらすぐ切り替わって見えるように、画面側でも持っておく
@@ -298,6 +318,15 @@ export function SalarySlipEditor({
               請求書のPDFを見る
             </PdfLink>
           ) : null}
+          <button
+            type="button"
+            disabled={pending}
+            onClick={reviseInvoice}
+            className="mt-2 block rounded-lg border border-emerald-400 bg-white px-3 py-1.5 text-xs font-semibold text-emerald-900 disabled:opacity-60"
+            data-testid="slip-invoice-revise"
+          >
+            内容を修正する
+          </button>
         </div>
       ) : staffRequest?.state === "FIX" ? (
         <div className="rounded-2xl bg-red-50 px-4 py-3 text-sm text-red-900" data-testid="slip-request-fix">
@@ -308,6 +337,20 @@ export function SalarySlipEditor({
               <WorkReportThread messages={staffRequest.messages} viewer="COMPANY" />
             </div>
           ) : null}
+        </div>
+      ) : null}
+
+      {staffRequest?.revising ? (
+        <div className="flex items-center justify-between gap-3 rounded-2xl bg-accent/10 px-4 py-3 text-sm text-primary" data-testid="slip-invoice-revising">
+          <p>発行した請求書を修正中</p>
+          <button
+            type="button"
+            disabled={pending}
+            onClick={cancelRevision}
+            className="shrink-0 rounded-lg border border-border bg-white px-3 py-1.5 text-xs text-muted disabled:opacity-60"
+          >
+            修正をやめる
+          </button>
         </div>
       ) : null}
 

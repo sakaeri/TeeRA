@@ -1,5 +1,6 @@
 "use server";
 
+import { Prisma } from "@/generated/prisma/client";
 import { notifyStaffPayslipIssued, notifyStaffInvoiceReviewed, notifyStaffInvoiceMonthChanged, notifyStaffInvoiceRequested } from "@/lib/domain/emailNotifications";
 import {
   openStaffInvoice,
@@ -11,6 +12,8 @@ import {
   StaffInvoiceError,
   requestSalarySlipToStaff,
   cancelSalarySlipRequest,
+  reopenIssuedStaffInvoice,
+  cancelIssuedStaffInvoiceRevision,
   setContractorTaxExclusive,
   deleteReceivedStaffInvoice,
 } from "@/lib/domain/staffInvoices";
@@ -236,9 +239,11 @@ export async function deleteDraftSalarySlipAction(salarySlipId: string) {
 
 // 修正をやめる（最後に発行した内容に戻して発行済みにする）
 export async function cancelSalarySlipRevisionAction(salarySlipId: string) {
-  const { userId } = await assertAccess(salarySlipId);
+  const { userId, membership } = await assertAccess(salarySlipId);
+  const revisingInvoice = await prisma.staffInvoice.count({ where: { sourceSalarySlipId: salarySlipId, lastIssued: { not: Prisma.DbNull } } });
   try {
-    await cancelSalarySlipRevision(salarySlipId, userId);
+    if (revisingInvoice > 0) await cancelIssuedStaffInvoiceRevision({ companyId: membership.companyId, salarySlipId, userId });
+    else await cancelSalarySlipRevision(salarySlipId, userId);
   } catch (e) {
     // 前に発行した時の勤務が、ほかの明細・スタッフの請求書に入っている（戻すと二重払いになる）
     if (e instanceof Error && e.message === "paid_elsewhere") return { ok: false as const };
@@ -462,6 +467,19 @@ export async function cancelSalarySlipRequestAction(salarySlipId: string): Promi
   const { membership } = await assertAccess(salarySlipId, { allowLocked: true });
   try {
     await cancelSalarySlipRequest({ companyId: membership.companyId, salarySlipId });
+  } catch (e) {
+    if (e instanceof StaffInvoiceError) return { ok: false, message: e.message };
+    throw e;
+  }
+  revalidatePath("/company/payroll");
+  return { ok: true };
+}
+
+// 内容を修正する：スタッフが発行した請求書を、支払明細の下書きに戻して直せるようにする
+export async function reopenIssuedStaffInvoiceAction(salarySlipId: string): Promise<{ ok: true } | { ok: false; message: string }> {
+  const { membership } = await assertAccess(salarySlipId, { allowLocked: true });
+  try {
+    await reopenIssuedStaffInvoice({ companyId: membership.companyId, salarySlipId });
   } catch (e) {
     if (e instanceof StaffInvoiceError) return { ok: false, message: e.message };
     throw e;

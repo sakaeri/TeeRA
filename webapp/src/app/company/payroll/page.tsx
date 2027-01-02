@@ -6,6 +6,7 @@ import { listStaff } from "@/lib/domain/roster";
 import { type SalaryContractNotice, payrollPeriod, getEmploymentType, getOrCreateSalarySlip, salaryContractNotice, listExcludedSalaryShifts, excludedLineItems, listPayrollCancellations, listMissedEarlierShifts, getTotals, listSalarySlipsForCompany, salarySlipRange, nextSalarySlipStart, salarySlipPartLabels, resolveWorkplaceNamesByShiftId, workLineLabel, buildSalarySlipPdfGroups, salarySlipPdfLineKey } from "@/lib/domain/payroll";
 import { pdfQuotaRemaining } from "@/lib/domain/plans";
 import { prisma } from "@/lib/prisma";
+import { Prisma } from "@/generated/prisma/client";
 import { SalarySlipEditor } from "@/components/company/SalarySlipEditor";
 import { FinanceTabs } from "@/components/company/FinanceTabs";
 import { MonthNavBar } from "@/components/company/MonthNavBar";
@@ -147,6 +148,8 @@ export default async function PayrollPage({
     // 業務委託の人：支払明細の内容でスタッフに確認してもらい、請求書にする（雇用の人は null）
     staffRequest: {
       state: "NONE" | "REQUESTED" | "INVOICED" | "FIX";
+      // スタッフが発行した後に、会社が直している途中
+      revising: boolean;
       fixReason: string | null;
       messages: Awaited<ReturnType<typeof listStaffInvoiceMessages>>;
       invoiceId: string | null;
@@ -210,7 +213,7 @@ export default async function PayrollPage({
         // 「〜12/31までの勤務」「2枚目・〜12/15までの勤務」（始まりは前の月の残りを入れることもあるので書かない）
         label: `${slip.sequence > 1 ? `${slip.sequence}枚目・` : ""}${range.untilLabel}までの勤務`,
         partial: range.partLabel !== null || slip.sequence > 1,
-        editable: slip.status === "DRAFT" && isLatest,
+        editable: slip.status === "DRAFT" && isLatest && !(await prisma.staffInvoice.count({ where: { sourceSalarySlipId: slip.id, lastIssued: { not: Prisma.DbNull } } })),
         canCreateNext: next !== null,
         nextFromDay: next?.fromDay ?? null,
       };
@@ -314,6 +317,7 @@ export default async function PayrollPage({
         ? {
             state:
               slip.status === "REQUESTED" ? "REQUESTED" : slip.status === "INVOICED" ? "INVOICED" : linkedInvoice?.returnReason && slip.status === "DRAFT" ? "FIX" : "NONE",
+            revising: slip.status === "DRAFT" && Boolean(linkedInvoice?.lastIssued),
             fixReason: linkedInvoice?.returnReason ?? null,
             messages: linkedInvoice ? await listStaffInvoiceMessages(linkedInvoice.id, "COMPANY", company.name) : [],
             invoiceId: linkedInvoice?.id ?? null,
@@ -555,7 +559,7 @@ export default async function PayrollPage({
                         <span className="shrink-0 whitespace-nowrap rounded-full bg-amber-100 px-2 py-0.5 text-[11px] text-amber-900">スタッフの確認待ち</span>
                       ) : slip.staffInvoice?.returnReason ? (
                         <span className="shrink-0 whitespace-nowrap rounded-full bg-red-100 px-2 py-0.5 text-[11px] text-red-800">直してほしい</span>
-                      ) : slip.issues.length > 0 ? (
+                      ) : slip.issues.length > 0 || slip.staffInvoice?.lastIssued ? (
                         <span className="shrink-0 whitespace-nowrap rounded-full bg-accent/20 px-2 py-0.5 text-[11px] text-accent">修正中</span>
                       ) : null}
                       {missedChipBySlipId.has(slip.id) ? (
@@ -569,7 +573,7 @@ export default async function PayrollPage({
                         </span>
                       ) : null}
                     </Link>
-                    {slip.status === "DRAFT" && !slipsThisMonth.some((o) => o.staffUserId === slip.staffUserId && o.sequence > slip.sequence) ? <DraftSlipActions slipId={slip.id} staffName={slip.staff.name} revising={slip.issues.length > 0} /> : null}
+                    {slip.status === "DRAFT" && !slipsThisMonth.some((o) => o.staffUserId === slip.staffUserId && o.sequence > slip.sequence) ? <DraftSlipActions slipId={slip.id} staffName={slip.staff.name} revising={slip.issues.length > 0 || Boolean(slip.staffInvoice?.lastIssued)} invoice={Boolean(slip.staffInvoice?.lastIssued)} /> : null}
                     </div>
                     {nextFromBySlipId.has(slip.id) ? (
                       <div className="flex justify-end">

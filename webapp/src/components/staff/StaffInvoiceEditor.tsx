@@ -98,6 +98,9 @@ export function StaffInvoiceEditor({
   const issuerEditable = invoice.issuerEditable;
   // スタッフ：会社が作った請求書を確かめる（直せるのは名前・住所・登録番号だけ）
   const reviewing = invoice.status === "REQUESTED";
+  // 発行した後に会社が直したもの：前に発行した内容から何が変わったか（1行目は見出し）
+  const lastMessage = invoice.messages[invoice.messages.length - 1];
+  const revised = reviewing && lastMessage?.kind === "REVISE" ? lastMessage.body.split("\n").slice(1) : null;
   const [fixForm, setFixForm] = useState<string | null>(null);
   const [confirmIssue, setConfirmIssue] = useState(false);
   function withdraw() {
@@ -307,7 +310,14 @@ export function StaffInvoiceEditor({
     <div className="flex flex-col gap-4" data-testid="staff-invoice-editor">
       {reviewing ? (
         <div className="rounded-2xl bg-sky-50 px-4 py-3 text-sm text-sky-900" data-testid="staff-invoice-review-help">
-          <p className="font-semibold">{companyName}が請求書を作りました。</p>
+          <p className="font-semibold">{companyName}が請求書を{revised ? "直しました" : "作りました"}。</p>
+          {revised && revised.length > 0 ? (
+            <ul className="mt-1 wrap-anywhere" data-testid="staff-invoice-revised">
+              {revised.map((t) => (
+                <li key={t}>・{t}</li>
+              ))}
+            </ul>
+          ) : null}
           <p className="mt-1">
             内容を確かめて、よければ「この内容で発行する」を押してください。違うところがあれば「直してほしい」で会社に知らせてください。
           </p>

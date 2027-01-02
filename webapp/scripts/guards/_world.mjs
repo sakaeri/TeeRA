@@ -181,6 +181,7 @@ export async function seedContractor(w) {
   await prisma.salarySlip.create({ data: { id: `${w}-con-slip-draft`, companyId: c, staffUserId: u, targetMonth: month(-1), lines: line(1, 1, inMonth(-1, 5)) } });
   await prisma.salarySlip.create({ data: { id: `${w}-con-slip-first`, companyId: c, staffUserId: u, targetMonth: month(-2), status: "INVOICED", periodEnd: ymd(inMonth(-2, 10)), lines: line(3, 3, inMonth(-2, 5)) } });
   await prisma.salarySlip.create({ data: { id: `${w}-con-slip-asked`, companyId: c, staffUserId: u, targetMonth: month(-4), status: "REQUESTED", lines: line(5, 5, inMonth(-4, 5)) } });
+  await prisma.staffInvoice.create({ data: { id: `${w}-con-sinv-issued`, companyId: c, staffUserId: u, targetMonth: month(-2), status: "APPROVED", submittedAt: inMonth(-2, 11), chargeSettledAt: inMonth(-2, 11), sourceSalarySlipId: `${w}-con-slip-first`, total: wage, note: secret(w, "発行した請求書のメモ") } });
   await prisma.staffInvoice.create({ data: { id: `${w}-con-sinv`, companyId: c, staffUserId: u, targetMonth: month(-4), status: "REQUESTED", requestedAt: new Date(), sourceSalarySlipId: `${w}-con-slip-asked`, total: wage, note: secret(w, "請求書のメモ") } });
 }
 

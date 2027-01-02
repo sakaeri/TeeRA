@@ -255,7 +255,72 @@ try {
   log("会社もPDFを見られる", cPdf.status() === 200);
   await openSlip(admin, month, staffId);
   log("支払明細の画面に「請求書のPDFを見る」が出る", await admin.getByTestId("slip-request-invoiced").getByText("請求書のPDFを見る").isVisible());
-  log("発行後は「内容を修正する」も出ない", (await admin.getByRole("button", { name: "内容を修正する" }).count()) === 0);
+
+  // --- 発行した後に直す ---
+  const state = () => psql(`select s.status||'|'||i.status||'|'||i.total||'|'||(i."lastIssued" is not null) from "SalarySlip" s join "StaffInvoice" i on i."sourceSalarySlipId"=s.id where s.id='${slipId}';`);
+  const lineSum = () => psql(`select string_agg(kind||':'||amount, ',' order by kind, amount) from "SalarySlipLine" where "salarySlipId"='${slipId}';`);
+  const issuedLines = lineSum();
+  psql(`update "StaffInvoice" set "paidAt"=now(), "paidAmount"=26400 where id='${invoiceId}';`);
+  // 発行した後に時給が上がっても、発行した行の金額は勝手に変わらない
+  psql(`update "StaffContractWageVersion" set "wageAmount"=1500 where "staffContractId"='${contractId}';`);
+  await admin.getByTestId("slip-invoice-revise").click();
+  await admin.getByTestId("slip-invoice-revising").waitFor();
+  log("「内容を修正する」で支払明細の下書きに戻る", state() === "DRAFT|DRAFT|26400|true");
+  log("発行した行の金額はそのまま", lineSum() === issuedLines);
+  if (process.env.SHOT) { await admin.setViewportSize({ width: 390, height: 844 }); await admin.screenshot({ path: `${process.env.SHOT}-revising.png` }); await admin.setViewportSize({ width: 1280, height: 720 }); }
+  await staff.goto(`http://localhost:3000/staff/invoices?month=${month}`);
+  const revRow = staff.getByTestId("staff-invoice-revising");
+  log("スタッフには「会社が修正中」と前の金額が出る", /会社が修正中[\s\S]*26,400円/.test(await revRow.innerText()));
+  log("直している間も、前に発行したPDFを見られる", (await staff.request.get(`http://localhost:3000/api/staff-invoices/${invoiceId}/pdf`)).status() === 200);
+
+  // 一覧の「修正をやめる」で元に戻る（削除はできない）
+  const qty = () => main.locator('tr:has-text("SNS投稿") input[type=number]').first();
+  await qty().fill("5");
+  await qty().blur();
+  await waitDb(`select amount from "SalarySlipLine" where "salarySlipId"='${slipId}' and description='SNS投稿';`, "25000");
+  admin.on("dialog", (d) => d.accept());
+  await admin.goto(`http://localhost:3000/company/payroll?month=${month}`);
+  log("下書き中に「修正中」と出て、削除はできない", (await admin.getByTestId("draft-slip-row").innerText()).includes("修正中") && (await admin.getByTestId("delete-draft").count()) === 0);
+  await admin.getByTestId("cancel-revision").click();
+  await waitDb(`select status from "SalarySlip" where id='${slipId}';`, "INVOICED");
+  log("修正をやめると、前に発行した内容に戻る", state() === "INVOICED|APPROVED|26400|false" && lineSum() === issuedLines);
+
+  // もう一度直して依頼 → スタッフが発行し直す。後から承認した勤務も入る
+  psql(`update "WorkReport" set "approvalStatus"='APPROVED' where "approvalStatus"='PENDING' and "staffUserId"='${staffId}';`);
+  await openSlip(admin, month, staffId);
+  await admin.getByTestId("slip-invoice-revise").click();
+  await admin.getByTestId("slip-invoice-revising").waitFor();
+  // 5時間×1,500円＝7,500円が足される
+  log("後から承認した勤務だけが足される", await waitDb(`select count(*)||'|'||max(amount) filter (where amount=7500) from "SalarySlipLine" where "salarySlipId"='${slipId}' and kind='SHIFT';`, "3|7500"));
+  await qty().fill("1");
+  await qty().blur();
+  await waitDb(`select amount from "SalarySlipLine" where "salarySlipId"='${slipId}' and description='SNS投稿';`, "5000");
+  await admin.reload();
+  await requestSlipToStaff(admin);
+  // 26,400 − 5,000 ＋ 7,500 ＝ 28,900円
+  log("直して確認を依頼できる（28,900円）", state() === "REQUESTED|REQUESTED|28900|true");
+  log("直して依頼してもTeeは減らない", psql(`select "teeBalance" from "Company" where id='${companyId}';`) === "4");
+  log("スタッフに「直しました」と届く", psql(`select count(*) from "StaffNotice" where "staffUserId"='${staffId}' and message like '%請求書を直しました%';`) === "1");
+  await staff.goto(`http://localhost:3000/staff/invoices?month=${month}&company=${companyId}`);
+  await staff.getByTestId("staff-invoice-revised").waitFor();
+  log("スタッフに何が変わったかが出る", (await staff.getByTestId("staff-invoice-revised").innerText()).includes("26,400円 → 28,900円"));
+  if (process.env.SHOT) await staff.screenshot({ path: `${process.env.SHOT}-staff.png` });
+  // 依頼を取り消して修正をやめても、最初に発行した内容に戻せる
+  await admin.getByTestId("slip-request-cancel").click();
+  await admin.getByTestId("slip-invoice-revising").getByRole("button", { name: "修正をやめる" }).click();
+  await admin.getByTestId("slip-request-invoiced").waitFor();
+  log("依頼した後でも、取り消して元に戻せる", state() === "INVOICED|APPROVED|26400|false" && lineSum() === issuedLines);
+  await admin.getByTestId("slip-invoice-revise").click();
+  await admin.getByTestId("slip-invoice-revising").waitFor();
+  await requestSlipToStaff(admin);
+  await staff.reload();
+  await staff.getByTestId("staff-invoice-issue").click();
+  await staff.getByRole("button", { name: "発行する", exact: true }).click();
+  await staff.getByText("請求書を発行しました").waitFor();
+  // 26,400 ＋ 7,500 ＝ 33,900円
+  log("スタッフが発行し直すと確定する", state() === "INVOICED|APPROVED|33900|false");
+  await admin.goto(`http://localhost:3000/company/payroll?month=${month}`);
+  log("振込済みのままで、差額が出る", /7,500円/.test(await admin.getByTestId("issued-row").innerText()) && psql(`select "paidAmount" from "StaffInvoice" where id='${invoiceId}';`) === "26400");
 
   console.log(process.exitCode ? "COMPANY STAFF INVOICES SMOKE TEST HAD FAILURES" : "COMPANY STAFF INVOICES SMOKE TEST PASSED");
 } catch (e) {
