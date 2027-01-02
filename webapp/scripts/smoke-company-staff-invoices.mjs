@@ -315,6 +315,13 @@ try {
   await requestSlipToStaff(admin);
   // 26,400 − 5,000 ＋ 7,500 ＝ 28,900円
   log("直して確認を依頼できる（28,900円）", state() === "REQUESTED|REQUESTED|28900|true");
+  {
+    const list = await admin.context().newPage();
+    await list.goto(`http://localhost:3000/company/payroll?month=${psql(`select "targetMonth" from "StaffInvoice" where id='${invoiceId}';`)}`);
+    await list.getByText("スタッフの確認待ち").first().waitFor({ timeout: 20000 });
+    log("直して依頼した請求書は「スタッフから届いた請求書」に出ない", !(await list.locator("main").innerText()).includes("スタッフから届いた請求書"));
+    await list.close();
+  }
   log("直して依頼してもTeeは減らない", psql(`select "teeBalance" from "Company" where id='${companyId}';`) === "4");
   log("スタッフに「直しました」と届く", psql(`select count(*) from "StaffNotice" where "staffUserId"='${staffId}' and message like '%請求書を直しました%';`) === "1");
   await staff.goto(`http://localhost:3000/staff/invoices?month=${month}&company=${companyId}`);

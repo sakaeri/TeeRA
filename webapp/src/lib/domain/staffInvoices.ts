@@ -493,7 +493,8 @@ export async function withdrawStaffInvoice(params: { staffUserId: string; invoic
 
 export async function listReceivedStaffInvoices(companyId: string, targetMonth: string, staffUserIds: Set<string>) {
   const rows = await prisma.staffInvoice.findMany({
-    where: { companyId, targetMonth, status: { not: "DRAFT" }, submittedAt: { not: null } },
+    // 発行した後に直して確認を依頼し直した請求書（REQUESTED）は、前に発行した日付が残っているが、まだスタッフからは届いていない
+    where: { companyId, targetMonth, status: { notIn: ["DRAFT", "REQUESTED"] }, submittedAt: { not: null } },
     include: { staff: { select: { name: true } } },
     orderBy: { submittedAt: "asc" },
   });
