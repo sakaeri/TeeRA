@@ -12,3 +12,14 @@ globalThis.fetch = async (input, init) => {
   const file = url.startsWith("https://fonts.gstatic.com/") && path.join(process.env.GUARD_FONTS, path.basename(url));
   return file && fs.existsSync(file) ? new Response(fs.readFileSync(file)) : realFetch(input, init);
 };
+
+// 開発用のサーバーは、5秒使われない接続を閉じる。ちょうど閉じる時にテストがその接続を使い回すと
+// 「ECONNRESET」で落ちるので、テストの間（長くて4分）は閉じないようにする。
+// eslint-disable-next-line @typescript-eslint/no-require-imports
+const http = require("node:http");
+const createServer = http.createServer;
+http.createServer = (...args) => {
+  const server = createServer(...args);
+  server.keepAliveTimeout = 300_000;
+  return server;
+};
