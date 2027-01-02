@@ -34,6 +34,8 @@ type ShiftRow = {
   status: string;
   // 会社からの備考（シフトを作った時・募集のもの）と、募集に後から書き足されたお知らせ
   note: string | null;
+  // 付いている手当（業務報告の画面と同じ書き方の1行）。無ければ空
+  allowanceLabel: string;
   announcements: { id: string; body: string; createdAt: string }[];
 };
 
@@ -562,7 +564,9 @@ function DayDetailPanel({
                   ) : null}
                   <p>所属会社：{s.companyName}</p>
                   {s.taskName ? <p>業務内容：{s.taskName}</p> : null}
-                  {s.reportedTimeLabel ? <p>予定：{scheduled}</p> : null}
+                  {/* 報告した時間と見比べるための、元のシフトの時間。未定だったシフトでは出さない */}
+                  {s.reportedTimeLabel && !s.isUndecided ? <p>シフト：{scheduled}</p> : null}
+                  {s.allowanceLabel ? <p data-testid="shift-allowances">手当：{s.allowanceLabel}</p> : null}
                   {s.note ? <p className="whitespace-pre-wrap wrap-anywhere text-foreground" data-testid="shift-note">備考：{s.note}</p> : null}
                   {s.announcements.map((a) => (
                     <div key={a.id} className="mt-1 rounded-lg bg-accent/15 px-3 py-2 text-foreground">

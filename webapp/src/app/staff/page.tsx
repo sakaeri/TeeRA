@@ -14,6 +14,7 @@ import { TodayShiftPopup } from "@/components/staff/TodayShiftPopup";
 import { isDone } from "@/lib/staffShiftStatus";
 import { isMonthlyApproval } from "@/lib/reportApprovalTiming";
 import { reportDisplay } from "@/lib/workReportDisplay";
+import { allowanceText } from "@/lib/allowanceText";
 import { staffAllowanceContext } from "@/lib/domain/allowances";
 
 function formatJstTime(date: Date) {
@@ -71,7 +72,7 @@ export default async function StaffHomePage({
   const todayStr = todayJst();
   // 今日の分に加え、前日以前の未提出も出す（日付が変わると前日の未提出に
   // 気付く場所がなかったため）。
-  const allowanceCtx = await staffAllowanceContext(companyIds, shiftsNeedingReport.map((s) => s.id), userId);
+  const allowanceCtx = await staffAllowanceContext(companyIds, [...new Set([...shiftsNeedingReport, ...shifts].map((s) => s.id))], userId);
   const popupCandidates = shiftsNeedingReport
     .filter((s) => s.date.toISOString().slice(0, 10) <= todayStr)
     .map((s) => ({
@@ -177,6 +178,7 @@ export default async function StaffHomePage({
             status: s.status,
             // 会社がシフトを作る時に書いた「スタッフへの備考」か、募集から入ったシフトなら募集の備考。追加のお知らせも出す
             note: (s.noteForStaff ? s.note : null) ?? s.publicRecruitment?.note ?? null,
+            allowanceLabel: allowanceText(allowanceCtx.byShift.get(s.id) ?? []),
             announcements: (s.publicRecruitment?.announcements ?? []).map((a) => ({
               id: a.id,
               body: a.body,

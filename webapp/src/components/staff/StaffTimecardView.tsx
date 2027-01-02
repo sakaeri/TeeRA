@@ -11,6 +11,7 @@ import {
   disputeCorrectedWorkReportAction,
 } from "@/app/staff/actions";
 import { isDone, type ShiftRow } from "@/lib/staffShiftStatus";
+import { allowanceText } from "@/lib/allowanceText";
 import { AllowancePicker, missingAmounts, selectionFromAllowances, selectionToItems, type AllowanceSelection } from "@/components/AllowancePicker";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { useLongWorkConfirm } from "@/components/staff/useLongWorkConfirm";
@@ -440,7 +441,7 @@ export function ShiftCard({
   const companyAllowanceNote =
     companyAllowances.length > 0 ? (
       <p className="rounded-lg bg-background px-2 py-1 text-xs" data-testid="company-allowances">
-        会社が付けた手当：{companyAllowances.map((a) => `${a.name} ${a.amount.toLocaleString()}円`).join("・")}
+        会社が付けた手当：{allowanceText(companyAllowances)}
         <span className="block text-muted">会社で付けてあるので、自分で付け直さなくて大丈夫です。</span>
       </p>
     ) : null;
@@ -595,7 +596,7 @@ export function ShiftCard({
           </p>
           {(shift.allowances ?? []).length > 0 ? (
             <p className="text-sm text-muted" data-testid="report-allowances">
-              手当：{(shift.allowances ?? []).map((a) => `${a.name} ${a.amount.toLocaleString()}円`).join("・")}
+              手当：{allowanceText(shift.allowances ?? [])}
             </p>
           ) : null}
           {shift.approvalStatus === "PENDING" ? (
