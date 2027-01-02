@@ -6,6 +6,7 @@ import { fillPersonName } from "./_lib/personName.mjs";
 // スタッフの業務報告の画面で、会社が付けた手当が分かる：
 // ・会社だけが付ける手当（スタッフが選べない）も「会社が付けた手当：帯同手当 1,000円」と読むだけで出る（自分で付け直さないように）
 // ・承認済みの報告にも付いている手当が出て、「承認済みのため直せません」と出る
+// ・カレンダーのその日にも同じ手当が出る。給料から引くもの（食堂など）は − を付ける
 
 function log(label, ok) {
   console.log(`${ok ? "OK  " : "FAIL"} ${label}`);
@@ -75,7 +76,12 @@ try {
   const rejectedDate = day(2);
   const approvedDate = day(3);
   addShift(rejectedDate, "REJECTED");
-  addShift(approvedDate, "APPROVED");
+  const approvedId = addShift(approvedDate, "APPROVED");
+  // 給料から引くもの（食堂）も付いている
+  const mealId = psql(
+    `insert into "Allowance" (id, "companyId", name, "amountType", "staffAmount", "isDeduction", "billToClient", "staffCanReport", "createdAt") values (gen_random_uuid()::text, '${companyId}', '食堂利用', 'FIXED', 300, true, false, false, now()) returning id;`,
+  );
+  psql(`insert into "ShiftAllowance" (id, "shiftId", "allowanceId", amount, "createdAt") values (gen_random_uuid()::text, '${approvedId}', '${mealId}', 300, now() + interval '1 second');`);
 
   await staff.goto("http://localhost:3000/staff/timecard");
   const rejectedCard = staff.locator("li", { hasText: rejectedDate }).first();
@@ -92,6 +98,26 @@ try {
   await approvedCard.getByTestId("report-allowances").waitFor({ timeout: 15000 });
   log("承認済みの報告に、付いている手当が出る", (await approvedCard.getByTestId("report-allowances").innerText()).includes("帯同手当 1,000円"));
   log("承認済みの報告に「承認済みのため直せません」と出る", (await approvedCard.getByTestId("approved-locked-note").count()) === 1);
+
+  log("給料から引くものは − を付けて出す", (await approvedCard.getByTestId("report-allowances").innerText()) === "手当：帯同手当 1,000円・食堂利用 −300円");
+
+  // カレンダーのその日を開いても、同じ手当が出る
+  const [y, m] = approvedDate.split("-").map(Number);
+  await staff.goto(`http://localhost:3000/staff?y=${y}&m=${m}&day=${approvedDate}`);
+  await staff.getByRole("button", { name: /手当表示株式会社.*承認済み/s }).last().click({ timeout: 30000 });
+  await staff.getByTestId("shift-allowances").waitFor({ timeout: 15000 });
+  if (process.env.SHOT) await staff.screenshot({ path: `${process.env.SHOT}/allowance-cal.png` });
+  log("カレンダーのその日にも、同じ手当が出る", (await staff.getByTestId("shift-allowances").innerText()) === "手当：帯同手当 1,000円・食堂利用 −300円");
+
+  // 元のシフトの時間は、決まっていた時だけ出す（「未定」とは出さない）
+  const detail = () => staff.locator("li", { has: staff.getByTestId("shift-allowances") }).last().innerText();
+  log("報告した後も、元のシフトの時間が見られる", (await detail()).includes("シフト：08:00〜17:00"));
+  psql(`update "Shift" set "isUndecided"=true, "startTime"=null, "endTime"=null where id='${approvedId}';`);
+  await staff.reload();
+  await staff.getByRole("button", { name: /手当表示株式会社.*承認済み/s }).last().click({ timeout: 30000 });
+  await staff.getByTestId("shift-allowances").waitFor({ timeout: 15000 });
+  log("時間未定だったシフトでは「未定」と出さない", !/未定|シフト：/.test(await detail()));
+  if (process.env.SHOT) await staff.screenshot({ path: `${process.env.SHOT}/allowance-cal.png` });
 
   console.log(process.exitCode ? "STAFF COMPANY ALLOWANCES SMOKE TEST HAD FAILURES" : "STAFF COMPANY ALLOWANCES SMOKE TEST PASSED");
 } catch (err) {
