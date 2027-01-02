@@ -42,6 +42,7 @@ export function RateFixList({
   const [formKey, setFormKey] = useState<string | null>(null);
   const [wageType, setWageType] = useState<"HOURLY" | "DAILY">("DAILY");
   const [amount, setAmount] = useState("");
+  const [holidayAmount, setHolidayAmount] = useState("");
   const [from, setFrom] = useState("");
   const [error, setError] = useState<string | null>(null);
 
@@ -79,6 +80,7 @@ export function RateFixList({
           setFormKey(key);
           setFrom(first);
           setAmount("");
+          setHolidayAmount("");
           setError(null);
         };
         return (
@@ -168,7 +170,17 @@ export function RateFixList({
                   onChange={(e) => setAmount(e.target.value)}
                   placeholder="金額"
                   aria-label="金額"
-                  className="w-24 rounded-lg border border-border bg-white px-2 py-1.5 text-sm text-foreground"
+                  className="w-20 rounded-lg border border-border bg-white px-2 py-1.5 text-sm text-foreground"
+                />
+                {/* 土日祝は別の金額にできる（空欄なら平日と同じ） */}
+                <input
+                  type="number"
+                  min="1"
+                  value={holidayAmount}
+                  onChange={(e) => setHolidayAmount(e.target.value)}
+                  placeholder="土日祝（任意）"
+                  aria-label="土日祝の金額"
+                  className="w-32 rounded-lg border border-border bg-white px-2 py-1.5 text-sm text-foreground"
                 />
                 <label className="flex flex-col gap-0.5">
                   <span className="text-muted">開始日</span>
@@ -190,6 +202,7 @@ export function RateFixList({
                             taskName: task,
                             wageType,
                             amount: Number(amount),
+                            holidayAmount: Number(holidayAmount) > 0 ? Number(holidayAmount) : null,
                             effectiveFrom: from,
                           })
                         : addStaffTaskRateVersionAction({
@@ -198,6 +211,7 @@ export function RateFixList({
                             companyRelationshipId: item.companyRelationshipId ?? undefined,
                             wageType,
                             amount: Number(amount),
+                            holidayAmount: Number(holidayAmount) > 0 ? Number(holidayAmount) : null,
                             effectiveFrom: from,
                           }),
                     )
