@@ -303,6 +303,7 @@ function EntryInfo({ title, text }: { title: string; text: string }) {
 // スタッフ詳細：シフトが無い過去の勤務を追加する（シフトと承認済みの業務報告を一度に作る）
 export function PastWorkModal({ staffUserId, onClose, onDone }: { staffUserId: string; onClose: () => void; onDone: () => void }) {
   const [opts, setOpts] = useState<Awaited<ReturnType<typeof getPastWorkOptionsAction>> | null>(null);
+  const [cancelled, setCancelled] = useState(false);
   const [dates, setDates] = useState<string[]>([]);
   const [workplace, setWorkplace] = useState("");
   const [taskName, setTaskName] = useState("");
@@ -334,6 +335,11 @@ export function PastWorkModal({ staffUserId, onClose, onDone }: { staffUserId: s
   }, [staffUserId]);
 
   const taskOptions = opts?.taskNamesByWorkplace[workplace] ?? [];
+  const pickWorkplace = (id: string) => {
+    setWorkplace(id);
+    const names = opts?.taskNamesByWorkplace[id] ?? [];
+    setTaskName(names.length === 1 ? names[0] : "");
+  };
   const md = (d: string) => `${Number(d.slice(5, 7))}/${Number(d.slice(8, 10))}`;
   // 選んだ日ごとに、同じ勤務先・業務内容・時刻で追加する
   function submit() {
@@ -348,10 +354,11 @@ export function PastWorkModal({ staffUserId, onClose, onDone }: { staffUserId: s
           date,
           companyRelationshipId: workplace || null,
           taskName: taskName || null,
+          outcome: cancelled ? "CANCELLED_BY_EMPLOYER" : "WORKED",
           clockIn,
           clockOut,
           breakMinutes: Number(breakMinutes) || 0,
-          allowances: selectionToItems(allowanceSelection),
+          allowances: cancelled ? undefined : selectionToItems(allowanceSelection),
         });
         if (r.status === "error") failed.push(`${md(date)}（${r.reason}）`);
         else if (!r.approved) pendingClient += 1;
@@ -359,7 +366,7 @@ export function PastWorkModal({ staffUserId, onClose, onDone }: { staffUserId: s
       const ok = targets.length - failed.length;
       setMessage({
         ok: failed.length === 0,
-        text: `${ok}日分を追加しました。${pendingClient > 0 ? `（うち${pendingClient}日は依頼主の承認待ち）` : ""}${failed.length > 0 ? `追加できなかった日：${failed.join("、")}` : ""}`,
+        text: `${ok}日分${cancelled ? "のキャンセル" : ""}を追加しました。${pendingClient > 0 ? `（うち${pendingClient}日は依頼主の承認待ち）` : ""}${failed.length > 0 ? `追加できなかった日：${failed.join("、")}` : ""}`,
       });
       setDates([]);
       onDone();
@@ -372,7 +379,7 @@ export function PastWorkModal({ staffUserId, onClose, onDone }: { staffUserId: s
         <div className="mb-2 flex items-center justify-between">
           <div className="flex items-center gap-2">
             <h3 className="font-serif-jp text-lg font-bold text-primary">過去の勤務を追加</h3>
-            <EntryInfo title="過去の勤務を追加" text="シフトが無い日の勤務を追加します。選んだ日すべてに同じ勤務先・時刻で入ります。日によって時刻が違う時は、追加した後にその日だけ直してください。" />
+            <EntryInfo title="過去の勤務を追加" text="シフトが無い日の勤務を追加します。選んだ日すべてに同じ勤務先・時刻で入ります。日によって時刻が違う時は、追加した後にその日だけ直してください。キャンセルは、請求書と給料明細の「この月のキャンセル」で金額を決められます。" />
           </div>
           <button type="button" onClick={onClose} aria-label="閉じる" className="text-muted hover:text-primary">✕</button>
         </div>
@@ -380,6 +387,30 @@ export function PastWorkModal({ staffUserId, onClose, onDone }: { staffUserId: s
           <p className="py-4 text-center text-sm text-muted">読み込み中…</p>
         ) : (
           <div className="flex flex-col gap-2.5">
+            {opts.workplaces.some((w) => w.id) ? (
+              <div className="flex gap-1.5 text-xs" role="radiogroup" aria-label="結果">
+                {[
+                  { value: false, label: "出勤" },
+                  { value: true, label: "勤務先キャンセル" },
+                ].map((o) => (
+                  <button
+                    key={o.label}
+                    type="button"
+                    role="radio"
+                    aria-checked={cancelled === o.value}
+                    onClick={() => {
+                      setCancelled(o.value);
+                      setMessage(null);
+                      // 社内の勤務に「勤務先キャンセル」は無いので、依頼主を選び直す
+                      if (o.value && !workplace) pickWorkplace(opts.workplaces.find((w) => w.id)!.id);
+                    }}
+                    className={`flex-1 rounded-lg border px-2 py-1.5 font-semibold ${cancelled === o.value ? "border-primary bg-primary text-primary-foreground" : "border-border bg-white"}`}
+                  >
+                    {o.label}
+                  </button>
+                ))}
+              </div>
+            ) : null}
             <div className="flex flex-col gap-0.5 text-xs">
               <span className="text-muted">日付（複数選べます）</span>
               <PastDatesPicker selected={dates} onToggle={(d) => setDates((ds) => (ds.includes(d) ? ds.filter((x) => x !== d) : [...ds, d]))} />
@@ -389,11 +420,7 @@ export function PastWorkModal({ staffUserId, onClose, onDone }: { staffUserId: s
               <select
                 value={workplace}
                 data-testid="past-work-workplace"
-                onChange={(e) => {
-                  setWorkplace(e.target.value);
-                  const names = opts.taskNamesByWorkplace[e.target.value] ?? [];
-                  setTaskName(names.length === 1 ? names[0] : "");
-                }}
+                onChange={(e) => pickWorkplace(e.target.value)}
                 className={inputClass}
               >
                 {opts.workplaces.some((w) => w.placed) ? (
@@ -409,7 +436,7 @@ export function PastWorkModal({ staffUserId, onClose, onDone }: { staffUserId: s
                 ) : null}
                 <optgroup label={opts.workplaces.some((w) => w.placed) ? "そのほか" : "勤務先"}>
                   {opts.workplaces
-                    .filter((w) => !w.placed)
+                    .filter((w) => !w.placed && (w.id || !cancelled))
                     .map((w) => (
                       <option key={w.id} value={w.id}>
                         {w.name}
@@ -422,7 +449,7 @@ export function PastWorkModal({ staffUserId, onClose, onDone }: { staffUserId: s
               <span className="text-muted">業務内容</span>
               <TaskPicker key={workplace} value={taskName} options={taskOptions} onChange={setTaskName} />
             </label>
-            <div className="grid grid-cols-[1fr_1fr_4.5rem] gap-2">
+            {cancelled ? null : <div className="grid grid-cols-[1fr_1fr_4.5rem] gap-2">
               <label className="flex flex-col gap-0.5 text-xs">
                 <span className="text-muted">出勤</span>
                 <input type="time" value={clockIn} onChange={(e) => setClockIn(e.target.value)} className={inputClass} />
@@ -435,8 +462,8 @@ export function PastWorkModal({ staffUserId, onClose, onDone }: { staffUserId: s
                 <span className="text-muted">休憩(分)</span>
                 <input type="number" min="0" value={breakMinutes} onChange={(e) => setBreakMinutes(e.target.value)} className={inputClass} />
               </label>
-            </div>
-            {opts.allowanceOptions.length > 0 ? (
+            </div>}
+            {!cancelled && opts.allowanceOptions.length > 0 ? (
               <div className="flex flex-col gap-1 text-xs">
                 <span className="text-muted">手当（あれば）</span>
                 <AllowancePicker options={opts.allowanceOptions} value={allowanceSelection} onChange={setAllowanceSelection} context={{ companyRelationshipId: workplace || null, staffUserId }} />
@@ -445,7 +472,7 @@ export function PastWorkModal({ staffUserId, onClose, onDone }: { staffUserId: s
             {message ? <p className={`text-xs ${message.ok ? "text-emerald-700" : "text-red-600"}`} data-testid="past-work-message">{message.text}</p> : null}
             <button
               type="button"
-              disabled={pending || dates.length === 0 || !clockIn || !clockOut || missingAmounts(allowanceSelection, opts.allowanceOptions).length > 0}
+              disabled={pending || dates.length === 0 || (!cancelled && (!clockIn || !clockOut || missingAmounts(allowanceSelection, opts.allowanceOptions).length > 0))}
               onClick={submit} className="w-full rounded-lg bg-primary px-4 py-2.5 text-sm font-semibold text-primary-foreground disabled:opacity-60">
               {pending ? "追加中…" : dates.length > 1 ? `${dates.length}日分を追加する` : "追加する"}
             </button>

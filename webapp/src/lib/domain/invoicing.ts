@@ -1023,11 +1023,11 @@ export async function restoreExcludedShift(invoiceId: string, shiftId: string) {
   await prisma.invoice.update({ where: { id: invoiceId }, data: { excludedShiftIds: excluded } });
 }
 
-export function cancellationReasonLabel(c: { source: string; transferredByStaff: boolean }) {
+export function cancellationReasonLabel(c: { source: string; transferredByStaff: boolean }, enteredByCompany: boolean) {
   if (c.transferredByStaff) return "振替（スタッフが別の現場に変更）";
   if (c.source === "CLIENT_APP") return "依頼主取消（アプリ）";
   if (c.source === "CLIENT_REPORTED") return "依頼主取消（電話等）";
-  if (c.source === "STAFF_REPORTED") return "勤務先キャンセル（スタッフ報告）";
+  if (c.source === "STAFF_REPORTED") return enteredByCompany ? "勤務先キャンセル（会社が入力）" : "勤務先キャンセル（スタッフ報告）";
   return "自社都合";
 }
 
@@ -1044,7 +1044,7 @@ export async function listInvoiceCancellations(invoiceId: string) {
       shift: { companyId: invoice.issuingCompanyId, companyRelationshipId: invoice.companyRelationshipId, date: { gte: start, lt: end } },
     },
     include: {
-      shift: { select: { id: true, date: true, taskName: true, companyId: true, companyRelationshipId: true, staff: { select: { name: true } } } },
+      shift: { select: { id: true, date: true, taskName: true, companyId: true, companyRelationshipId: true, staff: { select: { name: true } }, workReport: { select: { enteredByCompanyUserId: true } } } },
     },
   });
   const result = [];
@@ -1071,7 +1071,7 @@ export async function listInvoiceCancellations(invoiceId: string) {
       date: r.shift.date.toISOString().slice(0, 10),
       who: r.shift.staff.name,
       taskName: r.shift.taskName,
-      reasonLabel: cancellationReasonLabel(r),
+      reasonLabel: cancellationReasonLabel(r, Boolean(r.shift.workReport?.enteredByCompanyUserId)),
       hintLabel,
       suggestedAmount,
       note: r.note ?? "",

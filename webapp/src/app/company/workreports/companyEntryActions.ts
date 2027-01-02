@@ -37,6 +37,8 @@ const ENTRY_ERROR_LABEL: Record<string, string> = {
   shift_not_active: "このシフトは取り消されています",
   shift_exists: "同じ時間に勤務があります",
   invalid_date: "日付を入れてください",
+  workplace_required: "勤務先を選んでください",
+  cancel_exists: "同じ勤務先のシフトかキャンセルがあります",
 };
 
 const TIME = /^\d{2}:\d{2}$/;
@@ -217,12 +219,25 @@ async function hasOverlappingWork(staffUserId: string, date: string, clockInTime
   });
 }
 
-// シフトが無い過去の勤務を追加する（シフトと承認済みの業務報告を一度に作る）
+// 同じ日・同じ勤務先に、もうキャンセルの記録か、まだ報告の出ていないシフトがあるか（キャンセルを二重に入れないため。
+// 報告の出ていないシフトは、そのシフトの方で「勤務先キャンセル」を入れる）
+async function hasSameSiteShift(companyId: string, staffUserId: string, date: string, companyRelationshipId: string) {
+  const shifts = await prisma.shift.findMany({
+    where: { companyId, staffUserId, companyRelationshipId, date: new Date(`${date}T00:00:00.000Z`) },
+    include: { workReport: true, cancellation: { select: { id: true } } },
+  });
+  return shifts.some((s) => s.cancellation || (s.status !== "CANCELLED" && !(s.workReport?.submittedAt && s.workReport.outcome === "WORKED")));
+}
+
+// シフトが無い過去の勤務・勤務先キャンセルを追加する（シフトと承認済みの業務報告を一度に作る）。
+// キャンセルは、請求書・給料明細の「この月のキャンセル」に出る
 export async function addPastWorkByCompanyAction(input: {
   staffUserId: string;
   date: string; // YYYY-MM-DD
   companyRelationshipId: string | null;
   taskName: string | null;
+  outcome?: "WORKED" | "CANCELLED_BY_EMPLOYER";
+  // 勤務先キャンセルの時は使わない
   clockIn: string;
   clockOut: string;
   breakMinutes: number;
@@ -246,8 +261,12 @@ export async function addPastWorkByCompanyAction(input: {
       });
       if (!rel) throw new Error("forbidden");
     }
-    if (!TIME.test(input.clockIn) || !TIME.test(input.clockOut) || input.clockIn === input.clockOut) throw new Error("clock_in_out_required");
-    if (await hasOverlappingWork(input.staffUserId, input.date, input.clockIn, input.clockOut)) throw new Error("shift_exists");
+    const cancelled = input.outcome === "CANCELLED_BY_EMPLOYER";
+    if (cancelled) {
+      if (!input.companyRelationshipId) throw new Error("workplace_required");
+      if (await hasSameSiteShift(membership.companyId, input.staffUserId, input.date, input.companyRelationshipId)) throw new Error("cancel_exists");
+    } else if (!TIME.test(input.clockIn) || !TIME.test(input.clockOut) || input.clockIn === input.clockOut) throw new Error("clock_in_out_required");
+    else if (await hasOverlappingWork(input.staffUserId, input.date, input.clockIn, input.clockOut)) throw new Error("shift_exists");
     const shift = await prisma.shift.create({
       data: {
         companyId: membership.companyId,
@@ -257,8 +276,9 @@ export async function addPastWorkByCompanyAction(input: {
         companyRelationshipId: input.companyRelationshipId,
         taskName: input.taskName?.trim() || null,
         date: new Date(`${input.date}T00:00:00.000Z`),
-        startTime: input.clockIn,
-        endTime: input.clockOut,
+        startTime: cancelled ? null : input.clockIn,
+        endTime: cancelled ? null : input.clockOut,
+        isUndecided: cancelled,
         status: "CONFIRMED",
         createdVia: "ASSIGN",
         createdByCompanyId: membership.companyId,
@@ -269,7 +289,7 @@ export async function addPastWorkByCompanyAction(input: {
       result = await enterForShift(
         shift.id,
         {
-          outcome: "WORKED",
+          outcome: cancelled ? "CANCELLED_BY_EMPLOYER" : "WORKED",
           clockIn: input.clockIn,
           clockOut: input.clockOut,
           breakMinutes: input.breakMinutes,
