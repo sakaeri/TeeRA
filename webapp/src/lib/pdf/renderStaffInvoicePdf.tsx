@@ -38,14 +38,15 @@ export type StaffInvoicePdfSource = Pick<
 
 export async function renderStaffInvoicePdf(
   invoice: StaffInvoicePdfSource,
-  opts: { watermarked?: boolean } = {},
+  // layout：支払明細の今の載せ方ではなく、発行した時の載せ方で出す（直している間の、前に発行した請求書）
+  opts: { watermarked?: boolean; layout?: { groupShiftLines: boolean; lineOrder: unknown } } = {},
 ) {
   const workLines = invoice.workLines as ComputedWorkLine[];
   const workplaceMap = await resolveWorkplaceNamesByShiftId(workLines.map((l) => l.shiftId));
   // 支払明細から作った請求書は、支払明細で選んだ載せ方（まとめる／1件ずつ・並び順）にそろえる
-  const layout = invoice.sourceSalarySlipId
+  const layout = opts.layout ?? (invoice.sourceSalarySlipId
     ? await prisma.salarySlip.findUnique({ where: { id: invoice.sourceSalarySlipId }, select: { groupShiftLines: true, lineOrder: true } })
-    : null;
+    : null);
   const groupShiftLines = layout?.groupShiftLines ?? true;
   const grouped = orderSalarySlipPdfLines(
     buildSalarySlipPdfLines(workLines.map((l) => ({ ...l, kind: l.kind ?? (l.shiftId ? "SHIFT" : "CUSTOM") })), workplaceMap, {

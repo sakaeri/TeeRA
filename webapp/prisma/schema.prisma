@@ -1639,6 +1639,9 @@ model StaffInvoice {
   paidAt             DateTime?
   paidAmount         Int?
   paidByUserId       String?
+  // スタッフが発行した後に会社が直している間の、前に発行した内容の控え（請求書と支払明細）。
+  // 「修正をやめる」で戻す時と、直している間にスタッフへ前のPDFを見せるのに使う。発行し直したら消す
+  lastIssued         Json?
 
   company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
   staff   User    @relation(fields: [staffUserId], references: [id], onDelete: Cascade)
@@ -1655,7 +1658,7 @@ model StaffInvoiceMessage {
   staffInvoiceId String
   // COMPANY＝会社 / STAFF＝スタッフ
   author         String
-  // REJECT＝差し戻し / RESUBMIT＝スタッフが出し直した / REQUEST＝会社が確認を依頼 / FIX_REQUEST＝スタッフが「直してほしい」 / ISSUE＝スタッフが発行
+  // REJECT＝差し戻し / RESUBMIT＝スタッフが出し直した / REQUEST＝会社が確認を依頼 / FIX_REQUEST＝スタッフが「直してほしい」 / REVISE＝会社が発行後に直して、もう一度依頼 / ISSUE＝スタッフが発行
   kind           String
   body           String
   userId         String?

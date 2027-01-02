@@ -5,7 +5,18 @@ import { cancelSalarySlipRevisionAction, deleteDraftSalarySlipAction } from "@/a
 
 // 給料明細の「下書き中」の行の右端：下書きは×で消せる。
 // 発行してから直している途中（修正中）のものは「修正をやめる」で前に発行した内容に戻すか、×で明細ごと消せる
-export function DraftSlipActions({ slipId, staffName, revising }: { slipId: string; staffName: string; revising: boolean }) {
+export function DraftSlipActions({
+  slipId,
+  staffName,
+  revising,
+  invoice = false,
+}: {
+  slipId: string;
+  staffName: string;
+  revising: boolean;
+  // スタッフが発行した請求書を直している途中（消せない。「修正をやめる」だけ）
+  invoice?: boolean;
+}) {
   const [pending, startTransition] = useTransition();
   if (revising) {
     return (
@@ -14,7 +25,7 @@ export function DraftSlipActions({ slipId, staffName, revising }: { slipId: stri
           type="button"
           disabled={pending}
           onClick={() => {
-            if (!confirm(`${staffName}さんの給料明細の修正をやめて、前に発行した内容に戻します。よろしいですか？`)) return;
+            if (!confirm(`${staffName}さんの${invoice ? "請求書" : "給料明細"}の修正をやめて、前に発行した内容に戻します。よろしいですか？`)) return;
             startTransition(async () => {
               const result = await cancelSalarySlipRevisionAction(slipId);
               if (!result.ok) window.alert("ほかの明細や請求書に入れた勤務があるため、元に戻せません。今の内容で発行してください。");
@@ -25,7 +36,7 @@ export function DraftSlipActions({ slipId, staffName, revising }: { slipId: stri
         >
           修正をやめる
         </button>
-        <button
+        {invoice ? null : <button
           type="button"
           disabled={pending}
           aria-label={`${staffName}さんの給料明細を削除`}
@@ -38,7 +49,7 @@ export function DraftSlipActions({ slipId, staffName, revising }: { slipId: stri
           data-testid="delete-draft"
         >
           ✕
-        </button>
+        </button>}
       </span>
     );
   }

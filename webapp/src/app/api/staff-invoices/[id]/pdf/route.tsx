@@ -3,6 +3,7 @@ import { pdfTitle, pdfMonthLabel, pdfDispositionHeaders } from "@/lib/pdfTitle";
 import { verifySession, getActiveMembership } from "@/lib/auth/session";
 import { canManageAny } from "@/lib/auth/permissions";
 import { prisma } from "@/lib/prisma";
+import { parseLastIssued } from "@/lib/domain/staffInvoices";
 import { getStaffTeamIds } from "@/lib/domain/teams";
 import { renderStaffInvoicePdf } from "@/lib/pdf/renderStaffInvoicePdf";
 
@@ -13,7 +14,10 @@ import { renderStaffInvoicePdf } from "@/lib/pdf/renderStaffInvoicePdf";
 export async function GET(_request: Request, { params }: RouteContext<"/api/staff-invoices/[id]/pdf">) {
   const { id } = await params;
   const { userId } = await verifySession();
-  const invoice = await prisma.staffInvoice.findUnique({ where: { id }, include: { company: { select: { name: true } }, staff: { select: { name: true } } } });
+  const row = await prisma.staffInvoice.findUnique({ where: { id }, include: { company: { select: { name: true } }, staff: { select: { name: true } } } });
+  // 会社が直している間は、前に発行した内容を出す
+  const last = row?.status === "DRAFT" ? parseLastIssued(row.lastIssued) : null;
+  const invoice = row && last ? { ...row, ...last.invoice, status: "APPROVED" as const } : row;
   if (!invoice || invoice.status === "DRAFT") return new Response("not found", { status: 404 });
   const sample = invoice.status === "REQUESTED";
   if (!sample && !invoice.submittedAt) return new Response("not found", { status: 404 });
@@ -27,7 +31,7 @@ export async function GET(_request: Request, { params }: RouteContext<"/api/staf
     if (await isMonthHiddenByFreePlan(invoice.companyId, invoice.targetMonth)) return freePlanHiddenResponse();
   }
 
-  const buffer = await renderStaffInvoicePdf({ ...invoice, submittedAt: invoice.submittedAt ?? new Date() }, { watermarked: sample });
+  const buffer = await renderStaffInvoicePdf({ ...invoice, submittedAt: invoice.submittedAt ?? new Date() }, { watermarked: sample, ...(last ? { layout: last.slip } : {}) });
   return new Response(new Uint8Array(buffer), {
     headers: {
       "Content-Type": "application/pdf",

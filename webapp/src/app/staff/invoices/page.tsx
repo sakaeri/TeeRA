@@ -2,7 +2,7 @@ import Link from "next/link";
 import { requireCompanyStaffRole } from "@/lib/auth/session";
 import { prisma } from "@/lib/prisma";
 import { todayJstParts } from "@/lib/date";
-import { getStaffInvoiceForStaff, isValidTargetMonth, listContractorCompanies, listStaffInvoiceMessages } from "@/lib/domain/staffInvoices";
+import { getStaffInvoiceForStaff, isValidTargetMonth, listContractorCompanies, listStaffInvoiceMessages, parseLastIssued } from "@/lib/domain/staffInvoices";
 import { StaffInvoiceEditor } from "@/components/staff/StaffInvoiceEditor";
 import { listInvoiceItemOptions } from "@/lib/domain/allowances";
 import { MonthNavBar } from "@/components/company/MonthNavBar";
@@ -89,6 +89,11 @@ export default async function StaffInvoicesPage({ searchParams }: PageProps<"/st
   });
   const drafts = invoices.filter((i) => i.status === "REQUESTED" || i.status === "RETURNED");
   const submitted = invoices.filter((i) => i.status === "SUBMITTED" || i.status === "APPROVED");
+  // 発行した後に会社が直している請求書（前に発行した内容を見られるようにしておく）
+  const revising = invoices.flatMap((i) => {
+    const last = i.status === "DRAFT" ? parseLastIssued(i.lastIssued) : null;
+    return last ? [{ ...i, total: last.invoice.total }] : [];
+  });
   const seqLabel = (i: { sequence: number }) => (i.sequence > 1 ? `（${i.sequence}枚目）` : "");
   const row = "flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border bg-white/60 px-4 py-2 text-sm";
 
@@ -124,10 +129,23 @@ export default async function StaffInvoicesPage({ searchParams }: PageProps<"/st
 
       <section className="mt-10" data-testid="staff-invoice-submitted">
         <h2 className="mb-3 font-serif-jp text-lg font-bold text-primary">発行済み</h2>
-        {submitted.length === 0 ? (
+        {submitted.length + revising.length === 0 ? (
           <p className="text-sm text-muted">この月に発行した請求書はありません。</p>
         ) : (
           <ul className="flex flex-col gap-1">
+            {revising.map((i) => (
+              <li key={i.id} className={row} data-testid="staff-invoice-revising">
+                <span className="flex items-center gap-2 font-medium">
+                  {i.company.name}
+                  {seqLabel(i)}
+                  <span className="rounded-full bg-amber-100 px-2 py-0.5 text-xs text-amber-800">会社が修正中</span>
+                </span>
+                <span className="text-muted">{i.total.toLocaleString()}円</span>
+                <PdfLink href={`/api/staff-invoices/${i.id}/pdf`} className="text-xs text-primary underline">
+                  PDF
+                </PdfLink>
+              </li>
+            ))}
             {submitted.map((i) => (
               <li key={i.id} className={row}>
                 <Link href={`/staff/invoices?month=${targetMonth}&company=${i.companyId}&seq=${i.sequence}`} className="flex items-center gap-2 font-medium text-primary underline">
