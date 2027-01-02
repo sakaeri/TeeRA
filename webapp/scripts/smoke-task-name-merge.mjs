@@ -134,7 +134,7 @@ try {
   await fix.waitFor({ timeout: 15000 });
   log("請求書に「『ハウス清掃』の単価がまだ登録されていません」と出る", (await fix.innerText()).includes("「ハウス清掃」の単価がまだ登録されていません"));
   await fix.getByRole("button", { name: "単価を入れる" }).click();
-  await fix.getByLabel("金額").fill("9000");
+  await fix.getByLabel("金額", { exact: true }).fill("9000");
   log("開始日は一番古い勤務日が入っている", (await fix.locator('input[type="date"]').inputValue()) === day(9));
   await fix.getByRole("button", { name: "保存" }).click();
   await page.waitForTimeout(2000);

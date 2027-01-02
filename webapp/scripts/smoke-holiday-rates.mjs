@@ -103,9 +103,9 @@ try {
   log("業務内容単価タブに平日・土日祝の単価が出る", (await staffPanel.innerText()).includes("時給1200円／土日祝1500円"));
 
   // --- 祝日(11/3 火)・平日(11/4 水)・土曜(11/7) に各4時間の承認済み勤務 ---
-  const shiftOn = (date) => {
+  const shiftOn = (date, task = "キャディ") => {
     const id = psql(
-      `with ins as (insert into "Shift" (id, "companyId", "staffUserId", source, "companyRelationshipId", "taskName", date, "startTime", "endTime", "isAllDay", "isUndecided", status, "createdVia", "createdAt", "updatedAt") values (gen_random_uuid()::text, '${companyId}', '${staffId}', 'CLIENT', '${relId}', 'キャディ', '${date}', '08:00', '12:00', false, false, 'CONFIRMED', 'ASSIGN', now(), now()) returning id) select id from ins;`,
+      `with ins as (insert into "Shift" (id, "companyId", "staffUserId", source, "companyRelationshipId", "taskName", date, "startTime", "endTime", "isAllDay", "isUndecided", status, "createdVia", "createdAt", "updatedAt") values (gen_random_uuid()::text, '${companyId}', '${staffId}', 'CLIENT', '${relId}', '${task}', '${date}', '08:00', '12:00', false, false, 'CONFIRMED', 'ASSIGN', now(), now()) returning id) select id from ins;`,
     );
     psql(
       `insert into "WorkReport" (id, "shiftId", "staffUserId", outcome, "approvalStatus", "clockIn", "clockOut", "computedMinutes", "submittedAt", "createdAt", "updatedAt") values (gen_random_uuid()::text, '${id}', '${staffId}', 'WORKED', 'APPROVED', '${date} 08:00'::timestamp - interval '9 hours', '${date} 12:00'::timestamp - interval '9 hours', 240, now(), now(), now());`,
@@ -132,6 +132,30 @@ try {
   log("給与：祝日は土日祝単価1500円", slipLine(holidayShift).startsWith("1500|") && slipLine(holidayShift).includes("（土日祝）"));
   log("給与：平日は平日単価1200円", slipLine(weekdayShift).startsWith("1200|"));
   log("給与：土曜は土日祝単価1500円", slipLine(saturdayShift).startsWith("1500|"));
+
+  // --- 請求書・給料明細の「単価を入れる」でも、土日祝を別の金額にできる ---
+  const fixWeekday = shiftOn("2026-11-10", "ハーフ");
+  const fixSaturday = shiftOn("2026-11-14", "ハーフ");
+  await page.setViewportSize({ width: 390, height: 844 });
+  const fillRate = async (url, amount, holidayAmount, shot) => {
+    await page.goto(url);
+    const fix = page.getByTestId("rate-fix-group").filter({ hasText: "ハーフ" });
+    await fix.getByRole("button", { name: "単価を入れる" }).click({ timeout: 30000 });
+    await fix.getByLabel("金額", { exact: true }).fill(amount);
+    await fix.getByLabel("土日祝の金額").scrollIntoViewIfNeeded();
+    if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/${shot}.png` });
+    await fix.getByLabel("土日祝の金額").fill(holidayAmount);
+    await fix.getByRole("button", { name: "保存" }).click();
+    await fix.waitFor({ state: "detached", timeout: 30000 });
+  };
+  await fillRate(`http://localhost:3000/company/invoices?month=2026-11&client=${relId}`, "5000", "6000", "fix-invoice");
+  log("請求書の画面で入れた単価：平日5000円・土曜6000円", invoiceLine(fixWeekday).startsWith("5000|") && invoiceLine(fixSaturday).startsWith("6000|"));
+  // 契約が勤務日より後に始まっていると、勤務が明細に入らず単価も聞かれないので、11/1からにする
+  psql(`update "StaffContract" set "contractStartDate"='2026-11-01' where id='${contractId}';`);
+  psql(`update "StaffContractWageVersion" set "effectiveFrom"='2026-11-01' where "staffContractId"='${contractId}';`);
+  await fillRate(`http://localhost:3000/company/payroll?month=2026-11&staff=${staffId}`, "3000", "", "fix-payroll");
+  log("給料明細の画面で土日祝を空欄にすると、どちらも3000円", slipLine(fixWeekday).startsWith("3000|") && slipLine(fixSaturday).startsWith("3000|"));
+  await page.setViewportSize({ width: 1280, height: 720 });
 
   // --- カレンダーの祝日表示 ---
   await page.goto("http://localhost:3000/company/calendar?y=2026&m=11");
